@@ -1,10 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers, Patch } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { Throttle } from '@nestjs/throttler';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { Public } from './decorators/public.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -28,6 +29,12 @@ export class AuthController {
     @Headers('x-admin-bootstrap-secret') secret?: string,
   ) {
     return this.auth.bootstrapFirstAdmin(req.user.id, secret);
+  }
+
+  @Patch('preferences')
+  @UseGuards(JwtAuthGuard)
+  updatePreferences(@Req() req: { user: { id: string } }, @Body() dto: UpdatePreferencesDto) {
+    return this.auth.updatePreferences(req.user.id, dto);
   }
 
   @Get('me')
