@@ -88,9 +88,26 @@ export class AuthService {
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, firstName: true, lastName: true, role: true, isActive: true, emailVerifiedAt: true },
+      select: { id: true, email: true, firstName: true, lastName: true, role: true, isActive: true, emailVerifiedAt: true, preferredLanguage: true, preferredCurrency: true },
     });
     if (!user || !user.isActive) throw new UnauthorizedException('Account is unavailable.');
+    return user;
+  }
+
+  async updatePreferences(userId: string, preferences: { language?: string; currency?: string }) {
+    const data: { preferredLanguage?: string; preferredCurrency?: string } = {};
+    if (preferences.language !== undefined) data.preferredLanguage = preferences.language;
+    if (preferences.currency !== undefined) data.preferredCurrency = preferences.currency;
+    if (Object.keys(data).length === 0) {
+      return this.getProfile(userId);
+    }
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data,
+      select: {
+        id: true, email: true, preferredLanguage: true, preferredCurrency: true,
+      },
+    });
     return user;
   }
 

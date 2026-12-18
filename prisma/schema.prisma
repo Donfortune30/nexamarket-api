@@ -57,6 +57,8 @@ model User {
   lastName        String
   role            UserRole @default(CUSTOMER)
   isActive        Boolean  @default(true)
+  preferredLanguage String  @default("en")
+  preferredCurrency String  @default("NGN")
   emailVerifiedAt DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
