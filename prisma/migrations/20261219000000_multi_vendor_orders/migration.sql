@@ -33,7 +33,7 @@ ALTER TABLE "OrderItem"
   FOREIGN KEY ("vendorOrderId") REFERENCES "VendorOrder"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 ALTER TABLE "VendorOrder" ENABLE ROW LEVEL SECURITY;
-DO $
+DO $body$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON TABLE "VendorOrder" FROM anon';
@@ -42,4 +42,4 @@ BEGIN
     EXECUTE 'REVOKE ALL ON TABLE "VendorOrder" FROM authenticated';
   END IF;
 END
-$;
+$body$;
