@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { Public } from '../auth/decorators/public.decorator';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { VendorsService } from './vendors.service';
@@ -33,6 +34,18 @@ export class VendorsController {
   @Roles(UserRole.ADMIN)
   listApplications(@Query('status') status?: string) {
     return this.vendors.listApplications(status);
+  }
+
+  @Get()
+  @Public()
+  listPublic(@Query() query: Record<string, string | undefined>) {
+    return this.vendors.listPublicStores(query);
+  }
+
+  @Get(':slug')
+  @Public()
+  getPublicStore(@Param('slug') slug: string) {
+    return this.vendors.getPublicStore(slug);
   }
 
   @Patch('admin/:id/review')
