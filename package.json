@@ -22,7 +22,8 @@
     "class-validator": "^0.14.1",
     "@nestjs/config": "^3.3.0",
     "@nestjs/jwt": "^10.2.0",
-    "bcryptjs": "^2.4.3"
+    "bcryptjs": "^2.4.3",
+    "@nestjs/throttler": "^6.4.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.9",
