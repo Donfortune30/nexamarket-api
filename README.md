@@ -1,18 +1,18 @@
 # NexaMarket API
 
-NestJS API foundation with PostgreSQL and Prisma.
+NestJS + PostgreSQL + Prisma API.
 
-## Local development
-
-1. Use Node.js 20+ and PostgreSQL 15+.
-2. Copy .env.example to .env and set DATABASE_URL plus a strong JWT_SECRET.
+## Local setup
+1. Node.js 20+ and PostgreSQL 15+.
+2. Copy .env.example to .env and set DATABASE_URL and a random JWT_SECRET of at least 32 characters.
 3. Run npm install.
 4. Run npm run prisma:generate.
 5. Run npx prisma migrate dev --name init.
 6. Run npm run start:dev.
 
-Health endpoint: GET http://localhost:4000/api/v1/health.
+## Authentication endpoints
+- POST /api/v1/auth/register — creates a CUSTOMER account only.
+- POST /api/v1/auth/login — returns a 15-minute bearer access token.
+- GET /api/v1/auth/me — requires a valid bearer token.
 
-## Security
-
-This scaffold does not yet process live payments. Never commit secrets or store raw card data. API authorization, webhook signature verification, idempotency, inventory reservation, audit logging and automated tests are required before production transactions.
+Admin accounts are not self-registered. Vendor approval is a separate workflow. Passwords use bcrypt hashing. Tokens validate issuer and audience. Email verification, password reset, refresh-token rotation/revocation, MFA, login throttling, audit logging and integration tests remain before production readiness. Do not use real customer data until those controls are complete.
