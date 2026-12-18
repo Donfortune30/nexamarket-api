@@ -57,17 +57,26 @@ model User {
 }
 
 model Vendor {
-  id          String       @id @default(cuid())
-  ownerId     String       @unique
-  owner       User         @relation(fields: [ownerId], references: [id])
-  name        String
-  slug        String       @unique
-  description String?
-  status      VendorStatus @default(PENDING)
-  products    Product[]
-  orderItems  OrderItem[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id              String       @id @default(cuid())
+  ownerId         String       @unique
+  owner           User         @relation(fields: [ownerId], references: [id])
+  name            String
+  slug            String       @unique
+  description     String?
+  businessType    String
+  businessAddress String
+  contactPhone    String
+  contactEmail    String
+  termsAcceptedAt DateTime
+  reviewNote      String?
+  reviewedAt      DateTime?
+  reviewedById    String?
+  status          VendorStatus @default(PENDING)
+  products        Product[]
+  orderItems      OrderItem[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  @@index([status, createdAt])
 }
 
 model Category {
