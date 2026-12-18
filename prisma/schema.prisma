@@ -55,6 +55,7 @@ model User {
   vendor          Vendor?
   orders          Order[]
   wishlistItems   WishlistItem[]
+  cart            Cart?
 }
 
 model Vendor {
@@ -108,6 +109,7 @@ model Product {
   updatedAt   DateTime      @updatedAt
   orderItems  OrderItem[]
   wishlistItems WishlistItem[]
+  cartItems     CartItem[]
   @@unique([vendorId, slug])
   @@index([status, categoryId])
 }
@@ -165,5 +167,26 @@ model WishlistItem {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   @@id([userId, productId])
+  @@index([productId])
+}
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  cartId    String
+  productId String
+  quantity  Int
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@id([cartId, productId])
   @@index([productId])
 }
