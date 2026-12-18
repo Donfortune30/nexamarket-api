@@ -139,14 +139,21 @@ export class VendorsService {
 
     const nextStatus = dto.status as VendorStatus;
     const vendor = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.vendor.update({
-        where: { id: vendorId },
+      const changed = await tx.vendor.updateMany({
+        where: { id: vendorId, status: VendorStatus.PENDING },
         data: {
           status: nextStatus,
           reviewNote: dto.reviewNote?.trim() || null,
           reviewedAt: new Date(),
           reviewedById: adminId,
         },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException('This vendor application has already been reviewed.');
+      }
+
+      const updated = await tx.vendor.findUniqueOrThrow({
+        where: { id: vendorId },
         select: {
           id: true,
           name: true,
