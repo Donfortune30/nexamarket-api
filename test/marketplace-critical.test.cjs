@@ -104,3 +104,127 @@ test('seller can advance a paid order and the customer receives a status notific
   assert.equal(notification.href, '/orders/order-1');
   assert.match(notification.message, /NXM-1/);
 });
+
+
+const { ForbiddenException, NotFoundException } = require('@nestjs/common');
+const { RolesGuard } = require('../dist/auth/guards/roles.guard');
+const { JwtAuthGuard } = require('../dist/auth/guards/jwt-auth.guard');
+const { ProductsService } = require('../dist/products/products.service');
+const { CartService } = require('../dist/cart/cart.service');
+const { UserRole, ProductStatus, VendorStatus } = require('@prisma/client');
+
+function executionContext(user, authorization = undefined) {
+  const request = { user, headers: { authorization } };
+  return {
+    getHandler: () => ({}),
+    getClass: () => ({}),
+    switchToHttp: () => ({ getRequest: () => request }),
+    request,
+  };
+}
+
+test('role guard rejects customers on seller/admin routes and allows the required role', () => {
+  const reflector = { getAllAndOverride: () => [UserRole.ADMIN] };
+  const guard = new RolesGuard(reflector);
+  assert.throws(() => guard.canActivate(executionContext({ id: 'customer-1', role: UserRole.CUSTOMER })),
+    error => error instanceof ForbiddenException);
+  assert.equal(guard.canActivate(executionContext({ id: 'admin-1', role: UserRole.ADMIN })), true);
+});
+
+test('JWT guard rejects missing bearer credentials and attaches verified identity', async () => {
+  const reflector = { getAllAndOverride: () => false };
+  const guard = new JwtAuthGuard({
+    verifyAsync: async token => {
+      assert.equal(token, 'valid-token');
+      return { sub: 'customer-1', role: UserRole.CUSTOMER };
+    },
+  }, reflector);
+  await assert.rejects(guard.canActivate(executionContext(undefined)),
+    error => error instanceof UnauthorizedException);
+  const context = executionContext(undefined, 'Bearer valid-token');
+  assert.equal(await guard.canActivate(context), true);
+  assert.deepEqual(context.request.user, { id: 'customer-1', role: UserRole.CUSTOMER });
+});
+
+test('public product catalogue is restricted to active products from approved vendors', async () => {
+  let listArgs;
+  const prisma = {
+    product: {
+      findMany: args => { listArgs = args; return Promise.resolve([]); },
+      count: () => Promise.resolve(0),
+    },
+    $transaction: operations => Promise.all(operations),
+  };
+  const service = new ProductsService(prisma);
+  const result = await service.listPublic({ limit: '8' });
+  assert.deepEqual(listArgs.where, {
+    status: ProductStatus.ACTIVE,
+    vendor: { status: VendorStatus.APPROVED },
+  });
+  assert.equal(result.total, 0);
+});
+
+test('public product detail never returns a draft or unapproved seller product', async () => {
+  let lookup;
+  const prisma = {
+    product: {
+      findFirst: async args => { lookup = args; return null; },
+    },
+  };
+  const service = new ProductsService(prisma);
+  await assert.rejects(service.getPublicById('hidden-product'),
+    error => error instanceof NotFoundException);
+  assert.deepEqual(lookup.where, {
+    id: 'hidden-product',
+    status: ProductStatus.ACTIVE,
+    vendor: { status: VendorStatus.APPROVED },
+  });
+});
+
+test('customer order detail is scoped to the authenticated customer', async () => {
+  let lookup;
+  const prisma = {
+    order: {
+      findFirst: async args => { lookup = args; return null; },
+    },
+  };
+  const service = new OrdersService(prisma);
+  await assert.rejects(service.getForCustomer('customer-a', 'order-owned-by-b'),
+    error => error instanceof NotFoundException);
+  assert.deepEqual(lookup.where, { id: 'order-owned-by-b', customerId: 'customer-a' });
+});
+
+test('cart reads are scoped to the authenticated account and hide unavailable products', async () => {
+  let lookup;
+  const prisma = {
+    cart: {
+      upsert: async args => {
+        lookup = args;
+        return {
+          items: [
+            {
+              productId: 'active-product', quantity: 1,
+              product: {
+                id: 'active-product', status: ProductStatus.ACTIVE, stock: 3,
+                price: { mul: quantity => quantity },
+                vendor: { status: VendorStatus.APPROVED },
+              },
+            },
+            {
+              productId: 'draft-product', quantity: 1,
+              product: {
+                id: 'draft-product', status: ProductStatus.DRAFT, stock: 3,
+                price: { mul: quantity => quantity },
+                vendor: { status: VendorStatus.APPROVED },
+              },
+            },
+          ],
+        };
+      },
+    },
+  };
+  const service = new CartService(prisma);
+  const result = await service.get('customer-a');
+  assert.equal(lookup.where.userId, 'customer-a');
+  assert.deepEqual(result.items.map(item => item.productId), ['active-product']);
+});
