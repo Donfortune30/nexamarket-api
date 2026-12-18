@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
+import { timingSafeEqual } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
@@ -44,6 +45,44 @@ export class AuthService {
       lastName: user.lastName, role: user.role,
     };
     return { user: safeUser, accessToken: await this.issueToken(user.id, user.role) };
+  }
+
+  async bootstrapFirstAdmin(userId: string, suppliedSecret: string | undefined) {
+    const expectedSecret = this.config.get<string>('ADMIN_BOOTSTRAP_SECRET');
+    if (!expectedSecret || expectedSecret.length < 32) {
+      throw new ForbiddenException('First administrator setup is not enabled.');
+    }
+    if (!suppliedSecret) throw new UnauthorizedException('Administrator setup code is required.');
+    const expected = Buffer.from(expectedSecret, 'utf8');
+    const supplied = Buffer.from(suppliedSecret, 'utf8');
+    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+      throw new UnauthorizedException('Administrator setup code is invalid.');
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existingAdmins = await tx.user.count({ where: { role: UserRole.ADMIN } });
+        if (existingAdmins > 0) {
+          throw new ConflictException('The first administrator has already been configured.');
+        }
+        const promoted = await tx.user.updateMany({
+          where: { id: userId, role: UserRole.CUSTOMER, isActive: true },
+          data: { role: UserRole.ADMIN },
+        });
+        if (promoted.count !== 1) {
+          throw new ForbiddenException('Only an active customer account can complete first administrator setup.');
+        }
+        return tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { id: true, email: true, firstName: true, lastName: true, role: true },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException('Administrator setup is already being completed. Please sign in and try again.');
+      }
+      throw error;
+    }
   }
 
   async getProfile(userId: string) {
