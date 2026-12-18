@@ -325,3 +325,65 @@ test('order creation returns an existing customer-scoped idempotent request with
   assert.equal(result, existing);
   assert.equal(transactionCalled, false);
 });
+
+
+test('customer profile returns saved shopping preferences without exposing credentials', async () => {
+  let lookup;
+  const prisma = {
+    user: {
+      findUnique: async args => {
+        lookup = args;
+        return {
+          id: 'customer-1', email: 'buyer@example.com', firstName: 'Ada', lastName: 'Buyer',
+          role: 'CUSTOMER', isActive: true, emailVerifiedAt: null,
+          preferredLanguage: 'yo', preferredCurrency: 'GBP',
+        };
+      },
+    },
+  };
+  const service = new AuthService(prisma, jwt, config);
+  const profile = await service.getProfile('customer-1');
+  assert.equal(lookup.where.id, 'customer-1');
+  assert.equal(profile.preferredLanguage, 'yo');
+  assert.equal(profile.preferredCurrency, 'GBP');
+  assert.equal(Object.hasOwn(profile, 'passwordHash'), false);
+});
+
+test('customer can update only their own supported shopping preferences', async () => {
+  let update;
+  const prisma = {
+    user: {
+      update: async args => {
+        update = args;
+        return {
+          id: 'customer-1', email: 'buyer@example.com',
+          preferredLanguage: 'fr', preferredCurrency: 'EUR',
+        };
+      },
+    },
+  };
+  const service = new AuthService(prisma, jwt, config);
+  const result = await service.updatePreferences('customer-1', { language: 'fr', currency: 'EUR' });
+  assert.deepEqual(update.where, { id: 'customer-1' });
+  assert.deepEqual(update.data, { preferredLanguage: 'fr', preferredCurrency: 'EUR' });
+  assert.equal(result.preferredLanguage, 'fr');
+  assert.equal(result.preferredCurrency, 'EUR');
+});
+
+test('empty preference updates do not write to the database', async () => {
+  let writes = 0;
+  const prisma = {
+    user: {
+      update: async () => { writes += 1; },
+      findUnique: async () => ({
+        id: 'customer-1', email: 'buyer@example.com', firstName: 'Ada', lastName: 'Buyer',
+        role: 'CUSTOMER', isActive: true, emailVerifiedAt: null,
+        preferredLanguage: 'en', preferredCurrency: 'NGN',
+      }),
+    },
+  };
+  const service = new AuthService(prisma, jwt, config);
+  const result = await service.updatePreferences('customer-1', {});
+  assert.equal(writes, 0);
+  assert.equal(result.preferredLanguage, 'en');
+});
