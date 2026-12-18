@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, UserRole, VendorStatus } from '@prisma/client';
+import { Prisma, ProductStatus, UserRole, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -125,6 +125,67 @@ export class VendorsService {
       this.prisma.vendor.count({ where }),
     ]);
     return { items, total, limit: 50 };
+  }
+
+
+  async listPublicStores(query: Record<string, string | undefined>) {
+    const pageValue = Number(query.page ?? 1);
+    const limitValue = Number(query.limit ?? 20);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 50) : 20;
+    const where: Prisma.VendorWhereInput = { status: VendorStatus.APPROVED };
+    const term = query.q?.trim().slice(0, 100);
+    if (term) {
+      where.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { description: { contains: term, mode: 'insensitive' } },
+        { businessType: { contains: term, mode: 'insensitive' } },
+      ];
+    }
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.vendor.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          description: true,
+          businessType: true,
+          createdAt: true,
+          _count: { select: { products: { where: { status: ProductStatus.ACTIVE } } } },
+        },
+      }),
+      this.prisma.vendor.count({ where }),
+    ]);
+    return { items, page, limit, total, pages: Math.ceil(total / limit) };
+  }
+
+  async getPublicStore(slug: string) {
+    const store = await this.prisma.vendor.findFirst({
+      where: { slug, status: VendorStatus.APPROVED },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        description: true,
+        businessType: true,
+        createdAt: true,
+        products: {
+          where: { status: ProductStatus.ACTIVE },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          include: {
+            category: { select: { id: true, name: true, slug: true } },
+          },
+        },
+      },
+    });
+    if (!store) throw new NotFoundException('Store not found.');
+    return store;
   }
 
   async review(adminId: string, vendorId: string, dto: ReviewVendorDto) {
