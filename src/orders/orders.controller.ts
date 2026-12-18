@@ -1,4 +1,7 @@
-import { BadRequestException, Controller, Get, Headers, Param, Post, Body, Req } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Headers, Param, Post, Body, Req, Patch, Query } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { UpdateVendorOrderStatusDto } from './dto/update-vendor-order-status.dto';
 import { isUUID } from 'class-validator';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersService } from './orders.service';
@@ -8,6 +11,24 @@ type AuthenticatedRequest = { user: { id: string } };
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
+
+  @Get('vendor')
+  @Roles(UserRole.VENDOR)
+  listForVendor(@Req() request: AuthenticatedRequest) {
+    return this.orders.listForVendor(request.user.id);
+  }
+
+  @Patch('vendor/:id/status')
+  @Roles(UserRole.VENDOR)
+  updateVendorStatus(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() dto: UpdateVendorOrderStatusDto) {
+    return this.orders.updateVendorStatus(request.user.id, id, dto.status);
+  }
+
+  @Get('admin')
+  @Roles(UserRole.ADMIN)
+  listForAdmin(@Query('status') status?: string) {
+    return this.orders.listForAdmin(status);
+  }
 
   @Post()
   create(

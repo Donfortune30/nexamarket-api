@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, Prisma, ProductStatus, VendorStatus } from '@prisma/client';
+import { OrderStatus, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -156,6 +156,75 @@ export class OrdersService {
       }
       throw error;
     }
+  }
+
+  async listForVendor(userId: string) {
+    const vendor = await this.prisma.vendor.findFirst({ where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true } });
+    if (!vendor) throw new NotFoundException('An approved seller account is required to view fulfilment orders.');
+    const items = await this.prisma.vendorOrder.findMany({
+      where: { vendorId: vendor.id }, orderBy: { createdAt: 'desc' }, take: 100,
+      include: {
+        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { status: true } }, customer: { select: { firstName: true, lastName: true } } } },
+        items: { include: { product: { select: { id: true, name: true, images: true } } } },
+      },
+    });
+    return { items, total: items.length };
+  }
+
+  async updateVendorStatus(userId: string, vendorOrderId: string, nextStatus: VendorOrderStatus) {
+    const vendor = await this.prisma.vendor.findFirst({ where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true } });
+    if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
+    try {
+      return await this.prisma.$transaction(async tx => {
+      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, order: { select: { payment: { select: { status: true } } } } } });
+      if (!current) throw new NotFoundException('Seller fulfilment order not found.');
+      if (current.order.payment?.status !== PaymentStatus.SUCCESS) {
+        throw new ConflictException('This order is awaiting confirmed payment. Seller fulfilment can begin after payment is verified.');
+      }
+      const allowed: Record<VendorOrderStatus, VendorOrderStatus[]> = {
+        PENDING: [VendorOrderStatus.PROCESSING],
+        PROCESSING: [VendorOrderStatus.SHIPPED],
+        SHIPPED: [VendorOrderStatus.DELIVERED],
+        DELIVERED: [],
+        CANCELLED: [],
+      };
+      if (!allowed[current.status].includes(nextStatus)) throw new ConflictException(`Cannot change fulfilment from ${current.status} to ${nextStatus}.`);
+      const changed = await tx.vendorOrder.updateMany({ where: { id: current.id, vendorId: vendor.id, status: current.status }, data: { status: nextStatus } });
+      if (changed.count !== 1) throw new ConflictException('This fulfilment status changed. Refresh and try again.');
+      const groups = await tx.vendorOrder.findMany({ where: { orderId: current.orderId }, select: { status: true } });
+      const statuses = groups.map(group => group.status);
+      const parentStatus = statuses.every(status => status === VendorOrderStatus.DELIVERED)
+        ? OrderStatus.DELIVERED
+        : statuses.some(status => status === VendorOrderStatus.SHIPPED || status === VendorOrderStatus.DELIVERED)
+          ? OrderStatus.SHIPPED
+          : statuses.some(status => status === VendorOrderStatus.PROCESSING)
+            ? OrderStatus.PROCESSING : OrderStatus.PENDING;
+      await tx.order.update({ where: { id: current.orderId }, data: { status: parentStatus } });
+      return tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException('Another fulfilment update was saved at the same time. Refresh and try again.');
+      }
+      throw error;
+    }
+  }
+
+  async listForAdmin(status?: string) {
+    const where: Prisma.OrderWhereInput = {};
+    if (status && status !== 'ALL') {
+      if (!Object.values(OrderStatus).includes(status as OrderStatus)) throw new BadRequestException('Invalid order status filter.');
+      where.status = status as OrderStatus;
+    }
+    const [items,total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100, include: {
+        customer: { select: { firstName: true, lastName: true } },
+        payment: { select: { status: true, provider: true } },
+        vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } } } },
+      } }),
+      this.prisma.order.count({ where }),
+    ]);
+    return { items, total, limit: 100 };
   }
 
   listForCustomer(customerId: string) {
