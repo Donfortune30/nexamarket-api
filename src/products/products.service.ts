@@ -170,13 +170,13 @@ export class ProductsService {
     return this.prisma.product.update({
       where: { id: productId },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+        ...(dto.name != null ? { name: dto.name.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
         ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
-        ...(dto.price !== undefined ? { price: dto.price } : {}),
-        ...(dto.stock !== undefined ? { stock: dto.stock } : {}),
-        ...(dto.images !== undefined ? { images: dto.images } : {}),
-        ...(dto.status !== undefined ? { status: dto.status as ProductStatus } : {}),
+        ...(dto.price != null ? { price: dto.price } : {}),
+        ...(dto.stock != null ? { stock: dto.stock } : {}),
+        ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+        ...(dto.status != null ? { status: dto.status as ProductStatus } : {}),
       },
       include: productRelations,
     });
