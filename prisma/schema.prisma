@@ -32,7 +32,7 @@ enum OrderStatus {
   CANCELLED
   REFUNDED
 }
-enum PaymentStatus {
+enum VendorOrderStatus {\n  PENDING\n  PROCESSING\n  SHIPPED\n  DELIVERED\n  CANCELLED\n}\n\nenum PaymentStatus {
   INITIATED
   PENDING
   SUCCESS
