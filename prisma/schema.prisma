@@ -64,6 +64,8 @@ model User {
   orders          Order[]
   wishlistItems   WishlistItem[]
   cart            Cart?
+  addresses       CustomerAddress[]
+  notifications   Notification[]
 }
 
 model Vendor {
@@ -218,4 +220,38 @@ model CartItem {
   updatedAt DateTime @updatedAt
   @@id([cartId, productId])
   @@index([productId])
+}
+
+
+model CustomerAddress {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label              String   @default("Home")
+  fullName           String
+  phone              String
+  addressLine1       String
+  addressLine2       String?
+  city               String
+  state              String
+  postalCode         String?
+  country            String   @default("Nigeria")
+  deliveryInstructions String?
+  isDefault          Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@index([userId, isDefault, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, readAt, createdAt])
 }

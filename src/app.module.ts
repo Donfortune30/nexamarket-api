@@ -8,6 +8,8 @@ import { ProductsModule } from './products/products.module';
 import { WishlistModule } from './wishlist/wishlist.module';
 import { CartModule } from './cart/cart.module';
 import { OrdersModule } from './orders/orders.module';
+import { AddressesModule } from './addresses/addresses.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -19,6 +21,8 @@ import { OrdersModule } from './orders/orders.module';
     WishlistModule,
     CartModule,
     OrdersModule,
+    AddressesModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
 })

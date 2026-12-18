@@ -45,6 +45,9 @@ export class OrdersService {
       fullName: dto.shippingAddress.fullName.trim(),
       phone: dto.shippingAddress.phone.trim(),
       addressLine1: dto.shippingAddress.addressLine1.trim(),
+      addressLine2: dto.shippingAddress.addressLine2?.trim() || null,
+      postalCode: dto.shippingAddress.postalCode?.trim() || null,
+      deliveryInstructions: dto.shippingAddress.deliveryInstructions?.trim() || null,
       city: dto.shippingAddress.city.trim(),
       state: dto.shippingAddress.state.trim(),
       country: dto.shippingAddress.country.trim(),
@@ -176,7 +179,7 @@ export class OrdersService {
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
       return await this.prisma.$transaction(async tx => {
-      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, order: { select: { payment: { select: { status: true } } } } } });
+      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
       if (current.order.payment?.status !== PaymentStatus.SUCCESS) {
         throw new ConflictException('This order is awaiting confirmed payment. Seller fulfilment can begin after payment is verified.');
@@ -200,6 +203,23 @@ export class OrdersService {
           : statuses.some(status => status === VendorOrderStatus.PROCESSING)
             ? OrderStatus.PROCESSING : OrderStatus.PENDING;
       await tx.order.update({ where: { id: current.orderId }, data: { status: parentStatus } });
+      const notificationCopy: Record<VendorOrderStatus, { title: string; message: string }> = {
+        PENDING: { title: 'Order received', message: 'Your order is awaiting seller processing.' },
+        PROCESSING: { title: 'Your order is being prepared', message: 'A seller has started preparing your order.' },
+        SHIPPED: { title: 'Your order has shipped', message: 'A seller has marked your order as shipped.' },
+        DELIVERED: { title: 'Your order was delivered', message: 'A seller has marked your order as delivered.' },
+        CANCELLED: { title: 'Order update', message: 'A seller has updated your order.' },
+      };
+      const copy = notificationCopy[nextStatus];
+      await tx.notification.create({
+        data: {
+          userId: current.order.customerId,
+          type: 'ORDER_STATUS',
+          title: copy.title,
+          message: `${copy.message} Order ${current.order.orderNumber}.`,
+          href: `/orders/${current.order.id}`,
+        },
+      });
       return tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {
