@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { Throttle } from '@nestjs/throttler';
 import { LoginDto } from './dto/login.dto';
@@ -20,6 +20,15 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto) { return this.auth.login(dto); }
+
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('bootstrap-admin')
+  bootstrapAdmin(
+    @Req() req: { user: { id: string } },
+    @Headers('x-admin-bootstrap-secret') secret?: string,
+  ) {
+    return this.auth.bootstrapFirstAdmin(req.user.id, secret);
+  }
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
