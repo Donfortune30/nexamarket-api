@@ -228,3 +228,100 @@ test('cart reads are scoped to the authenticated account and hide unavailable pr
   assert.equal(lookup.where.userId, 'customer-a');
   assert.deepEqual(result.items.map(item => item.productId), ['active-product']);
 });
+
+
+const { BadRequestException } = require('@nestjs/common');
+const { Prisma, OrderStatus, ProductStatus: OrderProductStatus, VendorStatus: OrderVendorStatus } = require('@prisma/client');
+
+function orderAddress() {
+  return {
+    fullName: 'Ada Buyer', phone: '+2348000000000', addressLine1: '1 Market Road',
+    city: 'Lagos', state: 'Lagos', country: 'Nigeria',
+  };
+}
+
+test('order creation groups cart lines by seller, snapshots NGN prices and clears the cart atomically', async () => {
+  const priceA = new Prisma.Decimal('1250.50');
+  const priceB = new Prisma.Decimal('300');
+  const txCalls = [];
+  let createdOrder;
+  let createdVendorOrders = [];
+  let createdItems = [];
+  let clearedCart = false;
+  const cart = {
+    id: 'cart-1',
+    items: [
+      { productId: 'p1', quantity: 2, product: { id: 'p1', name: 'Item A', status: OrderProductStatus.ACTIVE, stock: 5, price: priceA, vendorId: 'v1', vendor: { id: 'v1', name: 'Seller A', status: OrderVendorStatus.APPROVED } } },
+      { productId: 'p2', quantity: 1, product: { id: 'p2', name: 'Item B', status: OrderProductStatus.ACTIVE, stock: 2, price: priceB, vendorId: 'v2', vendor: { id: 'v2', name: 'Seller B', status: OrderVendorStatus.APPROVED } } },
+    ],
+  };
+  const tx = {
+    user: { findFirst: async args => { txCalls.push(['user', args]); return { id: 'customer-1' }; } },
+    cart: { findUnique: async args => { txCalls.push(['cart', args]); return cart; } },
+    order: { create: async ({ data }) => { createdOrder = data; return { id: 'order-created' }; }, findUniqueOrThrow: async () => ({ id: 'order-created', ...createdOrder }) },
+    vendorOrder: { create: async ({ data }) => { createdVendorOrders.push(data); return { id: 'vo-' + createdVendorOrders.length }; } },
+    orderItem: { createMany: async ({ data }) => { createdItems.push(...data); } },
+    cartItem: { deleteMany: async args => { clearedCart = true; txCalls.push(['clear', args]); return { count: 2 }; } },
+  };
+  const prisma = {
+    order: { findUnique: async () => null },
+    $transaction: async (callback, options) => { assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable); return callback(tx); },
+  };
+  const service = new OrdersService(prisma);
+  const result = await service.create('customer-1', 'request-key-1', { shippingAddress: orderAddress() });
+  assert.equal(result.currency, 'NGN');
+  assert.equal(createdOrder.currency, 'NGN');
+  assert.equal(createdOrder.subtotal.toString(), '2801');
+  assert.equal(createdOrder.total.toString(), '2801');
+  assert.equal(createdVendorOrders.length, 2);
+  assert.equal(createdVendorOrders.find(item => item.vendorId === 'v1').subtotal.toString(), '2501');
+  assert.equal(createdItems.length, 2);
+  assert.equal(createdItems.find(item => item.productId === 'p1').lineTotal.toString(), '2501');
+  assert.equal(createdOrder.idempotencyKey, 'customer-1:request-key-1');
+  assert.equal(clearedCart, true);
+});
+
+test('order creation rejects unavailable products before creating an order', async () => {
+  let orderCreateCalled = false;
+  const tx = {
+    user: { findFirst: async () => ({ id: 'customer-1' }) },
+    cart: { findUnique: async () => ({ id: 'cart-1', items: [
+      { productId: 'draft', quantity: 1, product: { id: 'draft', name: 'Draft item', status: OrderProductStatus.DRAFT, stock: 5, price: new Prisma.Decimal(100), vendorId: 'v1', vendor: { status: OrderVendorStatus.APPROVED } } },
+    ] }) },
+    order: { create: async () => { orderCreateCalled = true; } },
+  };
+  const prisma = { order: { findUnique: async () => null }, $transaction: async callback => callback(tx) };
+  const service = new OrdersService(prisma);
+  await assert.rejects(service.create('customer-1', 'request-key-2', { shippingAddress: orderAddress() }),
+    error => error instanceof ConflictException && error.message.includes('no longer available'));
+  assert.equal(orderCreateCalled, false);
+});
+
+test('order creation rejects an empty cart without creating an order', async () => {
+  let orderCreateCalled = false;
+  const tx = {
+    user: { findFirst: async () => ({ id: 'customer-1' }) },
+    cart: { findUnique: async () => ({ id: 'cart-1', items: [] }) },
+    order: { create: async () => { orderCreateCalled = true; } },
+  };
+  const prisma = { order: { findUnique: async () => null }, $transaction: async callback => callback(tx) };
+  const service = new OrdersService(prisma);
+  await assert.rejects(service.create('customer-1', 'request-key-3', { shippingAddress: orderAddress() }),
+    error => error instanceof BadRequestException && error.message.includes('cart is empty'));
+  assert.equal(orderCreateCalled, false);
+});
+
+test('order creation returns an existing customer-scoped idempotent request without creating duplicates', async () => {
+  const existing = { id: 'existing-order', customerId: 'customer-1', currency: 'NGN' };
+  let transactionCalled = false;
+  let lookup;
+  const prisma = {
+    order: { findUnique: async args => { lookup = args; return existing; } },
+    $transaction: async () => { transactionCalled = true; },
+  };
+  const service = new OrdersService(prisma);
+  const result = await service.create('customer-1', 'same-key', { shippingAddress: orderAddress() });
+  assert.deepEqual(lookup.where, { idempotencyKey: 'customer-1:same-key' });
+  assert.equal(result, existing);
+  assert.equal(transactionCalled, false);
+});

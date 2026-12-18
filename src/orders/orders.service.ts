@@ -52,7 +52,7 @@ export class OrdersService {
       state: dto.shippingAddress.state.trim(),
       country: dto.shippingAddress.country.trim(),
     };
-    if (Object.values(address).some(value => !value)) {
+    if ([address.fullName, address.phone, address.addressLine1, address.city, address.state, address.country].some(value => !value)) {
       throw new BadRequestException('Complete all delivery address fields before placing the order.');
     }
 
