@@ -7,17 +7,14 @@ import {
   Post,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { VendorsService } from './vendors.service';
 
 @Controller('vendors')
-@UseGuards(JwtAuthGuard)
 export class VendorsController {
   constructor(private readonly vendors: VendorsService) {}
 
