@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus, UserRole } from '@prisma/client';
+import { OrderStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -174,7 +174,8 @@ export class OrdersService {
   async updateVendorStatus(userId: string, vendorOrderId: string, nextStatus: VendorOrderStatus) {
     const vendor = await this.prisma.vendor.findFirst({ where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true } });
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
-    return this.prisma.$transaction(async tx => {
+    try {
+      return await this.prisma.$transaction(async tx => {
       const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
       const allowed: Record<VendorOrderStatus, VendorOrderStatus[]> = {
@@ -197,7 +198,13 @@ export class OrdersService {
             ? OrderStatus.PROCESSING : OrderStatus.PENDING;
       await tx.order.update({ where: { id: current.orderId }, data: { status: parentStatus } });
       return tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException('Another fulfilment update was saved at the same time. Refresh and try again.');
+      }
+      throw error;
+    }
   }
 
   async listForAdmin(status?: string) {
