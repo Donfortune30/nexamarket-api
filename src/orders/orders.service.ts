@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
+import { OrderStatus, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -164,7 +164,7 @@ export class OrdersService {
     const items = await this.prisma.vendorOrder.findMany({
       where: { vendorId: vendor.id }, orderBy: { createdAt: 'desc' }, take: 100,
       include: {
-        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, customer: { select: { firstName: true, lastName: true } } } },
+        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { status: true } }, customer: { select: { firstName: true, lastName: true } } } },
         items: { include: { product: { select: { id: true, name: true, images: true } } } },
       },
     });
@@ -176,8 +176,11 @@ export class OrdersService {
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
       return await this.prisma.$transaction(async tx => {
-      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true } });
+      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, order: { select: { payment: { select: { status: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
+      if (current.order.payment?.status !== PaymentStatus.SUCCESS) {
+        throw new ConflictException('This order is awaiting confirmed payment. Seller fulfilment can begin after payment is verified.');
+      }
       const allowed: Record<VendorOrderStatus, VendorOrderStatus[]> = {
         PENDING: [VendorOrderStatus.PROCESSING],
         PROCESSING: [VendorOrderStatus.SHIPPED],
@@ -216,6 +219,7 @@ export class OrdersService {
     const [items,total] = await this.prisma.$transaction([
       this.prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100, include: {
         customer: { select: { firstName: true, lastName: true } },
+        payment: { select: { status: true, provider: true } },
         vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } } } },
       } }),
       this.prisma.order.count({ where }),
