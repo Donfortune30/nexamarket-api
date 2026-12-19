@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -281,4 +282,91 @@ export class ProductsService {
       },
     });
   }
+
+  async listAdminModeration(query: Record<string, string | undefined>) {
+    const pageValue = Number(query.page ?? 1);
+    const limitValue = Number(query.limit ?? 25);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 50) : 25;
+    const where: Prisma.ProductWhereInput = {};
+    if (query.status && query.status !== 'ALL') {
+      if (!Object.values(ProductStatus).includes(query.status as ProductStatus)) {
+        throw new BadRequestException('Invalid product status.');
+      }
+      where.status = query.status as ProductStatus;
+    }
+    const term = query.q?.trim().slice(0, 100);
+    if (term) {
+      where.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { description: { contains: term, mode: 'insensitive' } },
+        { vendor: { name: { contains: term, mode: 'insensitive' } } },
+        { vendor: { owner: { email: { contains: term, mode: 'insensitive' } } } },
+      ];
+    }
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.product.findMany({
+        where, orderBy: { updatedAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+        include: {
+          vendor: { select: { id: true, name: true, slug: true, status: true, contactEmail: true, owner: { select: { email: true } } } },
+          category: { select: { id: true, name: true, slug: true } },
+          moderationHistory: { orderBy: { createdAt: 'desc' }, take: 10, select: {
+            id: true, fromStatus: true, toStatus: true, note: true, changedById: true, createdAt: true,
+          } },
+        },
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async moderateProduct(adminId: string, productId: string, dto: { status: 'ACTIVE' | 'ARCHIVED'; note?: string }) {
+    const current = await this.prisma.product.findUnique({
+      where: { id: productId },
+      select: { id: true, name: true, status: true, vendorId: true, vendor: { select: { status: true, ownerId: true } } },
+    });
+    if (!current) throw new NotFoundException('Product listing not found.');
+    const nextStatus = dto.status as ProductStatus;
+    if (current.status === nextStatus) throw new ConflictException('This product already has the requested status.');
+    if (nextStatus === ProductStatus.ACTIVE && current.vendor.status !== VendorStatus.APPROVED) {
+      throw new ForbiddenException('A listing cannot be published while its seller account is not approved.');
+    }
+    const note = dto.note?.trim() || null;
+    try {
+      const product = await this.prisma.$transaction(async tx => {
+        const changed = await tx.product.updateMany({
+          where: { id: productId, status: current.status },
+          data: { status: nextStatus },
+        });
+        if (changed.count !== 1) throw new ConflictException('This listing changed while you were working. Refresh and try again.');
+        await tx.productModerationHistory.create({ data: {
+          productId, fromStatus: current.status, toStatus: nextStatus, note, changedById: adminId,
+        }});
+        await tx.notification.create({ data: {
+          userId: current.vendor.ownerId,
+          type: nextStatus === ProductStatus.ARCHIVED ? 'PRODUCT_MODERATED_ARCHIVED' : 'PRODUCT_MODERATED_RESTORED',
+          title: nextStatus === ProductStatus.ARCHIVED ? 'Product listing removed from marketplace' : 'Product listing restored',
+          message: nextStatus === ProductStatus.ARCHIVED
+            ? 'Your product "' + current.name + '" has been removed from public marketplace view by an administrator. ' + (note || 'Contact marketplace support if you need clarification.')
+            : 'Your product "' + current.name + '" has been restored to public marketplace view.',
+          href: '/vendor/products',
+        }});
+        return tx.product.findUniqueOrThrow({
+          where: { id: productId },
+          include: {
+            vendor: { select: { id: true, name: true, status: true } },
+            category: { select: { id: true, name: true, slug: true } },
+            moderationHistory: { orderBy: { createdAt: 'desc' }, take: 10 },
+          },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      return { message: nextStatus === ProductStatus.ARCHIVED ? 'Product listing archived from public view.' : 'Product listing restored to public view.', product };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException('The listing is being updated. Refresh and try again.');
+      }
+      throw error;
+    }
+  }
+
 }
