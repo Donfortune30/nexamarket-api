@@ -199,7 +199,7 @@ export class OrdersService {
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
       return await this.prisma.$transaction(async tx => {
-      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true } } } } } });
+      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
       if (current.order.payment?.status !== PaymentStatus.SUCCESS) {
         throw new ConflictException('This order is awaiting confirmed payment. Seller fulfilment can begin after payment is verified.');
@@ -212,6 +212,20 @@ export class OrdersService {
         CANCELLED: [],
       };
       if (!allowed[current.status].includes(nextStatus)) throw new ConflictException(`Cannot change fulfilment from ${current.status} to ${nextStatus}.`);
+      // Decrement stock only when a paid seller order first enters processing.
+      // Conditional writes prevent overselling; the serializable transaction rolls back
+      // every decrement if any line cannot be fulfilled.
+      if (current.status === VendorOrderStatus.PENDING && nextStatus === VendorOrderStatus.PROCESSING) {
+        for (const item of current.items) {
+          const stockChange = await tx.product.updateMany({
+            where: { id: item.productId, stock: { gte: item.quantity } },
+            data: { stock: { decrement: item.quantity } },
+          });
+          if (stockChange.count !== 1) {
+            throw new ConflictException('There is not enough stock to process this order. Contact the customer or marketplace support.');
+          }
+        }
+      }
       const changed = await tx.vendorOrder.updateMany({ where: { id: current.id, vendorId: vendor.id, status: current.status }, data: { status: nextStatus } });
       if (changed.count !== 1) throw new ConflictException('This fulfilment status changed. Refresh and try again.');
       const groups = await tx.vendorOrder.findMany({ where: { orderId: current.orderId }, select: { status: true } });
