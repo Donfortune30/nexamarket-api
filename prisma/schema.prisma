@@ -90,9 +90,23 @@ model Vendor {
   products        Product[]
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
+  statusHistory   VendorStatusHistory[]
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   @@index([status, createdAt])
+}
+
+model VendorStatusHistory {
+  id          String       @id @default(cuid())
+  vendorId    String
+  vendor      Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  fromStatus  VendorStatus?
+  toStatus    VendorStatus
+  note        String?
+  changedById String
+  createdAt   DateTime     @default(now())
+  @@index([vendorId, createdAt])
+  @@index([changedById, createdAt])
 }
 
 model Category {

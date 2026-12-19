@@ -10,6 +10,7 @@ import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
+import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
 
 const vendorOwnerSelect = {
   id: true,
@@ -52,6 +53,14 @@ export class VendorsService {
           contactEmail: dto.contactEmail.trim().toLowerCase(),
           termsAcceptedAt: new Date(),
           status: VendorStatus.PENDING,
+          statusHistory: {
+            create: {
+              fromStatus: null,
+              toStatus: VendorStatus.PENDING,
+              note: 'Vendor application submitted',
+              changedById: userId,
+            },
+          },
         },
         select: {
           id: true,
@@ -173,6 +182,18 @@ export class VendorsService {
           reviewNote: true,
           createdAt: true,
           owner: { select: vendorOwnerSelect },
+          statusHistory: {
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+            select: {
+              id: true,
+              fromStatus: true,
+              toStatus: true,
+              note: true,
+              changedById: true,
+              createdAt: true,
+            },
+          },
         },
       }),
       this.prisma.vendor.count({ where }),
@@ -241,6 +262,66 @@ export class VendorsService {
     return store;
   }
 
+
+  async changeStatus(adminId: string, vendorId: string, dto: ManageVendorStatusDto) {
+    const current = await this.prisma.vendor.findUnique({
+      where: { id: vendorId },
+      select: { id: true, ownerId: true, status: true, name: true },
+    });
+    if (!current) throw new NotFoundException('Vendor account not found.');
+    const nextStatus = dto.status as VendorStatus;
+    const allowed = current.status === VendorStatus.APPROVED
+      ? nextStatus === VendorStatus.SUSPENDED
+      : current.status === VendorStatus.SUSPENDED && nextStatus === VendorStatus.APPROVED;
+    if (!allowed) {
+      throw new ConflictException('Only approved vendors can be suspended, and only suspended vendors can be reinstated.');
+    }
+
+    const vendor = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.vendor.updateMany({
+        where: { id: vendorId, status: current.status },
+        data: {
+          status: nextStatus,
+          reviewNote: dto.reviewNote?.trim() || null,
+          reviewedAt: new Date(),
+          reviewedById: adminId,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException('This vendor status changed. Refresh and try again.');
+      }
+      await tx.vendorStatusHistory.create({
+        data: {
+          vendorId,
+          fromStatus: current.status,
+          toStatus: nextStatus,
+          note: dto.reviewNote?.trim() || null,
+          changedById: adminId,
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: current.ownerId,
+          type: nextStatus === VendorStatus.SUSPENDED ? 'VENDOR_SUSPENDED' : 'VENDOR_REINSTATED',
+          title: nextStatus === VendorStatus.SUSPENDED ? 'Vendor account suspended' : 'Vendor account reinstated',
+          message: nextStatus === VendorStatus.SUSPENDED
+            ? `Your store "${current.name}" has been suspended. ${dto.reviewNote?.trim() || 'Contact marketplace support for assistance.'}`
+            : `Your store "${current.name}" has been reinstated. You can access your seller workspace again.`,
+          href: '/vendor',
+        },
+      });
+      return tx.vendor.findUniqueOrThrow({
+        where: { id: vendorId },
+        select: { id: true, name: true, slug: true, status: true, reviewNote: true, reviewedAt: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    return {
+      message: nextStatus === VendorStatus.SUSPENDED ? 'Vendor account suspended.' : 'Vendor account reinstated.',
+      vendor,
+    };
+  }
+
   async review(adminId: string, vendorId: string, dto: ReviewVendorDto) {
     const current = await this.prisma.vendor.findUnique({
       where: { id: vendorId },
@@ -284,6 +365,15 @@ export class VendorsService {
           data: { role: UserRole.VENDOR },
         });
       }
+      await tx.vendorStatusHistory.create({
+        data: {
+          vendorId,
+          fromStatus: current.status,
+          toStatus: nextStatus,
+          note: dto.reviewNote?.trim() || null,
+          changedById: adminId,
+        },
+      });
       return updated;
     });
 
