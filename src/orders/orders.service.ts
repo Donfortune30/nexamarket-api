@@ -336,10 +336,10 @@ export class OrdersService {
             { lastName: { contains: query, mode: 'insensitive' } },
             { email: { contains: query, mode: 'insensitive' } },
           ] } } },
-          { payment: { is: { OR: [
-            { provider: { contains: query, mode: 'insensitive' } },
-            { status: { equals: query.toUpperCase() as PaymentStatus } },
-          ] } } },
+          { payment: { is: { provider: { contains: query, mode: 'insensitive' } } } },
+          ...(Object.values(PaymentStatus).includes(query.toUpperCase() as PaymentStatus)
+            ? [{ payment: { is: { status: query.toUpperCase() as PaymentStatus } } }]
+            : []),
           { vendorOrders: { some: { vendor: { name: { contains: query, mode: 'insensitive' } } } } },
           { vendorOrders: { some: { items: { some: { product: { name: { contains: query, mode: 'insensitive' } } } } } } },
           ...(['fullName','phone','addressLine1','addressLine2','city','state','country','postalCode'] as const)
