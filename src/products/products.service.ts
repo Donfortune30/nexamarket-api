@@ -210,3 +210,76 @@ export class ProductsService {
     });
   }
 }
+
+
+  async listPublicReviews(productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    const [items, summary] = await this.prisma.$transaction([
+      this.prisma.productReview.findMany({
+        where: { productId },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: {
+          id: true, rating: true, title: true, comment: true, verifiedPurchase: true, createdAt: true,
+          user: { select: { firstName: true } },
+        },
+      }),
+      this.prisma.productReview.aggregate({
+        where: { productId },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+    ]);
+    return {
+      items,
+      total: summary._count._all,
+      averageRating: summary._avg.rating ? Number(summary._avg.rating.toFixed(2)) : 0,
+      limit: 50,
+    };
+  }
+
+  async saveReview(userId: string, productId: string, dto: { rating: number; title?: string; comment?: string }) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    const [user, purchase] = await Promise.all([
+      this.prisma.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true } }),
+      this.prisma.orderItem.findFirst({
+        where: {
+          productId,
+          order: { customerId: userId },
+          OR: [
+            { order: { status: 'DELIVERED' } },
+            { vendorOrder: { status: 'DELIVERED' } },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!user) throw new NotFoundException('Customer account was not found or is inactive.');
+    return this.prisma.productReview.upsert({
+      where: { productId_userId: { productId, userId } },
+      create: {
+        productId, userId, rating: dto.rating,
+        title: dto.title?.trim() || null,
+        comment: dto.comment?.trim() || null,
+        verifiedPurchase: Boolean(purchase),
+      },
+      update: {
+        rating: dto.rating,
+        title: dto.title?.trim() || null,
+        comment: dto.comment?.trim() || null,
+        verifiedPurchase: Boolean(purchase),
+      },
+      select: {
+        id: true, productId: true, rating: true, title: true, comment: true,
+        verifiedPurchase: true, createdAt: true, updatedAt: true,
+      },
+    });
+  }
