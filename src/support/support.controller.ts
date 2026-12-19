@@ -17,6 +17,11 @@ export class SupportController {
   @Get('tickets')
   mine(@Req() req: { user: { id: string } }) { return this.support.listMine(req.user.id); }
 
+  @Post('tickets/:id/reply')
+  customerReply(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body() dto: ReplySupportTicketDto) {
+    return this.support.customerReply(req.user.id, id, dto);
+  }
+
   @Get('admin/tickets')
   @Roles(UserRole.ADMIN)
   adminList(@Query('status') status?: string, @Query('q') query?: string, @Query('page') page?: string) {
