@@ -162,6 +162,28 @@ test('login issues a token only after verifying the password and active account'
   assert.equal(Object.hasOwn(result.user, 'passwordHash'), false);
 });
 
+
+test('vendor order queue hides customer identity and delivery details until payment is verified', async () => {
+  const address = { fullName: 'Ada Buyer', phone: '+2348000000000', addressLine1: '1 Market Road' };
+  const rows = [
+    { id: 'unpaid', order: { id: 'order-unpaid', payment: null, shippingAddress: address, customer: { firstName: 'Ada', lastName: 'Buyer' } }, items: [] },
+    { id: 'pending-payment', order: { id: 'order-pending', payment: { status: 'PENDING' }, shippingAddress: address, customer: { firstName: 'Ada', lastName: 'Buyer' } }, items: [] },
+    { id: 'paid', order: { id: 'order-paid', payment: { status: 'SUCCESS' }, shippingAddress: address, customer: { firstName: 'Ada', lastName: 'Buyer' } }, items: [] },
+  ];
+  const prisma = {
+    vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
+    vendorOrder: { findMany: async () => rows },
+  };
+  const result = await new OrdersService(prisma).listForVendor('seller-1');
+  assert.equal(result.total, 3);
+  assert.equal(result.items[0].order.shippingAddress, null);
+  assert.equal(result.items[0].order.customer, null);
+  assert.equal(result.items[1].order.shippingAddress, null);
+  assert.equal(result.items[1].order.customer, null);
+  assert.deepEqual(result.items[2].order.shippingAddress, address);
+  assert.deepEqual(result.items[2].order.customer, { firstName: 'Ada', lastName: 'Buyer' });
+});
+
 test('seller fulfilment cannot start before payment is confirmed', async () => {
   let updateCalled = false;
   const tx = {
