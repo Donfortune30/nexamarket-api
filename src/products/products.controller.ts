@@ -1,6 +1,8 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { Public } from '../auth/decorators/public.decorator';
 import { ProductsService } from './products.service';
+import { SaveProductReviewDto } from './dto/save-product-review.dto';
+
 
 @Controller('products')
 export class ProductsController {
@@ -10,6 +12,17 @@ export class ProductsController {
   @Public()
   list(@Query() query: Record<string, string | undefined>) {
     return this.products.listPublic(query);
+  }
+
+  @Get(':id/reviews')
+  @Public()
+  listReviews(@Param('id') id: string) {
+    return this.products.listPublicReviews(id);
+  }
+
+  @Post(':id/reviews')
+  saveReview(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: SaveProductReviewDto) {
+    return this.products.saveReview(request.user.id, id, dto);
   }
 
   @Get(':id')

@@ -65,6 +65,7 @@ model User {
   vendor          Vendor?
   orders          Order[]
   wishlistItems   WishlistItem[]
+  productReviews  ProductReview[]
   cart            Cart?
   addresses       CustomerAddress[]
   notifications   Notification[]
@@ -122,6 +123,7 @@ model Product {
   updatedAt   DateTime      @updatedAt
   orderItems  OrderItem[]
   wishlistItems WishlistItem[]
+  reviews       ProductReview[]
   cartItems     CartItem[]
   @@unique([vendorId, slug])
   @@index([status, categoryId])
@@ -256,4 +258,22 @@ model Notification {
   readAt    DateTime?
   createdAt DateTime @default(now())
   @@index([userId, readAt, createdAt])
+}
+
+
+model ProductReview {
+  id               String   @id @default(cuid())
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating           Int
+  title            String?
+  comment          String?
+  verifiedPurchase Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  @@unique([productId, userId])
+  @@index([productId, createdAt])
+  @@index([userId, createdAt])
 }
