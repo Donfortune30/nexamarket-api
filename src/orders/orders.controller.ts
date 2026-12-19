@@ -47,6 +47,11 @@ export class OrdersController {
     return this.orders.listForCustomer(request.user.id);
   }
 
+  @Patch(':id/cancel')
+  cancelPendingOrder(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    return this.orders.cancelPendingOrder(request.user.id, id);
+  }
+
   @Get(':id')
   get(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.orders.getForCustomer(request.user.id, id);

@@ -439,3 +439,59 @@ test('product review writes are rejected for inactive or unavailable catalogue p
   await assert.rejects(service.saveReview('customer-1', 'hidden-product', { rating: 4 }), error => error instanceof NotFoundException);
   assert.equal(upsertCalled, false);
 });
+
+
+test('customer can cancel an unpaid pending order and all seller fulfilment groups atomically', async () => {
+  let orderUpdate;
+  let vendorUpdate;
+  let notification;
+  const cancelled = { id: 'order-1', status: 'CANCELLED' };
+  const tx = {
+    order: {
+      findFirst: async () => ({
+        id: 'order-1', orderNumber: 'NXM-1', status: OrderStatus.PENDING, payment: null,
+        vendorOrders: [{ id: 'vendor-order-1', status: 'PENDING' }, { id: 'vendor-order-2', status: 'PENDING' }],
+      }),
+      updateMany: async args => { orderUpdate = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => cancelled,
+    },
+    vendorOrder: { updateMany: async args => { vendorUpdate = args; return { count: 2 }; } },
+    notification: { create: async args => { notification = args.data; } },
+  };
+  const prisma = { $transaction: async (callback, options) => {
+    assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
+    return callback(tx);
+  } };
+  const service = new OrdersService(prisma);
+  const result = await service.cancelPendingOrder('customer-1', 'order-1');
+  assert.equal(result.status, 'CANCELLED');
+  assert.deepEqual(orderUpdate.where, { id: 'order-1', customerId: 'customer-1', status: OrderStatus.PENDING, payment: { is: null } });
+  assert.equal(orderUpdate.data.status, OrderStatus.CANCELLED);
+  assert.equal(vendorUpdate.data.status, 'CANCELLED');
+  assert.equal(notification.userId, 'customer-1');
+  assert.match(notification.message, /NXM-1/);
+});
+
+test('customer cancellation refuses paid or payment-recorded orders without claiming a refund', async () => {
+  let writes = 0;
+  const tx = {
+    order: { findFirst: async () => ({
+      id: 'order-2', orderNumber: 'NXM-2', status: OrderStatus.PENDING,
+      payment: { status: 'SUCCESS' }, vendorOrders: [{ id: 'vendor-order-3', status: 'PENDING' }],
+    }), updateMany: async () => { writes += 1; return { count: 1 }; } },
+    vendorOrder: { updateMany: async () => { writes += 1; return { count: 1 }; } },
+    notification: { create: async () => { writes += 1; } },
+  };
+  const service = new OrdersService({ $transaction: async callback => callback(tx) });
+  await assert.rejects(service.cancelPendingOrder('customer-1', 'order-2'),
+    error => error instanceof ConflictException && error.message.includes('payment record'));
+  assert.equal(writes, 0);
+});
+
+test("customer cannot cancel another customer's order", async () => {
+  const service = new OrdersService({
+    $transaction: async callback => callback({ order: { findFirst: async () => null } }),
+  });
+  await assert.rejects(service.cancelPendingOrder('customer-a', 'order-owned-by-b'),
+    error => error instanceof NotFoundException);
+});
