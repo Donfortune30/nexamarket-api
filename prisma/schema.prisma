@@ -69,6 +69,7 @@ model User {
   cart            Cart?
   addresses       CustomerAddress[]
   notifications   Notification[]
+  statusHistory   CustomerStatusHistory[]
 }
 
 model Vendor {
