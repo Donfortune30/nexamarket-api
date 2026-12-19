@@ -52,6 +52,69 @@ test('vendor dashboard reports missing vendor account', async () => {
     error => error instanceof NotFoundException);
 });
 
+
+test('admin can suspend an approved vendor with an audit record and notification', async () => {
+  let updateArgs;
+  let auditArgs;
+  let notificationArgs;
+  const tx = {
+    vendor: {
+      updateMany: async args => { updateArgs = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => ({ id: 'vendor-1', name: 'Ada Store', slug: 'ada-store', status: 'SUSPENDED', reviewNote: 'Policy review', reviewedAt: new Date() }),
+    },
+    vendorStatusHistory: { create: async args => { auditArgs = args; } },
+    notification: { create: async args => { notificationArgs = args; } },
+  };
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', ownerId: 'seller-1', name: 'Ada Store', status: 'APPROVED' }) },
+    $transaction: async (callback, options) => {
+      assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
+      return callback(tx);
+    },
+  };
+  const result = await new VendorsService(prisma).changeStatus('admin-1', 'vendor-1', { status: 'SUSPENDED', reviewNote: 'Policy review' });
+  assert.equal(result.vendor.status, 'SUSPENDED');
+  assert.equal(updateArgs.where.status, 'APPROVED');
+  assert.equal(updateArgs.data.status, 'SUSPENDED');
+  assert.equal(auditArgs.data.fromStatus, 'APPROVED');
+  assert.equal(auditArgs.data.toStatus, 'SUSPENDED');
+  assert.equal(auditArgs.data.changedById, 'admin-1');
+  assert.equal(notificationArgs.data.userId, 'seller-1');
+  assert.equal(notificationArgs.data.type, 'VENDOR_SUSPENDED');
+});
+
+test('admin can reinstate a suspended vendor and preserve the reason in history', async () => {
+  let auditArgs;
+  let notificationArgs;
+  const tx = {
+    vendor: {
+      updateMany: async () => ({ count: 1 }),
+      findUniqueOrThrow: async () => ({ id: 'vendor-1', name: 'Ada Store', slug: 'ada-store', status: 'APPROVED', reviewNote: null, reviewedAt: new Date() }),
+    },
+    vendorStatusHistory: { create: async args => { auditArgs = args; } },
+    notification: { create: async args => { notificationArgs = args; } },
+  };
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', ownerId: 'seller-1', name: 'Ada Store', status: 'SUSPENDED' }) },
+    $transaction: async callback => callback(tx),
+  };
+  const result = await new VendorsService(prisma).changeStatus('admin-1', 'vendor-1', { status: 'APPROVED' });
+  assert.equal(result.vendor.status, 'APPROVED');
+  assert.equal(auditArgs.data.fromStatus, 'SUSPENDED');
+  assert.equal(auditArgs.data.toStatus, 'APPROVED');
+  assert.equal(notificationArgs.data.type, 'VENDOR_REINSTATED');
+});
+
+test('admin cannot suspend a pending vendor through the lifecycle endpoint', async () => {
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', ownerId: 'seller-1', name: 'Ada Store', status: 'PENDING' }) },
+  };
+  await assert.rejects(
+    new VendorsService(prisma).changeStatus('admin-1', 'vendor-1', { status: 'SUSPENDED' }),
+    error => error instanceof ConflictException,
+  );
+});
+
 test('registration normalizes email and creates a customer account', async () => {
   let created;
   const prisma = {
