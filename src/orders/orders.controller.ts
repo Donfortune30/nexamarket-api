@@ -26,8 +26,13 @@ export class OrdersController {
 
   @Get('admin')
   @Roles(UserRole.ADMIN)
-  listForAdmin(@Query('status') status?: string) {
-    return this.orders.listForAdmin(status);
+  listForAdmin(
+    @Query('status') status?: string,
+    @Query('q') query?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.orders.listForAdmin({ status, query, page, limit });
   }
 
   @Post()
