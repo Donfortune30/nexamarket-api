@@ -8,6 +8,18 @@ import { SaveProductReviewDto } from './dto/save-product-review.dto';
 export class ProductsController {
   constructor(private readonly products: ProductsService) {}
 
+  @Get('admin/moderation')
+  @Roles(UserRole.ADMIN)
+  listAdminModeration(@Query() query: Record<string, string | undefined>) {
+    return this.products.listAdminModeration(query);
+  }
+
+  @Patch('admin/:id/moderation')
+  @Roles(UserRole.ADMIN)
+  moderate(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: ModerateProductDto) {
+    return this.products.moderateProduct(request.user.id, id, dto);
+  }
+
   @Get()
   @Public()
   list(@Query() query: Record<string, string | undefined>) {
