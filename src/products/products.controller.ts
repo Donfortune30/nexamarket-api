@@ -1,16 +1,8 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { Public } from '../auth/decorators/public.decorator';
 import { ProductsService } from './products.service';
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { SaveProductReviewDto } from './dto/save-product-review.dto';
 
-class SaveProductReviewDto {
-  @IsInt() @Min(1) @Max(5)
-  rating!: number;
-  @IsOptional() @IsString() @MaxLength(120)
-  title?: string;
-  @IsOptional() @IsString() @MaxLength(2000)
-  comment?: string;
-}
 
 @Controller('products')
 export class ProductsController {
