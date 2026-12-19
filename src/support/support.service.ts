@@ -29,6 +29,34 @@ export class SupportService {
     });
   }
 
+  async customerReply(userId: string, ticketId: string, dto: ReplySupportTicketDto) {
+    const body = dto.message.trim();
+    if (!body) throw new BadRequestException('A reply message is required.');
+    const current = await this.prisma.supportTicket.findFirst({
+      where: { id: ticketId, userId },
+      select: { id: true, status: true },
+    });
+    if (!current) throw new NotFoundException('Support ticket not found.');
+    if (current.status === SupportTicketStatus.CLOSED) {
+      throw new ConflictException('This ticket is closed. Create a new request for further help.');
+    }
+    const ticket = await this.prisma.$transaction(async tx => {
+      const changed = await tx.supportTicket.updateMany({
+        where: { id: ticketId, userId, status: current.status },
+        data: { status: SupportTicketStatus.IN_PROGRESS },
+      });
+      if (changed.count !== 1) throw new ConflictException('This ticket changed while you were replying. Refresh and try again.');
+      await tx.supportMessage.create({
+        data: { ticketId, senderId: userId, senderRole: UserRole.CUSTOMER, body },
+      });
+      return tx.supportTicket.findUniqueOrThrow({
+        where: { id: ticketId },
+        include: { messages: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return { message: 'Your reply has been sent.', ticket };
+  }
+
   async listAdmin(status?: string, query?: string, pageValue?: string) {
     const allowed = Object.values(SupportTicketStatus);
     if (status && status !== 'ALL' && !allowed.includes(status as SupportTicketStatus)) {
