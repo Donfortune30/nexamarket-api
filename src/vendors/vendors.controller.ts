@@ -13,6 +13,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
+import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
 import { VendorsService } from './vendors.service';
 
 @Controller('vendors')
@@ -40,6 +41,16 @@ export class VendorsController {
   @Roles(UserRole.ADMIN)
   listApplications(@Query('status') status?: string) {
     return this.vendors.listApplications(status);
+  }
+
+  @Patch('admin/:id/status')
+  @Roles(UserRole.ADMIN)
+  changeStatus(
+    @Req() req: { user: { id: string } },
+    @Param('id') id: string,
+    @Body() dto: ManageVendorStatusDto,
+  ) {
+    return this.vendors.changeStatus(req.user.id, id, dto);
   }
 
   @Get()
