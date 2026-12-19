@@ -7,6 +7,13 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
 enum UserRole {
   CUSTOMER
   VENDOR
@@ -70,6 +77,8 @@ model User {
   addresses       CustomerAddress[]
   notifications   Notification[]
   statusHistory   CustomerStatusHistory[]
+  supportTickets  SupportTicket[]
+  supportMessages SupportMessage[]
 }
 
 model Vendor {
@@ -320,4 +329,30 @@ model ProductModerationHistory {
   createdAt   DateTime      @default(now())
   @@index([productId, createdAt])
   @@index([changedById, createdAt])
+}
+
+
+model SupportTicket {
+  id          String              @id @default(cuid())
+  userId      String
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject     String
+  status      SupportTicketStatus @default(OPEN)
+  messages    SupportMessage[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+}
+
+model SupportMessage {
+  id        String       @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  senderRole UserRole
+  body      String
+  createdAt DateTime     @default(now())
+  @@index([ticketId, createdAt])
 }
