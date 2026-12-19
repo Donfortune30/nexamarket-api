@@ -488,7 +488,7 @@ test('customer cancellation refuses paid or payment-recorded orders without clai
   assert.equal(writes, 0);
 });
 
-test('customer cannot cancel another customer's order', async () => {
+test("customer cannot cancel another customer's order", async () => {
   const service = new OrdersService({
     $transaction: async callback => callback({ order: { findFirst: async () => null } }),
   });
