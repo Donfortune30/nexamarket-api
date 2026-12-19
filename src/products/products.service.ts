@@ -209,8 +209,6 @@ export class ProductsService {
       select: { id: true, name: true, status: true, updatedAt: true },
     });
   }
-}
-
 
   async listPublicReviews(productId: string) {
     const product = await this.prisma.product.findFirst({
@@ -283,3 +281,4 @@ export class ProductsService {
       },
     });
   }
+}
