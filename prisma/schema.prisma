@@ -140,6 +140,7 @@ model Product {
   wishlistItems WishlistItem[]
   reviews       ProductReview[]
   cartItems     CartItem[]
+  moderationHistory ProductModerationHistory[]
   @@unique([vendorId, slug])
   @@index([status, categoryId])
 }
@@ -304,5 +305,19 @@ model CustomerStatusHistory {
   changedById String
   createdAt   DateTime @default(now())
   @@index([userId, createdAt])
+  @@index([changedById, createdAt])
+}
+
+
+model ProductModerationHistory {
+  id          String        @id @default(cuid())
+  productId   String
+  product     Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  fromStatus  ProductStatus
+  toStatus    ProductStatus
+  note        String?
+  changedById String
+  createdAt   DateTime      @default(now())
+  @@index([productId, createdAt])
   @@index([changedById, createdAt])
 }
