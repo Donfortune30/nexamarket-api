@@ -69,6 +69,7 @@ model User {
   cart            Cart?
   addresses       CustomerAddress[]
   notifications   Notification[]
+  statusHistory   CustomerStatusHistory[]
 }
 
 model Vendor {
@@ -290,4 +291,18 @@ model ProductReview {
   @@unique([productId, userId])
   @@index([productId, createdAt])
   @@index([userId, createdAt])
+}
+
+
+model CustomerStatusHistory {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromActive  Boolean
+  toActive    Boolean
+  note        String?
+  changedById String
+  createdAt   DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([changedById, createdAt])
 }
