@@ -314,21 +314,49 @@ export class OrdersService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async listForAdmin(status?: string) {
+  async listForAdmin(filters: { status?: string; query?: string; page?: string; limit?: string } = {}) {
+    const status = filters.status?.trim();
+    const query = filters.query?.trim().slice(0, 120);
+    const page = Number.parseInt(filters.page || '1', 10);
+    const limit = Number.parseInt(filters.limit || '25', 10);
+    if (!Number.isSafeInteger(page) || page < 1) throw new BadRequestException('Page must be a positive integer.');
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('Limit must be between 1 and 100.');
+
     const where: Prisma.OrderWhereInput = {};
     if (status && status !== 'ALL') {
       if (!Object.values(OrderStatus).includes(status as OrderStatus)) throw new BadRequestException('Invalid order status filter.');
       where.status = status as OrderStatus;
     }
-    const [items,total] = await this.prisma.$transaction([
-      this.prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100, include: {
-        customer: { select: { firstName: true, lastName: true } },
+    if (query) {
+      where.AND = [{
+        OR: [
+          { orderNumber: { contains: query, mode: 'insensitive' } },
+          { customer: { is: { OR: [
+            { firstName: { contains: query, mode: 'insensitive' } },
+            { lastName: { contains: query, mode: 'insensitive' } },
+            { email: { contains: query, mode: 'insensitive' } },
+          ] } } },
+          { payment: { is: { OR: [
+            { provider: { contains: query, mode: 'insensitive' } },
+            { status: { equals: query.toUpperCase() as PaymentStatus } },
+          ] } } },
+          { vendorOrders: { some: { vendor: { name: { contains: query, mode: 'insensitive' } } } } },
+          { vendorOrders: { some: { items: { some: { product: { name: { contains: query, mode: 'insensitive' } } } } } } },
+          ...(['fullName','phone','addressLine1','addressLine2','city','state','country','postalCode'] as const)
+            .map(field => ({ shippingAddress: { path: [field], string_contains: query } } as Prisma.OrderWhereInput)),
+        ],
+      }];
+    }
+    const skip = (page - 1) * limit;
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: limit, include: {
+        customer: { select: { firstName: true, lastName: true, email: true } },
         payment: { select: { status: true, provider: true } },
         vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } } } },
       } }),
       this.prisma.order.count({ where }),
     ]);
-    return { items, total, limit: 100 };
+    return { items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) };
   }
 
   listForCustomer(customerId: string) {
