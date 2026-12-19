@@ -505,7 +505,10 @@ test('checkout rejects a saved address that does not belong to the customer', as
     customerAddress: { findFirst: async args => { addressLookup = args; return null; } },
     cart: { findUnique: async () => { cartLookup = true; return null; } },
   };
-  const service = new OrdersService({ $transaction: async callback => callback(tx) });
+  const service = new OrdersService({
+    order: { findUnique: async () => null },
+    $transaction: async callback => callback(tx),
+  });
   const shippingAddress = {
     fullName: 'Buyer', phone: '08000000000', addressLine1: '1 Market Road',
     city: 'Port Harcourt', state: 'Rivers', country: 'Nigeria',
