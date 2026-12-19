@@ -191,7 +191,20 @@ export class OrdersService {
         items: { include: { product: { select: { id: true, name: true, images: true } } } },
       },
     });
-    return { items, total: items.length };
+    // Do not disclose a customer's identity or delivery location to a seller
+    // until payment has been independently confirmed by a trusted provider.
+    const safeItems = items.map(item => {
+      const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS;
+      return {
+        ...item,
+        order: {
+          ...item.order,
+          shippingAddress: paymentVerified ? item.order.shippingAddress : null,
+          customer: paymentVerified ? item.order.customer : null,
+        },
+      };
+    });
+    return { items: safeItems, total: safeItems.length };
   }
 
   async updateVendorStatus(userId: string, vendorOrderId: string, nextStatus: VendorOrderStatus) {
