@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { UnauthorizedException, ConflictException, ForbiddenException, NotFoundException } = require('@nestjs/common');
 const { hash } = require('bcryptjs');
-const { Prisma } = require('@prisma/client');
 const { AuthService } = require('../dist/auth/auth.service');
 const { OrdersService } = require('../dist/orders/orders.service');
 const { VendorsService } = require('../dist/vendors/vendors.service');
