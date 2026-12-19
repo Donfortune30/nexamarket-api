@@ -1,4 +1,7 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { ModerateProductDto } from './dto/moderate-product.dto';
 import { Public } from '../auth/decorators/public.decorator';
 import { ProductsService } from './products.service';
 import { SaveProductReviewDto } from './dto/save-product-review.dto';
