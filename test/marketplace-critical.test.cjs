@@ -495,3 +495,25 @@ test("customer cannot cancel another customer's order", async () => {
   await assert.rejects(service.cancelPendingOrder('customer-a', 'order-owned-by-b'),
     error => error instanceof NotFoundException);
 });
+
+
+test('checkout rejects a saved address that does not belong to the customer', async () => {
+  let addressLookup;
+  let cartLookup = false;
+  const tx = {
+    user: { findFirst: async () => ({ id: 'customer-a' }) },
+    customerAddress: { findFirst: async args => { addressLookup = args; return null; } },
+    cart: { findUnique: async () => { cartLookup = true; return null; } },
+  };
+  const service = new OrdersService({ $transaction: async callback => callback(tx) });
+  const shippingAddress = {
+    fullName: 'Buyer', phone: '08000000000', addressLine1: '1 Market Road',
+    city: 'Port Harcourt', state: 'Rivers', country: 'Nigeria',
+  };
+  await assert.rejects(
+    service.create('customer-a', 'checkout-key-1', { addressId: 'address-owned-by-b', shippingAddress }),
+    error => error instanceof NotFoundException && error.message.includes('selected delivery address'),
+  );
+  assert.deepEqual(addressLookup, { where: { id: 'address-owned-by-b', userId: 'customer-a' } });
+  assert.equal(cartLookup, false);
+});
