@@ -65,6 +65,25 @@ export class OrdersService {
         });
         if (!user) throw new NotFoundException('Customer account was not found or is inactive.');
 
+        // A saved address is resolved inside the order transaction and must belong to this customer.
+        const savedAddress = dto.addressId
+          ? await tx.customerAddress.findFirst({ where: { id: dto.addressId, userId: customerId } })
+          : null;
+        if (dto.addressId && !savedAddress) {
+          throw new NotFoundException('The selected delivery address was not found. Choose one of your saved addresses or enter a new address.');
+        }
+        const shippingAddress = savedAddress ? {
+          fullName: savedAddress.fullName.trim(),
+          phone: savedAddress.phone.trim(),
+          addressLine1: savedAddress.addressLine1.trim(),
+          addressLine2: savedAddress.addressLine2?.trim() || null,
+          postalCode: savedAddress.postalCode?.trim() || null,
+          deliveryInstructions: savedAddress.deliveryInstructions?.trim() || null,
+          city: savedAddress.city.trim(),
+          state: savedAddress.state.trim(),
+          country: savedAddress.country.trim(),
+        } : address;
+
         const cart = await tx.cart.findUnique({
           where: { userId: customerId },
           include: {
@@ -113,7 +132,7 @@ export class OrdersService {
             deliveryFee: new Prisma.Decimal(0),
             total: subtotal,
             currency: 'NGN',
-            shippingAddress: address as Prisma.InputJsonValue,
+            shippingAddress: shippingAddress as Prisma.InputJsonValue,
             idempotencyKey: scopedKey,
           },
           select: { id: true },

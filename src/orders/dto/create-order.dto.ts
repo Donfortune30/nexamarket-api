@@ -1,6 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsOptional } from 'class-validator';
-import { IsDefined, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { IsDefined, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 
 export class ShippingAddressDto {
   @IsString()
@@ -44,6 +43,11 @@ export class ShippingAddressDto {
 }
 
 export class CreateOrderDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  addressId?: string;
+
   @IsDefined()
   @ValidateNested()
   @Type(() => ShippingAddressDto)
