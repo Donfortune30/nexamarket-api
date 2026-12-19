@@ -387,3 +387,55 @@ test('empty preference updates do not write to the database', async () => {
   assert.equal(writes, 0);
   assert.equal(result.preferredLanguage, 'en');
 });
+
+const { ProductsService: ReviewProductsService } = require('../dist/products/products.service');
+
+test('public product reviews return aggregate rating and omit reviewer personal data', async () => {
+  const txCalls = [];
+  const prisma = {
+    product: { findFirst: async () => ({ id: 'product-1' }) },
+    productReview: {
+      findMany: async args => { txCalls.push(args); return [{ id: 'review-1', rating: 5, user: { firstName: 'Ada' } }]; },
+      aggregate: async () => ({ _avg: { rating: 4.5 }, _count: { _all: 2 } }),
+    },
+    $transaction: async operations => Promise.all(operations),
+  };
+  const service = new ReviewProductsService(prisma);
+  const result = await service.listPublicReviews('product-1');
+  assert.equal(result.total, 2);
+  assert.equal(result.averageRating, 4.5);
+  assert.equal(result.items.length, 1);
+  assert.equal(txCalls[0].take, 50);
+  assert.equal(Object.hasOwn(result.items[0].user, 'email'), false);
+});
+
+test('customer review upsert marks verified purchases only after delivery', async () => {
+  let saved;
+  let purchaseQuery;
+  const prisma = {
+    product: { findFirst: async () => ({ id: 'product-1' }) },
+    user: { findFirst: async () => ({ id: 'customer-1' }) },
+    orderItem: { findFirst: async args => { purchaseQuery = args; return { id: 'delivered-line' }; } },
+    productReview: { upsert: async args => { saved = args; return { id: 'review-1', verifiedPurchase: args.create.verifiedPurchase }; } },
+  };
+  const service = new ReviewProductsService(prisma);
+  const result = await service.saveReview('customer-1', 'product-1', { rating: 5, title: ' Great quality ', comment: ' Exactly as described. ' });
+  assert.equal(result.verifiedPurchase, true);
+  assert.equal(saved.create.title, 'Great quality');
+  assert.equal(saved.create.comment, 'Exactly as described.');
+  assert.deepEqual(saved.where.productId_userId, { productId: 'product-1', userId: 'customer-1' });
+  assert.equal(purchaseQuery.where.order.customerId, 'customer-1');
+});
+
+test('product review writes are rejected for inactive or unavailable catalogue products', async () => {
+  let upsertCalled = false;
+  const prisma = {
+    product: { findFirst: async () => null },
+    user: { findFirst: async () => ({ id: 'customer-1' }) },
+    orderItem: { findFirst: async () => null },
+    productReview: { upsert: async () => { upsertCalled = true; } },
+  };
+  const service = new ReviewProductsService(prisma);
+  await assert.rejects(service.saveReview('customer-1', 'hidden-product', { rating: 4 }), error => error instanceof NotFoundException);
+  assert.equal(upsertCalled, false);
+});
