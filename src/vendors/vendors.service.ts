@@ -72,6 +72,58 @@ export class VendorsService {
     }
   }
 
+  async getDashboard(userId: string) {
+    const vendor = await this.prisma.vendor.findUnique({
+      where: { ownerId: userId },
+      select: { id: true, status: true },
+    });
+    if (!vendor) throw new NotFoundException('Vendor account not found.');
+    if (vendor.status !== VendorStatus.APPROVED) {
+      throw new ForbiddenException('Your seller account must be approved to view operations metrics.');
+    }
+
+    const [productCount, activeProductCount, lowStockProductCount, outOfStockProductCount, orderStatuses, paidSales] = await Promise.all([
+      this.prisma.product.count({ where: { vendorId: vendor.id } }),
+      this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE } }),
+      this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE, stock: { gt: 0, lte: 5 } } }),
+      this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE, stock: 0 } }),
+      this.prisma.vendorOrder.groupBy({
+        by: ['status'],
+        where: { vendorId: vendor.id },
+        _count: { _all: true },
+      }),
+      this.prisma.vendorOrder.aggregate({
+        where: {
+          vendorId: vendor.id,
+          order: { payment: { is: { status: 'SUCCESS' } } },
+        },
+        _sum: { subtotal: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const fulfilment = { PENDING: 0, PROCESSING: 0, SHIPPED: 0, DELIVERED: 0, CANCELLED: 0 };
+    for (const group of orderStatuses) {
+      if (Object.prototype.hasOwnProperty.call(fulfilment, group.status)) {
+        fulfilment[group.status as keyof typeof fulfilment] = group._count._all;
+      }
+    }
+
+    return {
+      products: {
+        total: productCount,
+        active: activeProductCount,
+        lowStock: lowStockProductCount,
+        outOfStock: outOfStockProductCount,
+      },
+      orders: fulfilment,
+      paidOrders: paidSales._count._all,
+      grossPaidOrderValue: Number(paidSales._sum.subtotal ?? 0),
+      currency: 'NGN',
+      revenueNote: 'Gross value of orders with confirmed successful payment. This is not a payout or settlement balance.',
+    };
+  }
+
   async getMine(userId: string) {
     const vendor = await this.prisma.vendor.findUnique({
       where: { ownerId: userId },
