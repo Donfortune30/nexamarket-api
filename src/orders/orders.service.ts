@@ -16,7 +16,7 @@ const orderInclude = {
       vendor: { select: { id: true, name: true, slug: true } },
     },
   },
-  vendorOrders: {
+  payment: { select: { status: true } },\n  vendorOrders: {
     orderBy: { createdAt: 'asc' as const },
     include: {
       vendor: { select: { id: true, name: true, slug: true } },
@@ -228,6 +228,56 @@ export class OrdersService {
       }
       throw error;
     }
+  }
+
+  async cancelPendingOrder(customerId: string, orderId: string) {
+    return this.prisma.$transaction(async tx => {
+      const order = await tx.order.findFirst({
+        where: { id: orderId, customerId },
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          payment: { select: { status: true } },
+          vendorOrders: { select: { id: true, status: true } },
+        },
+      });
+      if (!order) throw new NotFoundException('Order not found.');
+      if (order.status !== OrderStatus.PENDING) {
+        throw new ConflictException('Only orders that have not entered fulfilment can be cancelled.');
+      }
+      if (order.payment) {
+        throw new ConflictException('This order has a payment record. Payment must be reconciled before cancellation; contact marketplace support for help.');
+      }
+      if (order.vendorOrders.length === 0 || order.vendorOrders.some(group => group.status !== VendorOrderStatus.PENDING)) {
+        throw new ConflictException('A seller has started processing this order. Contact marketplace support for assistance.');
+      }
+
+      const changed = await tx.order.updateMany({
+        where: { id: order.id, customerId, status: OrderStatus.PENDING, payment: { is: null } },
+        data: { status: OrderStatus.CANCELLED },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException('This order changed while cancellation was being requested. Refresh and try again.');
+      }
+      const vendorChanges = await tx.vendorOrder.updateMany({
+        where: { orderId: order.id, status: VendorOrderStatus.PENDING },
+        data: { status: VendorOrderStatus.CANCELLED },
+      });
+      if (vendorChanges.count !== order.vendorOrders.length) {
+        throw new ConflictException('Seller fulfilment changed while cancellation was being requested. Refresh and try again.');
+      }
+      await tx.notification.create({
+        data: {
+          userId: customerId,
+          type: 'ORDER_CANCELLED',
+          title: 'Order cancelled',
+          message: `Your unpaid order ${order.orderNumber} was cancelled successfully.`,
+          href: `/orders/${order.id}`,
+        },
+      });
+      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async listForAdmin(status?: string) {
