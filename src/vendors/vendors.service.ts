@@ -182,6 +182,18 @@ export class VendorsService {
           reviewNote: true,
           createdAt: true,
           owner: { select: vendorOwnerSelect },
+          statusHistory: {
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+            select: {
+              id: true,
+              fromStatus: true,
+              toStatus: true,
+              note: true,
+              changedById: true,
+              createdAt: true,
+            },
+          },
         },
       }),
       this.prisma.vendor.count({ where }),
