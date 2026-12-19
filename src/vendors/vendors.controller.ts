@@ -25,6 +25,12 @@ export class VendorsController {
     return this.vendors.apply(req.user.id, dto);
   }
 
+  @Get('dashboard')
+  @Roles(UserRole.VENDOR)
+  getDashboard(@Req() req: { user: { id: string } }) {
+    return this.vendors.getDashboard(req.user.id);
+  }
+
   @Get('me')
   getMine(@Req() req: { user: { id: string } }) {
     return this.vendors.getMine(req.user.id);
