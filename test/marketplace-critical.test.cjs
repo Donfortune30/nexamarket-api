@@ -1,12 +1,56 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { UnauthorizedException, ConflictException } = require('@nestjs/common');
+const { UnauthorizedException, ConflictException, ForbiddenException, NotFoundException } = require('@nestjs/common');
 const { hash } = require('bcryptjs');
 const { AuthService } = require('../dist/auth/auth.service');
 const { OrdersService } = require('../dist/orders/orders.service');
+const { VendorsService } = require('../dist/vendors/vendors.service');
 
 const jwt = { signAsync: async () => 'signed-access-token' };
 const config = { get: () => 'x'.repeat(48) };
+
+test('vendor dashboard reports stock, fulfilment and confirmed paid order totals', async () => {
+  const productCounts = [12, 9, 2, 1];
+  let aggregateArgs;
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
+    product: { count: async () => productCounts.shift() },
+    vendorOrder: {
+      groupBy: async () => [
+        { status: 'PENDING', _count: { _all: 3 } },
+        { status: 'PROCESSING', _count: { _all: 2 } },
+        { status: 'SHIPPED', _count: { _all: 1 } },
+        { status: 'DELIVERED', _count: { _all: 4 } },
+      ],
+      aggregate: async args => {
+        aggregateArgs = args;
+        return { _sum: { subtotal: '125000.50' }, _count: { _all: 5 } };
+      },
+    },
+  };
+  const result = await new VendorsService(prisma).getDashboard('seller-1');
+  assert.deepEqual(result.products, { total: 12, active: 9, lowStock: 2, outOfStock: 1 });
+  assert.deepEqual(result.orders, { PENDING: 3, PROCESSING: 2, SHIPPED: 1, DELIVERED: 4, CANCELLED: 0 });
+  assert.equal(result.paidOrders, 5);
+  assert.equal(result.grossPaidOrderValue, 125000.5);
+  assert.equal(result.currency, 'NGN');
+  assert.equal(aggregateArgs.where.order.payment.is.status, 'SUCCESS');
+  assert.match(result.revenueNote, /not a payout or settlement balance/i);
+});
+
+test('vendor dashboard refuses pending vendor applications', async () => {
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING' }) },
+  };
+  await assert.rejects(new VendorsService(prisma).getDashboard('seller-1'),
+    error => error instanceof ForbiddenException);
+});
+
+test('vendor dashboard reports missing vendor account', async () => {
+  const prisma = { vendor: { findUnique: async () => null } };
+  await assert.rejects(new VendorsService(prisma).getDashboard('seller-1'),
+    error => error instanceof NotFoundException);
+});
 
 test('registration normalizes email and creates a customer account', async () => {
   let created;
@@ -167,7 +211,6 @@ test('seller can advance a paid order and the customer receives a status notific
 });
 
 
-const { ForbiddenException, NotFoundException } = require('@nestjs/common');
 const { RolesGuard } = require('../dist/auth/guards/roles.guard');
 const { JwtAuthGuard } = require('../dist/auth/guards/jwt-auth.guard');
 const { ProductsService } = require('../dist/products/products.service');
