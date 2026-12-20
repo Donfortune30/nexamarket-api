@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
+import { OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -153,11 +153,20 @@ export class OrdersService {
           throw new BadRequestException('Delivery is not yet available for this destination. Please choose another address or contact marketplace support.');
         }
 
+        const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
+        if (paymentMethod === PaymentMethod.BANK_TRANSFER) {
+          const bank = await tx.storeSettings.findUnique({ where: { id: 'default' }, select: { bankName: true, bankAccountName: true, bankAccountNumber: true } });
+          if (!bank?.bankName || !bank.bankAccountName || !bank.bankAccountNumber) {
+            throw new BadRequestException('Bank transfer is temporarily unavailable. Please choose another payment method.');
+          }
+        }
+
         const order = await tx.order.create({
           data: {
             orderNumber: `NXM-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`,
             customerId,
             status: OrderStatus.PENDING,
+            paymentMethod,
             subtotal,
             deliveryFee: shippingRate.fee,
             total: subtotal.add(shippingRate.fee),
@@ -166,6 +175,17 @@ export class OrdersService {
             idempotencyKey: scopedKey,
           },
           select: { id: true },
+        });
+
+        await tx.payment.create({
+          data: {
+            orderId: order.id,
+            provider: paymentMethod,
+            status: PaymentStatus.PENDING,
+            amount: subtotal.add(shippingRate.fee),
+            currency: 'NGN',
+            idempotencyKey: `checkout:${scopedKey}`,
+          },
         });
 
         for (const [vendorId, group] of vendorGroups) {
@@ -224,7 +244,7 @@ export class OrdersService {
     // Do not disclose a customer's identity or delivery location to a seller
     // until payment has been independently confirmed by a trusted provider.
     const safeItems = items.map(item => {
-      const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS;
+      const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS || item.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY;
       return {
         ...item,
         order: {
@@ -244,7 +264,8 @@ export class OrdersService {
       return await this.prisma.$transaction(async tx => {
       const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
-      if (current.order.payment?.status !== PaymentStatus.SUCCESS) {
+      const cashOnDelivery = current.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY && current.order.payment?.status === PaymentStatus.PENDING;
+      if (current.order.payment?.status !== PaymentStatus.SUCCESS && !cashOnDelivery) {
         throw new ConflictException('This order is awaiting confirmed payment. Seller fulfilment can begin after payment is verified.');
       }
       const allowed: Record<VendorOrderStatus, VendorOrderStatus[]> = {
