@@ -13,7 +13,7 @@ export class UpdateVendorProfileDto {
   @IsString() @MinLength(8) @MaxLength(300)
   businessAddress!: string;
 
-  @IsString() @Matches(/^\\+?[0-9][0-9\\s()-]{7,19}$/)
+  @IsString() @Matches(/^\+?[0-9][0-9\s()-]{7,19}$/)
   contactPhone!: string;
 
   @IsEmail() @MaxLength(254)
