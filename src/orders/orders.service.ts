@@ -182,7 +182,7 @@ export class OrdersService {
           where: { id: order.id },
           include: orderInclude,
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const retry = await this.prisma.order.findUnique({
