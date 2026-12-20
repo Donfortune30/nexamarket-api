@@ -12,7 +12,8 @@ test('bank transfer reference remains pending until an administrator confirms fu
         assert.equal(args.where.order.customerId, 'buyer-1');
         return { id: 'payment-1', status: 'PENDING' };
       },
-      update: async args => { saved = args; return { status: 'PENDING', transferReference: args.data.transferReference }; },
+      updateMany: async args => { saved = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => ({ status: 'PENDING', transferReference: saved.data.transferReference }),
     },
   };
   const result = await new PaymentsService(prisma).submitTransferReference('buyer-1', 'order-1', '  BANK-REF-12345  ');
