@@ -9,6 +9,6 @@ export class UpdateCustomerProfileDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^$|^\\+?[0-9][0-9\\s()-]{7,19}$/)
+  @Matches(/^$|^\+?[0-9][0-9\s()-]{7,19}$/)
   phone?: string | null;
 }
