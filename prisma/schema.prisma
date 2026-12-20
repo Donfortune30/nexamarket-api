@@ -429,3 +429,23 @@ model StoreSettings {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
+
+
+model ShippingRate {
+  id             String   @id @default(cuid())
+  country        String
+  state          String
+  city           String?
+  methodName     String
+  fee            Decimal  @db.Decimal(14, 2)
+  currency       String   @default("NGN")
+  minDeliveryDays Int     @default(1)
+  maxDeliveryDays Int     @default(5)
+  isActive       Boolean  @default(true)
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([country, state, isActive])
+  @@index([country, state, city, isActive])
+}
