@@ -9,6 +9,7 @@ export class NewsletterService {
   constructor(private readonly prisma: PrismaService) {}
 
   async subscribe(dto: SubscribeNewsletterDto) {
+    if (dto.consent !== true) throw new BadRequestException('Newsletter consent is required.');
     const email = dto.email.trim().toLowerCase();
     const source = (dto.source?.trim() || 'website').slice(0, 80);
     const firstName = dto.firstName?.trim().slice(0, 80) || null;
