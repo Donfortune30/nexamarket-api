@@ -182,3 +182,66 @@ test('bank transfer reference submission rejects when cancellation wins the race
     /changed before the transfer reference could be saved/,
   );
 });
+
+
+
+test('Paystack reconciliation rejects mismatched payment identity metadata before writing', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let transactionCalls = 0;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ status: true, message: 'ok', data: {
+      reference: 'NXM-METADATA-MISMATCH', status: 'success', amount: 220000, currency: 'NGN',
+      metadata: { orderId: 'order-1', orderNumber: 'NXM-ORDER-1', paymentId: 'another-payment' },
+    } }),
+  });
+  const prisma = {
+    payment: { findFirst: async () => ({
+      id: 'payment-1', orderId: 'order-1', provider: 'PAYSTACK', providerRef: 'NXM-METADATA-MISMATCH',
+      status: 'PENDING', amount: 2200,
+      order: { id: 'order-1', customerId: 'buyer-1', orderNumber: 'NXM-ORDER-1', status: 'PENDING' },
+    }) },
+    $transaction: async () => { transactionCalls++; },
+  };
+  await assert.rejects(
+    new PaymentsService(prisma).reconcile('NXM-METADATA-MISMATCH'),
+    error => error instanceof ConflictException && error.message.includes('do not match'),
+  );
+  assert.equal(transactionCalls, 0);
+});
+
+test('Paystack reconciliation uses serializable isolation for payment and order state updates', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let isolationLevel;
+  let orderWrites = 0;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ status: true, message: 'ok', data: {
+      reference: 'NXM-SERIALIZABLE', status: 'success', amount: 220000, currency: 'NGN',
+      metadata: { orderId: 'order-1', orderNumber: 'NXM-ORDER-1', paymentId: 'payment-1' },
+    } }),
+  });
+  const prisma = {
+    payment: { findFirst: async () => ({
+      id: 'payment-1', orderId: 'order-1', provider: 'PAYSTACK', providerRef: 'NXM-SERIALIZABLE',
+      status: 'PENDING', amount: 2200,
+      order: { id: 'order-1', customerId: 'buyer-1', orderNumber: 'NXM-ORDER-1', status: 'PENDING' },
+    }) },
+    $transaction: async (callback, options) => {
+      isolationLevel = options?.isolationLevel;
+      return callback({
+        payment: { updateMany: async () => ({ count: 1 }) },
+        order: {
+          findUnique: async () => ({ status: 'PENDING' }),
+          updateMany: async () => { orderWrites++; return { count: 1 }; },
+        },
+        notification: { create: async () => ({}) },
+        user: { findMany: async () => [] },
+      });
+    },
+  };
+  const result = await new PaymentsService(prisma).reconcile('NXM-SERIALIZABLE');
+  assert.equal(result.accepted, true);
+  assert.equal(isolationLevel, 'Serializable');
+  assert.equal(orderWrites, 1);
+});
