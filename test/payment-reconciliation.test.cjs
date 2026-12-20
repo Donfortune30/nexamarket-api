@@ -33,7 +33,10 @@ test('late successful Paystack verification records funds without reopening a ca
     payment: { findFirst: async () => payment },
     $transaction: async callback => callback({
       payment: { updateMany: async args => { paymentWrite = args; return { count: 1 }; } },
-      order: { updateMany: async () => { orderWrites++; return { count: 1 }; } },
+      order: {
+        findUnique: async () => ({ status: 'CANCELLED' }),
+        updateMany: async () => { orderWrites++; return { count: 1 }; },
+      },
       notification: {
         create: async args => notifications.push(args.data),
         createMany: async args => notifications.push(...args.data),
