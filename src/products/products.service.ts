@@ -99,6 +99,17 @@ export class ProductsService {
     return vendor;
   }
 
+  private validateAdminImages(images?: string[]) {
+    if (!images) return;
+    for (const image of images) {
+      try {
+        if (new URL(image).protocol !== 'https:') throw new Error();
+      } catch {
+        throw new BadRequestException('Product image URLs must use HTTPS.');
+      }
+    }
+  }
+
   private async validateCategory(categoryId?: string) {
     if (!categoryId) return;
     const category = await this.prisma.category.findUnique({
@@ -111,6 +122,7 @@ export class ProductsService {
   async createForVendor(ownerId: string, dto: CreateProductDto) {
     const vendor = await this.approvedVendor(ownerId);
     await this.validateCategory(dto.categoryId);
+    this.validateAdminImages(dto.images);
     const baseSlug = dto.name
       .trim()
       .toLowerCase()
@@ -304,6 +316,7 @@ export class ProductsService {
     if (!existing) throw new NotFoundException('Product listing not found.');
     if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
     await this.validateCategory(dto.categoryId);
+    this.validateAdminImages(dto.images);
     return this.prisma.product.update({
       where: { id: productId },
       data: {
