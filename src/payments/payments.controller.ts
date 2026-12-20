@@ -1,5 +1,5 @@
 import { Controller, Post, Param, Req, Body, Headers, HttpCode, Get } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { UserRole, RefundStatus } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { PaymentsService } from './payments.service';
@@ -30,6 +30,31 @@ export class PaymentsController {
   @Roles(UserRole.ADMIN)
   confirmManualPayment(@Req() req: RequestWithUser, @Param('paymentId') paymentId: string) {
     return this.payments.confirmManualPayment(req.user.id, paymentId);
+  }
+
+  @Get('admin/refunds')
+  @Roles(UserRole.ADMIN)
+  listRefundRequests() {
+    return this.payments.listRefundRequestsForAdmin();
+  }
+
+  @Post('admin/:paymentId/refund')
+  @Roles(UserRole.ADMIN)
+  requestRefund(@Req() req: RequestWithUser, @Param('paymentId') paymentId: string, @Body() body: { reason?: string }) {
+    return this.payments.requestRefundForAdmin(req.user.id, paymentId, body.reason ?? '');
+  }
+
+  @Patch('admin/refunds/:refundId')
+  @Roles(UserRole.ADMIN)
+  updateRefund(
+    @Req() req: RequestWithUser,
+    @Param('refundId') refundId: string,
+    @Body() body: { status?: RefundStatus; externalReference?: string; resolutionNote?: string },
+  ) {
+    return this.payments.updateRefundRequestForAdmin(
+      req.user.id, refundId, body.status as RefundStatus,
+      body.externalReference, body.resolutionNote,
+    );
   }
 
   @Post('paystack/verify/:reference')
