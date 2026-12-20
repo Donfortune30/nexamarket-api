@@ -28,7 +28,7 @@ test('authenticated request uses the current database role, not a stale JWT role
 test('disabled accounts are rejected immediately even when their JWT remains valid', async () => {
   const { guard, request } = guardFor({ id: 'user-1', role: 'ADMIN', isActive: false });
   await assert.rejects(guard.canActivate(contextFor(request)), error =>
-    error instanceof UnauthorizedException && error.message.includes('invalid or expired'),
+    error instanceof UnauthorizedException && error.message.includes('unavailable'),
   );
 });
 
@@ -47,4 +47,15 @@ test('public routes do not require a token or database lookup', async () => {
   );
   assert.equal(await guard.canActivate(contextFor(request)), true);
   assert.equal(lookups, 0);
+});
+
+test('temporary account database failures are not misreported as invalid credentials', async () => {
+  const failure = new Error('database unavailable');
+  const request = { headers: { authorization: 'Bearer valid-token' } };
+  const guard = new JwtAuthGuard(
+    { verifyAsync: async () => ({ sub: 'user-1', role: 'ADMIN' }) },
+    { getAllAndOverride: () => false },
+    { user: { findUnique: async () => { throw failure; } } },
+  );
+  await assert.rejects(guard.canActivate(contextFor(request)), error => error === failure);
 });
