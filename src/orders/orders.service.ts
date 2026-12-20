@@ -336,7 +336,7 @@ export class OrdersService {
           (order.payment.provider === PaymentMethod.BANK_TRANSFER && !order.payment.transferReference) ||
           (order.payment.provider === PaymentMethod.PAYSTACK && !order.payment.providerRef));
       if (order.payment && !manualUnpaid) {
-        throw new ConflictException('This payment must be reconciled before cancellation. Contact marketplace support for help.');
+        throw new ConflictException('This order has a payment record that must be reconciled before cancellation. Contact marketplace support for help.');
       }
       if (order.vendorOrders.length === 0 || order.vendorOrders.some(group => group.status !== VendorOrderStatus.PENDING)) {
         throw new ConflictException('A seller has started processing this order. Contact marketplace support for assistance.');
