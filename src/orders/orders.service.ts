@@ -262,7 +262,7 @@ export class OrdersService {
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
       return await this.prisma.$transaction(async tx => {
-      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true } } } } } });
+      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true, provider: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
       const cashOnDelivery = current.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY && current.order.payment?.status === PaymentStatus.PENDING;
       if (current.order.payment?.status !== PaymentStatus.SUCCESS && !cashOnDelivery) {
