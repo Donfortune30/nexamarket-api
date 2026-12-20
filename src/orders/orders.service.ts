@@ -241,8 +241,8 @@ export class OrdersService {
         items: { include: { product: { select: { id: true, name: true, images: true } } } },
       },
     });
-    // Do not disclose a customer's identity or delivery location to a seller
-    // until payment has been independently confirmed by a trusted provider.
+    // Disclose delivery details only for paid orders or active COD fulfilment.
+    // Cancelled COD orders must not continue exposing customer identity/location.
     const safeItems = items.map(item => {
       const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS || (
         item.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY &&
