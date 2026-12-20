@@ -10,6 +10,18 @@ type AdminRequest = { user: { id: string } };
 export class MerchandisingController {
   constructor(private readonly merchandising: MerchandisingService) {}
 
+  @Get('flash-sales')
+  @Public()
+  listFlashSalesPublic() {
+    return this.merchandising.listFlashSalesPublic();
+  }
+
+  @Get('recommendations')
+  @Roles(UserRole.CUSTOMER)
+  listRecommendations(@Req() request: AdminRequest) {
+    return this.merchandising.listRecommendations(request.user.id);
+  }
+
   @Get('featured')
   @Public()
   listFeatured() {
