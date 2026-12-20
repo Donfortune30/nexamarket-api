@@ -133,3 +133,53 @@ test('duplicate late Paystack success cannot overwrite a refunded payment', asyn
   assert.equal(orderReads, 0);
   assert.equal(notifications, 0);
 });
+
+
+test('Paystack initialization reserves a reference only while its order remains pending', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let reservation;
+  const prisma = {
+    order: { findFirst: async () => ({
+      id: 'order-1', customerId: 'buyer-1', status: 'PENDING', currency: 'NGN', total: 2200,
+      customer: { email: 'buyer@example.com', firstName: 'Buyer', lastName: 'One' }, payment: null,
+    }) },
+    payment: {
+      updateMany: async args => { reservation = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => ({ id: 'payment-1', providerRef: 'NXM-TEST' }),
+      updateMany: async () => ({ count: 1 }),
+    },
+  };
+  global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
+    authorization_url: 'https://checkout.example.test', access_code: 'access', reference: 'NXM-TEST',
+  } }) });
+  await new PaymentsService(prisma).initialize('buyer-1', 'order-1');
+  assert.deepEqual(reservation.where.order.is, { customerId: 'buyer-1', status: 'PENDING' });
+});
+
+test('bank transfer reference submission uses a conditional write against cancellation', async () => {
+  let write;
+  const prisma = {
+    payment: {
+      findFirst: async () => ({ id: 'payment-1', status: 'PENDING' }),
+      updateMany: async args => { write = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => ({ status: 'PENDING', transferReference: 'BANK-12345' }),
+    },
+  };
+  const result = await new PaymentsService(prisma).submitTransferReference('buyer-1', 'order-1', 'BANK-12345');
+  assert.equal(result.submitted, true);
+  assert.deepEqual(write.where.order.is, { customerId: 'buyer-1', status: 'PENDING' });
+  assert.equal(write.where.transferReference, null);
+});
+
+test('bank transfer reference submission rejects when cancellation wins the race', async () => {
+  const prisma = {
+    payment: {
+      findFirst: async () => ({ id: 'payment-1', status: 'PENDING' }),
+      updateMany: async () => ({ count: 0 }),
+    },
+  };
+  await assert.rejects(
+    new PaymentsService(prisma).submitTransferReference('buyer-1', 'order-1', 'BANK-12345'),
+    /changed before the transfer reference could be saved/,
+  );
+});
