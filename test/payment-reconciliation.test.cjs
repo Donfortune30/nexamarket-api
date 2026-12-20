@@ -288,3 +288,57 @@ test('duplicate Paystack success reconciliation does not repeat order writes or 
   assert.equal(orderWrites, 0);
   assert.equal(notifications, 0);
 });
+
+
+test('customer verification does not report a refunded payment as successful', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  const payment = {
+    id: 'payment-refunded', orderId: 'order-refunded', provider: 'PAYSTACK',
+    providerRef: 'NXM-CUSTOMER-REFUNDED', status: 'REFUNDED', amount: 2200,
+    order: { id: 'order-refunded', customerId: 'buyer-1', orderNumber: 'NXM-REFUNDED', status: 'REFUNDED' },
+  };
+  global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
+    reference: 'NXM-CUSTOMER-REFUNDED', status: 'success', amount: 220000, currency: 'NGN',
+    metadata: { orderId: 'order-refunded' },
+  } }) });
+  const prisma = {
+    payment: {
+      findFirst: async () => payment,
+      findUnique: async () => ({ status: 'REFUNDED', order: { status: 'REFUNDED' } }),
+    },
+    $transaction: async callback => callback({
+      payment: { updateMany: async () => ({ count: 0 }) },
+    }),
+  };
+  const result = await new PaymentsService(prisma).verifyForCustomer('buyer-1', 'NXM-CUSTOMER-REFUNDED');
+  assert.deepEqual(result, { reference: 'NXM-CUSTOMER-REFUNDED', status: 'refunded' });
+});
+
+test('customer verification flags a late payment on a cancelled order for reconciliation', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  const payment = {
+    id: 'payment-late-cancelled', orderId: 'order-cancelled', provider: 'PAYSTACK',
+    providerRef: 'NXM-CUSTOMER-LATE', status: 'PENDING', amount: 2200,
+    order: { id: 'order-cancelled', customerId: 'buyer-1', orderNumber: 'NXM-CANCELLED', status: 'CANCELLED' },
+  };
+  global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
+    reference: 'NXM-CUSTOMER-LATE', status: 'success', amount: 220000, currency: 'NGN',
+    metadata: { orderId: 'order-cancelled' },
+  } }) });
+  const notifications = [];
+  const prisma = {
+    payment: {
+      findFirst: async () => payment,
+      findUnique: async () => ({ status: 'SUCCESS', order: { status: 'CANCELLED' } }),
+    },
+    $transaction: async callback => callback({
+      payment: { updateMany: async () => ({ count: 1 }) },
+      order: { findUnique: async () => ({ status: 'CANCELLED' }), updateMany: async () => ({ count: 0 }) },
+      notification: { create: async args => notifications.push(args.data), createMany: async args => notifications.push(...args.data) },
+      user: { findMany: async () => [{ id: 'admin-1' }] },
+    }),
+  };
+  const result = await new PaymentsService(prisma).verifyForCustomer('buyer-1', 'NXM-CUSTOMER-LATE');
+  assert.deepEqual(result, { reference: 'NXM-CUSTOMER-LATE', status: 'reconciliation_required' });
+  assert.ok(notifications.every(item => item.type === 'PAYMENT_RECONCILIATION_REQUIRED'));
+});

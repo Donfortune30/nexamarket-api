@@ -396,10 +396,33 @@ export class PaymentsService {
   }
 
   async verifyForCustomer(customerId: string, reference: string) {
-    const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference, order: { customerId } } });
+    const payment = await this.prisma.payment.findFirst({
+      where: { provider: PaymentMethod.PAYSTACK, providerRef: reference, order: { customerId } },
+      select: { id: true },
+    });
     if (!payment) throw new NotFoundException('Payment reference not found.');
-    const result = await this.reconcile(reference);
-    return { reference, status: result.accepted ? 'success' : 'pending' };
+
+    await this.reconcile(reference);
+
+    // The provider can confirm a late payment after an order was cancelled,
+    // or return a reference whose payment was already refunded. A validated
+    // Paystack event is not the same thing as a currently payable order.
+    const current = await this.prisma.payment.findUnique({
+      where: { id: payment.id },
+      select: { status: true, order: { select: { status: true } } },
+    });
+    if (!current) throw new NotFoundException('Payment record not found.');
+
+    if (
+      current.status === PaymentStatus.SUCCESS &&
+      (current.order.status === OrderStatus.CANCELLED || current.order.status === OrderStatus.REFUNDED)
+    ) {
+      return { reference, status: 'reconciliation_required' };
+    }
+    if (current.status === PaymentStatus.REFUNDED) return { reference, status: 'refunded' };
+    if (current.status === PaymentStatus.SUCCESS) return { reference, status: 'success' };
+    if (current.status === PaymentStatus.FAILED) return { reference, status: 'failed' };
+    return { reference, status: 'pending' };
   }
 
   async handleWebhook(body: any, rawBody?: Buffer, modernSignature?: string, legacySignature?: string) {
