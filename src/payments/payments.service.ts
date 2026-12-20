@@ -36,31 +36,62 @@ export class PaymentsService {
     if (order.payment && order.payment.provider !== PaymentMethod.PAYSTACK) throw new ConflictException('This order uses a manual payment method and cannot be paid through Paystack.');
     const amountKobo = Math.round(Number(order.total) * 100);
     if (!Number.isSafeInteger(amountKobo) || amountKobo < 100) throw new ConflictException('Order amount is invalid for Paystack.');
-    const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
-    const payment = await this.prisma.payment.upsert({
-      where: { orderId },
-      create: { orderId, provider: 'PAYSTACK', providerRef: reference, status: PaymentStatus.INITIATED, amount: order.total, currency: 'NGN', idempotencyKey: `paystack:${orderId}` },
-      update: { provider: 'PAYSTACK', providerRef: reference, status: PaymentStatus.INITIATED, amount: order.total, currency: 'NGN' },
-    });
-    const callback = process.env.PAYSTACK_CALLBACK_URL || 'https://nexamarket-web.onrender.com/payment/callback';
-    try {
-      const result = await this.paystack<{ authorization_url: string; access_code: string; reference: string }>('/transaction/initialize', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: order.customer.email,
-          amount: String(amountKobo),
-          currency: 'NGN',
-          reference,
-          callback_url: callback,
-          metadata: { orderId: order.id, orderNumber: order.orderNumber, paymentId: payment.id },
-        }),
-      });
-      await this.prisma.payment.update({ where: { id: payment.id }, data: { providerRef: result.reference, status: PaymentStatus.PENDING } });
-      return { authorizationUrl: result.authorization_url, reference: result.reference, provider: 'PAYSTACK' };
-    } catch (error) {
-      await this.prisma.payment.update({ where: { id: payment.id }, data: { status: PaymentStatus.FAILED } }).catch(() => undefined);
-      throw error;
+    // Never replace a provider reference: a delayed webhook for an older
+    // attempt must always resolve to the same payment record.
+    if (order.payment?.providerRef) {
+      if (order.payment.status === PaymentStatus.INITIATED || order.payment.status === PaymentStatus.PENDING) {
+        let verified: { status: string; reference: string; amount: number; currency: string; metadata?: { orderId?: string } };
+        try {
+          verified = await this.paystack('/transaction/verify/' + encodeURIComponent(order.payment.providerRef));
+        } catch {
+          throw new ConflictException('A previous payment attempt is still being reconciled. Please do not start another payment; contact support if this persists.');
+        }
+        if (verified.status === 'success') {
+          await this.reconcile(order.payment.providerRef);
+          throw new ConflictException('This order has already been paid.');
+        }
+        if (verified.status === 'failed' || verified.status === 'abandoned') {
+          await this.prisma.payment.updateMany({
+            where: { id: order.payment.id, providerRef: order.payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+            data: { status: PaymentStatus.FAILED },
+          });
+          throw new ConflictException('The previous payment attempt was not completed. Please contact marketplace support before retrying.');
+        }
+      }
+      throw new ConflictException('A payment attempt already exists for this order and must be reconciled before another attempt can be started.');
     }
+
+    const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
+    const reserved = await this.prisma.payment.updateMany({
+      where: { orderId, provider: PaymentMethod.PAYSTACK, providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { providerRef: reference, status: PaymentStatus.INITIATED },
+    });
+    if (reserved.count !== 1) throw new ConflictException('A payment attempt was started concurrently. Refresh the order and check its payment status.');
+    const payment = await this.prisma.payment.findUniqueOrThrow({ where: { orderId } });
+    const callback = process.env.PAYSTACK_CALLBACK_URL || 'https://nexamarket-web.onrender.com/payment/callback';
+    // A network timeout is ambiguous: Paystack may have accepted the request.
+    // Keep INITIATED and the reference so a later verification can reconcile it.
+    const result = await this.paystack<{ authorization_url: string; access_code: string; reference: string }>('/transaction/initialize', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: order.customer.email,
+        amount: String(amountKobo),
+        currency: 'NGN',
+        reference,
+        callback_url: callback,
+        metadata: { orderId: order.id, orderNumber: order.orderNumber, paymentId: payment.id },
+      }),
+    });
+    const activated = await this.prisma.payment.updateMany({
+      where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
+      data: { status: PaymentStatus.PENDING },
+    });
+    if (activated.count !== 1) {
+      const current = await this.prisma.payment.findUnique({ where: { id: payment.id } });
+      if (current?.status === PaymentStatus.SUCCESS) throw new ConflictException('This order has already been paid.');
+      throw new ConflictException('Payment status changed while checkout was starting. Refresh the order before continuing.');
+    }
+    return { authorizationUrl: result.authorization_url, reference, provider: 'PAYSTACK' };
   }
 
 
@@ -104,7 +135,11 @@ export class PaymentsService {
       });
       if (changed.count !== 1) throw new ConflictException('This payment was processed by another administrator.');
       if (payment.provider === PaymentMethod.BANK_TRANSFER) {
-        await tx.order.update({ where: { id: payment.orderId }, data: { status: OrderStatus.PAID } });
+        const orderChanged = await tx.order.updateMany({
+          where: { id: payment.orderId, status: OrderStatus.PENDING },
+          data: { status: OrderStatus.PAID },
+        });
+        if (orderChanged.count !== 1) throw new ConflictException('The order is no longer awaiting payment. Manual settlement was not applied.');
       }
       await tx.notification.create({ data: {
         userId: payment.order.customerId, type: 'PAYMENT_SUCCESS',
@@ -121,19 +156,49 @@ export class PaymentsService {
     const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference }, include: { order: true } });
     if (!payment) return { accepted: false };
     const expectedKobo = Math.round(Number(payment.amount) * 100);
-    if (verified.amount !== expectedKobo || (verified.metadata?.orderId && verified.metadata.orderId !== payment.orderId)) {
+    if (verified.reference !== reference || verified.amount !== expectedKobo || (verified.metadata?.orderId && verified.metadata.orderId !== payment.orderId)) {
       throw new ConflictException('Verified payment details do not match the marketplace order.');
     }
+
     await this.prisma.$transaction(async tx => {
-      const current = await tx.payment.findUnique({ where: { id: payment.id } });
-      if (!current || current.status === PaymentStatus.SUCCESS) return;
-      await tx.payment.update({ where: { id: payment.id }, data: { status: PaymentStatus.SUCCESS } });
-      await tx.order.update({ where: { id: payment.orderId }, data: { status: OrderStatus.PAID } });
+      const changed = await tx.payment.updateMany({
+        where: { id: payment.id, provider: PaymentMethod.PAYSTACK, providerRef: reference, status: { not: PaymentStatus.SUCCESS } },
+        data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
+      });
+      if (changed.count !== 1) return;
+
+      const cancelled = payment.order.status === OrderStatus.CANCELLED || payment.order.status === OrderStatus.REFUNDED;
+      if (!cancelled) {
+        // Only transition an unpaid order. Never overwrite fulfilment or a
+        // terminal order state when a delayed provider event arrives.
+        await tx.order.updateMany({
+          where: { id: payment.orderId, status: OrderStatus.PENDING },
+          data: { status: OrderStatus.PAID },
+        });
+      }
+
       await tx.notification.create({ data: {
-        userId: payment.order.customerId, type: 'PAYMENT_SUCCESS',
-        title: 'Payment confirmed', message: `Payment for order ${payment.order.orderNumber} has been confirmed.`,
+        userId: payment.order.customerId,
+        type: cancelled ? 'PAYMENT_RECONCILIATION_REQUIRED' : 'PAYMENT_SUCCESS',
+        title: cancelled ? 'Payment received — support review required' : 'Payment confirmed',
+        message: cancelled
+          ? `Paystack confirmed funds for cancelled or refunded order ${payment.order.orderNumber}. Contact marketplace support for reconciliation; the order has not been reopened.`
+          : `Payment for order ${payment.order.orderNumber} has been confirmed.`,
         href: `/orders/${payment.orderId}`,
       } });
+
+      if (cancelled) {
+        const admins = await tx.user.findMany({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } });
+        if (admins.length) {
+          await tx.notification.createMany({ data: admins.map(admin => ({
+            userId: admin.id,
+            type: 'PAYMENT_RECONCILIATION_REQUIRED',
+            title: 'Payment received for cancelled order',
+            message: `Paystack confirmed funds for cancelled or refunded order ${payment.order.orderNumber}. Review the payment and arrange the appropriate refund or resolution.`,
+            href: `/admin/orders`,
+          })) });
+        }
+      }
     });
     return { accepted: true };
   }
