@@ -230,6 +230,7 @@ export class PaymentsService {
         include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } } } } } } },
       });
       if (!refund) throw new NotFoundException('Refund request not found.');
+      const vendorOrders = refund.payment.order.vendorOrders || [];
       const allowed: Record<RefundStatus, RefundStatus[]> = {
         REQUESTED: [RefundStatus.PROCESSING, RefundStatus.REJECTED],
         PROCESSING: [RefundStatus.COMPLETED, RefundStatus.REJECTED],
@@ -242,7 +243,7 @@ export class PaymentsService {
       if (nextStatus === RefundStatus.COMPLETED && refund.status !== RefundStatus.PROCESSING) {
         throw new ConflictException('A refund must be marked processing before it can be completed.');
       }
-      if (nextStatus === RefundStatus.COMPLETED && refund.payment.order.vendorOrders.some(group =>
+      if (nextStatus === RefundStatus.COMPLETED && vendorOrders.some(group =>
         group.status === VendorOrderStatus.PROCESSING || group.status === VendorOrderStatus.SHIPPED
       )) {
         throw new ConflictException('This refund cannot be completed while seller fulfilment is processing or in transit. Resolve or complete the seller fulfilment first.');
@@ -268,7 +269,7 @@ export class PaymentsService {
         // Stop any seller groups that have not started, and return their
         // reserved inventory. Never refund while items are being prepared or
         // are in transit; delivered/cancelled groups are left untouched.
-        for (const group of refund.payment.order.vendorOrders.filter(item => item.status === VendorOrderStatus.PENDING)) {
+        for (const group of vendorOrders.filter(item => item.status === VendorOrderStatus.PENDING)) {
           const groupChanged = await tx.vendorOrder.updateMany({
             where: { id: group.id, status: VendorOrderStatus.PENDING },
             data: { status: VendorOrderStatus.CANCELLED },
