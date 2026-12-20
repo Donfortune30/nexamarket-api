@@ -127,13 +127,31 @@ test('registration normalizes email and creates a customer account', async () =>
     },
   };
   const service = new AuthService(prisma, jwt, config);
-  const result = await service.register({ email: '  BUYER@EXAMPLE.COM ', firstName: ' Ada ', lastName: ' Buyer ', password: 'Strong!Password123' });
+  const result = await service.register({ email: '  BUYER@EXAMPLE.COM ', firstName: ' Ada ', lastName: ' Buyer ', password: 'Strong!Password123', acceptTerms: true, acceptPrivacy: true });
   assert.equal(created.email, 'buyer@example.com');
   assert.equal(created.firstName, 'Ada');
   assert.equal(created.role, 'CUSTOMER');
+  assert.ok(created.termsAcceptedAt instanceof Date);
+  assert.equal(created.termsVersion, 'v1');
+  assert.ok(created.privacyAcceptedAt instanceof Date);
+  assert.equal(created.privacyVersion, 'v1');
   assert.notEqual(created.passwordHash, 'Strong!Password123');
   assert.equal(result.accessToken, 'signed-access-token');
   assert.equal(result.user.email, 'buyer@example.com');
+});
+
+test('registration refuses to create an account without both legal acceptances', async () => {
+  let createCalled = false;
+  const prisma = { user: {
+    findUnique: async () => null,
+    create: async () => { createCalled = true; throw new Error('must not create'); },
+  } };
+  const service = new AuthService(prisma, jwt, config);
+  await assert.rejects(
+    service.register({ email: 'buyer@example.com', firstName: 'Ada', lastName: 'Buyer', password: 'Strong!Password123', acceptTerms: true, acceptPrivacy: false }),
+    error => error instanceof ForbiddenException,
+  );
+  assert.equal(createCalled, false);
 });
 
 test('login rejects an incorrect password without disclosing account details', async () => {
