@@ -9,6 +9,7 @@ import { Prisma, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/clien
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
+import { AdminCreateProductDto } from './dto/admin-create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
 const productRelations = {
