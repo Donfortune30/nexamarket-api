@@ -63,7 +63,7 @@ export class PaymentsService {
 
     const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
     const reserved = await this.prisma.payment.updateMany({
-      where: { orderId, provider: PaymentMethod.PAYSTACK, providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      where: { orderId, provider: PaymentMethod.PAYSTACK, providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] }, order: { is: { customerId, status: OrderStatus.PENDING } } },
       data: { providerRef: reference, status: PaymentStatus.INITIATED },
     });
     if (reserved.count !== 1) throw new ConflictException('A payment attempt was started concurrently. Refresh the order and check its payment status.');
@@ -102,7 +102,12 @@ export class PaymentsService {
     const payment = await this.prisma.payment.findFirst({ where: { orderId, provider: PaymentMethod.BANK_TRANSFER, order: { customerId, status: OrderStatus.PENDING } } });
     if (!payment) throw new NotFoundException('Bank transfer order not found.');
     if (payment.status !== PaymentStatus.PENDING) throw new ConflictException('This payment is no longer awaiting transfer verification.');
-    const updated = await this.prisma.payment.update({ where: { id: payment.id }, data: { transferReference: clean } });
+    const changed = await this.prisma.payment.updateMany({
+      where: { id: payment.id, provider: PaymentMethod.BANK_TRANSFER, status: PaymentStatus.PENDING, transferReference: null, order: { is: { customerId, status: OrderStatus.PENDING } } },
+      data: { transferReference: clean },
+    });
+    if (changed.count !== 1) throw new ConflictException('The order or payment changed before the transfer reference could be saved. Refresh and try again.');
+    const updated = await this.prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
     return { submitted: true, paymentStatus: updated.status, transferReference: updated.transferReference };
   }
 
