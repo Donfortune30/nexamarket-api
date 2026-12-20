@@ -268,6 +268,13 @@ export class OrdersService {
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
       return await this.prisma.$transaction(async tx => {
+      // Revalidate approval inside the same serializable transaction as the
+      // fulfilment write so a concurrent suspension immediately blocks seller actions.
+      const activeVendor = await tx.vendor.findFirst({
+        where: { id: vendor.id, ownerId: userId, status: VendorStatus.APPROVED },
+        select: { id: true },
+      });
+      if (!activeVendor) throw new ForbiddenException('Your seller account is no longer approved to manage fulfilment.');
       const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, status: true, payment: { select: { status: true, provider: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
       if (current.order.status === OrderStatus.CANCELLED || current.order.status === OrderStatus.REFUNDED) {
@@ -286,7 +293,16 @@ export class OrdersService {
       };
       if (!allowed[current.status].includes(nextStatus)) throw new ConflictException(`Cannot change fulfilment from ${current.status} to ${nextStatus}.`);
       // Inventory was reserved transactionally at checkout; fulfilment changes do not decrement it again.
-      const changed = await tx.vendorOrder.updateMany({ where: { id: current.id, vendorId: vendor.id, status: current.status }, data: { status: nextStatus } });
+      const changed = await tx.vendorOrder.updateMany({
+        where: {
+          id: current.id,
+          vendorId: vendor.id,
+          status: current.status,
+          vendor: { is: { ownerId: userId, status: VendorStatus.APPROVED } },
+          order: { is: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } } },
+        },
+        data: { status: nextStatus },
+      });
       if (changed.count !== 1) throw new ConflictException('This fulfilment status changed. Refresh and try again.');
       const groups = await tx.vendorOrder.findMany({ where: { orderId: current.orderId }, select: { status: true } });
       const statuses = groups.map(group => group.status);
