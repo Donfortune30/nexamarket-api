@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ProductStatus, VendorStatus, Prisma } from '@prisma/client';
+import { ProductStatus, VendorStatus, Prisma, OrderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -34,6 +34,93 @@ export class MerchandisingService {
       take: 24,
       include: { product: { include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } } } },
     });
+  }
+
+  async listFlashSalesPublic() {
+    const now = new Date();
+    const campaigns = await this.prisma.flashSale.findMany({
+      where: { isActive: true, startsAt: { lte: now }, endsAt: { gt: now } },
+      orderBy: [{ endsAt: 'asc' }, { startsAt: 'desc' }],
+      take: 20,
+      include: {
+        items: {
+          where: { product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, vendor: { status: VendorStatus.APPROVED } } },
+          include: { product: { include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } } } },
+        },
+      },
+    });
+    return campaigns.map(campaign => ({
+      id: campaign.id,
+      title: campaign.title,
+      description: campaign.description,
+      startsAt: campaign.startsAt,
+      endsAt: campaign.endsAt,
+      items: campaign.items
+        .filter(item => item.soldQuantity < item.quantityLimit && item.salePrice.lt(item.product.price))
+        .map(item => ({
+          id: item.id,
+          salePrice: item.salePrice,
+          quantityRemaining: Math.min(item.quantityLimit - item.soldQuantity, item.product.stock),
+          product: item.product,
+        })),
+    })).filter(campaign => campaign.items.length > 0);
+  }
+
+  async listRecommendations(customerId: string) {
+    const purchaseLines = await this.prisma.orderItem.findMany({
+      where: { order: { customerId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } } },
+      select: { productId: true, product: { select: { categoryId: true } } },
+      take: 500,
+    });
+    const purchasedIds = [...new Set(purchaseLines.map(line => line.productId))];
+    const categoryIds = [...new Set(purchaseLines.map(line => line.product.categoryId).filter((id): id is string => Boolean(id)))];
+    const available = {
+      status: ProductStatus.ACTIVE,
+      stock: { gt: 0 },
+      vendor: { status: VendorStatus.APPROVED },
+      ...(purchasedIds.length ? { id: { notIn: purchasedIds } } : {}),
+    } satisfies Prisma.ProductWhereInput;
+    let items = categoryIds.length ? await this.prisma.product.findMany({
+      where: { ...available, categoryId: { in: categoryIds } },
+      orderBy: [{ updatedAt: 'desc' }],
+      take: 8,
+      include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } },
+    }) : [];
+    let basis = 'purchase_categories';
+    if (items.length < 8) {
+      const popular = await this.prisma.orderItem.groupBy({
+        by: ['productId'],
+        where: {
+          order: { customerId: { not: customerId }, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } },
+          product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, vendor: { status: VendorStatus.APPROVED } },
+          ...(purchasedIds.length ? { productId: { notIn: purchasedIds } } : {}),
+        },
+        _sum: { quantity: true },
+        orderBy: { _sum: { quantity: 'desc' } },
+        take: 16,
+      });
+      const existingIds = new Set(items.map(item => item.id));
+      const popularIds = popular.map(item => item.productId).filter(id => !existingIds.has(id));
+      if (popularIds.length) {
+        const popularProducts = await this.prisma.product.findMany({
+          where: { ...available, id: { in: popularIds } },
+          include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } },
+        });
+        const byId = new Map(popularProducts.map(item => [item.id, item]));
+        items = [...items, ...popularIds.map(id => byId.get(id)).filter((item): item is NonNullable<typeof item> => Boolean(item))].slice(0, 8);
+      }
+      if (items.length === 0) basis = 'popular_products';
+    }
+    if (items.length === 0) {
+      items = await this.prisma.product.findMany({
+        where: available,
+        orderBy: [{ createdAt: 'desc' }],
+        take: 8,
+        include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } },
+      });
+      basis = 'new_arrivals';
+    }
+    return { items, basis };
   }
 
   async listAdminFeatured() {
