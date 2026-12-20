@@ -109,6 +109,19 @@ export class OrdersService {
           }
         }
 
+        // Reserve inventory atomically when the order is created, not later when
+        // a seller starts processing. This prevents multiple paid orders from
+        // being accepted against the same final units.
+        for (const item of cart.items) {
+          const reserved = await tx.product.updateMany({
+            where: { id: item.productId, status: ProductStatus.ACTIVE, stock: { gte: item.quantity } },
+            data: { stock: { decrement: item.quantity } },
+          });
+          if (reserved.count !== 1) {
+            throw new ConflictException(`${item.product.name} just sold out. Refresh your cart and try again.`);
+          }
+        }
+
         const vendorGroups = new Map<string, { subtotal: Prisma.Decimal; items: typeof cart.items }>();
         let subtotal = new Prisma.Decimal(0);
         for (const item of cart.items) {
@@ -242,20 +255,7 @@ export class OrdersService {
         CANCELLED: [],
       };
       if (!allowed[current.status].includes(nextStatus)) throw new ConflictException(`Cannot change fulfilment from ${current.status} to ${nextStatus}.`);
-      // Decrement stock only when a paid seller order first enters processing.
-      // Conditional writes prevent overselling; the serializable transaction rolls back
-      // every decrement if any line cannot be fulfilled.
-      if (current.status === VendorOrderStatus.PENDING && nextStatus === VendorOrderStatus.PROCESSING) {
-        for (const item of current.items) {
-          const stockChange = await tx.product.updateMany({
-            where: { id: item.productId, stock: { gte: item.quantity } },
-            data: { stock: { decrement: item.quantity } },
-          });
-          if (stockChange.count !== 1) {
-            throw new ConflictException('There is not enough stock to process this order. Contact the customer or marketplace support.');
-          }
-        }
-      }
+      // Inventory was reserved transactionally at checkout; fulfilment changes do not decrement it again.
       const changed = await tx.vendorOrder.updateMany({ where: { id: current.id, vendorId: vendor.id, status: current.status }, data: { status: nextStatus } });
       if (changed.count !== 1) throw new ConflictException('This fulfilment status changed. Refresh and try again.');
       const groups = await tx.vendorOrder.findMany({ where: { orderId: current.orderId }, select: { status: true } });
@@ -303,7 +303,7 @@ export class OrdersService {
           orderNumber: true,
           status: true,
           payment: { select: { status: true } },
-          vendorOrders: { select: { id: true, status: true } },
+          vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } },
         },
       });
       if (!order) throw new NotFoundException('Order not found.');
@@ -330,6 +330,15 @@ export class OrdersService {
       });
       if (vendorChanges.count !== order.vendorOrders.length) {
         throw new ConflictException('Seller fulfilment changed while cancellation was being requested. Refresh and try again.');
+      }
+      // Release the stock reservation for every line in this unpaid cancelled order.
+      for (const vendorOrder of order.vendorOrders) {
+        for (const item of vendorOrder.items) {
+          await tx.product.update({
+            where: { id: item.productId },
+            data: { stock: { increment: item.quantity } },
+          });
+        }
       }
       await tx.notification.create({
         data: {
