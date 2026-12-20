@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProductStatus, VendorStatus } from '@prisma/client';
+import { Prisma, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -219,7 +219,7 @@ export class ProductsService {
     if (!product) throw new NotFoundException('Product not found.');
     const [items, summary] = await this.prisma.$transaction([
       this.prisma.productReview.findMany({
-        where: { productId },
+        where: { productId, status: ReviewStatus.APPROVED },
         orderBy: { createdAt: 'desc' },
         take: 50,
         select: {
@@ -228,7 +228,7 @@ export class ProductsService {
         },
       }),
       this.prisma.productReview.aggregate({
-        where: { productId },
+        where: { productId, status: ReviewStatus.APPROVED },
         _avg: { rating: true },
         _count: { _all: true },
       }),
@@ -367,6 +367,77 @@ export class ProductsService {
       }
       throw error;
     }
+  }
+
+
+  async listAdminReviews(query: Record<string, string | undefined>) {
+    const pageValue = Number(query.page ?? 1);
+    const limitValue = Number(query.limit ?? 25);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 50) : 25;
+    const status = query.status && query.status !== 'ALL' ? query.status : undefined;
+    if (status && !Object.values(ReviewStatus).includes(status as ReviewStatus)) {
+      throw new BadRequestException('Invalid review moderation status.');
+    }
+    const term = query.q?.trim().slice(0, 100);
+    const where: Prisma.ProductReviewWhereInput = {
+      ...(status ? { status: status as ReviewStatus } : {}),
+      ...(term ? { OR: [
+        { title: { contains: term, mode: 'insensitive' } },
+        { comment: { contains: term, mode: 'insensitive' } },
+        { product: { name: { contains: term, mode: 'insensitive' } } },
+        { user: { email: { contains: term, mode: 'insensitive' } } },
+        { user: { firstName: { contains: term, mode: 'insensitive' } } },
+      ] } : {}),
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.productReview.findMany({
+        where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+        include: {
+          product: { select: { id: true, name: true, slug: true } },
+          user: { select: { id: true, firstName: true, lastName: true, email: true } },
+          moderationHistory: { orderBy: { createdAt: 'desc' }, take: 10 },
+        },
+      }),
+      this.prisma.productReview.count({ where }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async moderateReview(adminId: string, reviewId: string, dto: { status: 'APPROVED' | 'HIDDEN'; note?: string }) {
+    const current = await this.prisma.productReview.findUnique({
+      where: { id: reviewId },
+      select: { id: true, status: true, userId: true, product: { select: { name: true } } },
+    });
+    if (!current) throw new NotFoundException('Product review not found.');
+    const nextStatus = dto.status as ReviewStatus;
+    if (current.status === nextStatus) throw new ConflictException('This review already has the requested status.');
+    const note = dto.note?.trim() || null;
+    const review = await this.prisma.$transaction(async tx => {
+      const changed = await tx.productReview.updateMany({
+        where: { id: reviewId, status: current.status },
+        data: { status: nextStatus },
+      });
+      if (changed.count !== 1) throw new ConflictException('This review changed while you were working. Refresh and try again.');
+      await tx.productReviewModerationHistory.create({
+        data: { reviewId, fromStatus: current.status, toStatus: nextStatus, note, changedById: adminId },
+      });
+      await tx.notification.create({
+        data: {
+          userId: current.userId,
+          type: nextStatus === ReviewStatus.HIDDEN ? 'REVIEW_HIDDEN' : 'REVIEW_RESTORED',
+          title: nextStatus === ReviewStatus.HIDDEN ? 'Your product review was hidden' : 'Your product review was restored',
+          message: nextStatus === ReviewStatus.HIDDEN
+            ? 'Your review for "' + current.product.name + '" is no longer public. ' + (note || 'Contact support if you need clarification.')
+            : 'Your review for "' + current.product.name + '" is visible to shoppers again.',
+        },
+      });
+      return tx.productReview.findUniqueOrThrow({
+        where: { id: reviewId },
+        include: { product: { select: { id: true, name: true } }, moderationHistory: { orderBy: { createdAt: 'desc' }, take: 10 } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return { message: nextStatus === ReviewStatus.HIDDEN ? 'Review hidden from public view.' : 'Review restored to public view.', review };
   }
 
 }

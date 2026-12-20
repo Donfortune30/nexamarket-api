@@ -55,6 +55,11 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum ReviewStatus {
+  APPROVED
+  HIDDEN
+}
+
 enum NewsletterStatus {
   SUBSCRIBED
   UNSUBSCRIBED
@@ -301,11 +306,27 @@ model ProductReview {
   title            String?
   comment          String?
   verifiedPurchase Boolean  @default(false)
+  status           ReviewStatus @default(APPROVED)
+  moderationHistory ProductReviewModerationHistory[]
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   @@unique([productId, userId])
   @@index([productId, createdAt])
   @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ProductReviewModerationHistory {
+  id          String       @id @default(cuid())
+  reviewId    String
+  review      ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  fromStatus  ReviewStatus
+  toStatus    ReviewStatus
+  note        String?
+  changedById String
+  createdAt   DateTime     @default(now())
+  @@index([reviewId, createdAt])
+  @@index([changedById, createdAt])
 }
 
 
