@@ -68,7 +68,7 @@ export class MerchandisingService {
 
   async listRecommendations(customerId: string) {
     const purchaseLines = await this.prisma.orderItem.findMany({
-      where: { order: { customerId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } } },
+      where: { order: { customerId, status: { in: [OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED] } } },
       select: { productId: true, product: { select: { categoryId: true } } },
       take: 500,
     });
@@ -86,7 +86,7 @@ export class MerchandisingService {
       take: 8,
       include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } },
     }) : [];
-    let basis = 'purchase_categories';
+    let basis = categoryIds.length ? 'purchase_categories' : 'popular_products';
     if (items.length < 8) {
       const popular = await this.prisma.orderItem.groupBy({
         by: ['productId'],
