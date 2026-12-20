@@ -110,6 +110,34 @@ export class OrdersService {
           }
         }
 
+        // Reserve an active flash-sale allocation only when its campaign is live,
+        // its sale price is still below the product price, and its own quantity cap
+        // can cover this entire cart line. The client never supplies a sale price.
+        const flashSaleReservations = new Map<string, { id: string; price: Prisma.Decimal }>();
+        const checkoutTime = new Date();
+        for (const item of cart.items) {
+          const saleItem = await tx.flashSaleItem.findFirst({
+            where: {
+              productId: item.productId,
+              flashSale: { isActive: true, startsAt: { lte: checkoutTime }, endsAt: { gt: checkoutTime } },
+            },
+            select: { id: true, salePrice: true, quantityLimit: true, soldQuantity: true },
+          });
+          if (!saleItem || saleItem.salePrice.gte(item.product.price) ||
+              saleItem.quantityLimit - saleItem.soldQuantity < item.quantity) continue;
+          const reservedSale = await tx.flashSaleItem.updateMany({
+            where: {
+              id: saleItem.id,
+              soldQuantity: { lte: saleItem.quantityLimit - item.quantity },
+              flashSale: { isActive: true, startsAt: { lte: checkoutTime }, endsAt: { gt: checkoutTime } },
+            },
+            data: { soldQuantity: { increment: item.quantity } },
+          });
+          if (reservedSale.count === 1) {
+            flashSaleReservations.set(item.productId, { id: saleItem.id, price: saleItem.salePrice });
+          }
+        }
+
         // Reserve inventory atomically when the order is created, not later when
         // a seller starts processing. This prevents multiple paid orders from
         // being accepted against the same final units.
@@ -126,7 +154,8 @@ export class OrdersService {
         const vendorGroups = new Map<string, { subtotal: Prisma.Decimal; items: typeof cart.items }>();
         let subtotal = new Prisma.Decimal(0);
         for (const item of cart.items) {
-          const lineTotal = item.product.price.mul(item.quantity);
+          const unitPrice = flashSaleReservations.get(item.productId)?.price ?? item.product.price;
+          const lineTotal = unitPrice.mul(item.quantity);
           subtotal = subtotal.add(lineTotal);
           const group = vendorGroups.get(item.product.vendorId) ?? {
             subtotal: new Prisma.Decimal(0),
@@ -205,8 +234,9 @@ export class OrdersService {
               vendorId,
               productId: item.productId,
               quantity: item.quantity,
-              unitPrice: item.product.price,
-              lineTotal: item.product.price.mul(item.quantity),
+              unitPrice: flashSaleReservations.get(item.productId)?.price ?? item.product.price,
+              lineTotal: (flashSaleReservations.get(item.productId)?.price ?? item.product.price).mul(item.quantity),
+              flashSaleItemId: flashSaleReservations.get(item.productId)?.id ?? null,
             })),
           });
         }
@@ -359,7 +389,7 @@ export class OrdersService {
           orderNumber: true,
           status: true,
           payment: { select: { status: true, provider: true, providerRef: true, transferReference: true } },
-          vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } },
+          vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } },
         },
       });
       if (!order) throw new NotFoundException('Order not found.');
@@ -398,6 +428,12 @@ export class OrdersService {
             where: { id: item.productId },
             data: { stock: { increment: item.quantity } },
           });
+          if (item.flashSaleItemId) {
+            await tx.flashSaleItem.updateMany({
+              where: { id: item.flashSaleItemId, soldQuantity: { gte: item.quantity } },
+              data: { soldQuantity: { decrement: item.quantity } },
+            });
+          }
         }
       }
       await tx.notification.create({
