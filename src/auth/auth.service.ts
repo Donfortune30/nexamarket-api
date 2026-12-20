@@ -111,6 +111,34 @@ export class AuthService {
     return user;
   }
 
+  async updateAdminProfile(userId: string, dto: { firstName: string; lastName: string }) {
+    const current = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+    if (!current || current.role !== UserRole.ADMIN || !current.isActive) {
+      throw new ForbiddenException('Administrator access is required.');
+    }
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { firstName: dto.firstName.trim(), lastName: dto.lastName.trim() },
+      select: { id: true, email: true, firstName: true, lastName: true, role: true },
+    });
+  }
+
+  async changeAdminPassword(userId: string, dto: { currentPassword: string; newPassword: string }) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.role !== UserRole.ADMIN || !user.isActive) {
+      throw new ForbiddenException('Administrator access is required.');
+    }
+    if (!(await compare(dto.currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect.');
+    }
+    if (dto.currentPassword === dto.newPassword) {
+      throw new ConflictException('Choose a new password different from your current password.');
+    }
+    const passwordHash = await hash(dto.newPassword, 12);
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    return { message: 'Administrator password updated successfully.' };
+  }
+
   private issueToken(userId: string, role: UserRole) {
     const secret = this.config.get<string>('JWT_SECRET');
     if (!secret || secret.length < 32) {
