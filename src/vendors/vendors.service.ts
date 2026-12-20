@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
+import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
 
 const vendorOwnerSelect = {
   id: true,
@@ -175,6 +176,7 @@ export class VendorsService {
           name: true,
           slug: true,
           businessType: true,
+          description: true,
           businessAddress: true,
           contactPhone: true,
           contactEmail: true,
@@ -262,6 +264,37 @@ export class VendorsService {
     return store;
   }
 
+
+  async updateVendorProfile(vendorId: string, dto: UpdateVendorProfileDto) {
+    const current = await this.prisma.vendor.findUnique({
+      where: { id: vendorId }, select: { id: true },
+    });
+    if (!current) throw new NotFoundException('Vendor account not found.');
+    try {
+      const vendor = await this.prisma.vendor.update({
+        where: { id: vendorId },
+        data: {
+          name: dto.name.trim(),
+          description: dto.description?.trim() || null,
+          businessType: dto.businessType.trim(),
+          businessAddress: dto.businessAddress.trim(),
+          contactPhone: dto.contactPhone.trim(),
+          contactEmail: dto.contactEmail.trim().toLowerCase(),
+        },
+        select: {
+          id: true, name: true, slug: true, description: true, businessType: true,
+          businessAddress: true, contactPhone: true, contactEmail: true, status: true,
+          updatedAt: true,
+        },
+      });
+      return { message: 'Vendor business profile updated.', vendor };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('The updated vendor details conflict with an existing record.');
+      }
+      throw error;
+    }
+  }
 
   async changeStatus(adminId: string, vendorId: string, dto: ManageVendorStatusDto) {
     const current = await this.prisma.vendor.findUnique({
