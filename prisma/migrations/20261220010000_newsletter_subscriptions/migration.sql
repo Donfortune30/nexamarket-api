@@ -16,7 +16,7 @@ CREATE TABLE "NewsletterSubscription" (
 
 CREATE TABLE "NewsletterSubscriptionEvent" (
   "id" TEXT NOT NULL,
-  "subscriptionId" TEXT NOT NULL,
+  "subscriptionId" TEXT,
   "action" TEXT NOT NULL,
   "note" TEXT,
   "changedById" TEXT,
@@ -29,4 +29,4 @@ CREATE INDEX "NewsletterSubscription_status_createdAt_idx" ON "NewsletterSubscri
 CREATE INDEX "NewsletterSubscription_createdAt_idx" ON "NewsletterSubscription"("createdAt");
 CREATE INDEX "NewsletterSubscriptionEvent_subscriptionId_createdAt_idx" ON "NewsletterSubscriptionEvent"("subscriptionId", "createdAt");
 ALTER TABLE "NewsletterSubscriptionEvent" ADD CONSTRAINT "NewsletterSubscriptionEvent_subscriptionId_fkey"
-  FOREIGN KEY ("subscriptionId") REFERENCES "NewsletterSubscription"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  FOREIGN KEY ("subscriptionId") REFERENCES "NewsletterSubscription"("id") ON DELETE SET NULL ON UPDATE CASCADE;
