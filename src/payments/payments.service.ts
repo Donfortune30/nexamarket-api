@@ -167,7 +167,12 @@ export class PaymentsService {
       });
       if (changed.count !== 1) return;
 
-      const cancelled = payment.order.status === OrderStatus.CANCELLED || payment.order.status === OrderStatus.REFUNDED;
+      const currentOrder = await tx.order.findUnique({
+        where: { id: payment.orderId },
+        select: { status: true },
+      });
+      if (!currentOrder) return;
+      const cancelled = currentOrder.status === OrderStatus.CANCELLED || currentOrder.status === OrderStatus.REFUNDED;
       if (!cancelled) {
         // Only transition an unpaid order. Never overwrite fulfilment or a
         // terminal order state when a delayed provider event arrives.
