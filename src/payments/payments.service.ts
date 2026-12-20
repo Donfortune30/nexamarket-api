@@ -42,7 +42,7 @@ export class PaymentsService {
       if (order.payment.status === PaymentStatus.INITIATED || order.payment.status === PaymentStatus.PENDING) {
         let verified: { status: string; reference: string; amount: number; currency: string; metadata?: { orderId?: string } };
         try {
-          verified = await this.paystack('/transaction/verify/' + encodeURIComponent(order.payment.providerRef));
+          verified = await this.paystack<{ status: string; reference: string; amount: number; currency: string; metadata?: { orderId?: string } }>('/transaction/verify/' + encodeURIComponent(order.payment.providerRef));
         } catch {
           throw new ConflictException('A previous payment attempt is still being reconciled. Please do not start another payment; contact support if this persists.');
         }
