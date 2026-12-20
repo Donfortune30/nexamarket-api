@@ -223,8 +223,7 @@ test('seller fulfilment cannot start before payment is confirmed', async () => {
   assert.equal(updateCalled, false);
 });
 
-test('seller processing decrements stock atomically only after payment succeeds', async () => {
-  const stockWrites = [];
+test('seller processing does not decrement stock a second time after checkout reservation', async () => {
   let statusWrite;
   const tx = {
     vendorOrder: {
@@ -237,27 +236,18 @@ test('seller processing decrements stock atomically only after payment succeeds'
       findMany: async () => [{ status: 'PROCESSING' }],
       findUniqueOrThrow: async () => ({ id: 'vendor-order-1', status: 'PROCESSING' }),
     },
-    product: { updateMany: async args => { stockWrites.push(args); return { count: 1 }; } },
     order: { update: async () => {} },
     notification: { create: async () => {} },
   };
-  const service = new OrdersService({
+  const result = await new OrdersService({
     vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
-    $transaction: async (callback, options) => {
-      assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
-      return callback(tx);
-    },
-  });
-  const result = await service.updateVendorStatus('seller-1', 'vendor-order-1', 'PROCESSING');
+    $transaction: async callback => callback(tx),
+  }).updateVendorStatus('seller-1', 'vendor-order-1', 'PROCESSING');
   assert.equal(result.status, 'PROCESSING');
-  assert.deepEqual(stockWrites, [
-    { where: { id: 'product-1', stock: { gte: 2 } }, data: { stock: { decrement: 2 } } },
-    { where: { id: 'product-2', stock: { gte: 1 } }, data: { stock: { decrement: 1 } } },
-  ]);
   assert.equal(statusWrite.data.status, 'PROCESSING');
 });
 
-test('seller processing refuses insufficient stock before changing fulfilment status', async () => {
+test('seller processing relies on the checkout reservation and does not re-check or decrement stock', async () => {
   let statusWrite = false;
   let stockAttempts = 0;
   const tx = {
@@ -268,20 +258,21 @@ test('seller processing refuses insufficient stock before changing fulfilment st
         order: { id: 'order-1', orderNumber: 'NXM-1', customerId: 'customer-1', payment: { status: 'SUCCESS' } },
       }),
       updateMany: async () => { statusWrite = true; return { count: 1 }; },
+      findMany: async () => [{ status: 'PROCESSING' }],
+      findUniqueOrThrow: async () => ({ id: 'vendor-order-1', status: 'PROCESSING' }),
     },
     product: { updateMany: async () => { stockAttempts += 1; return { count: 0 }; } },
+    order: { update: async () => {} },
+    notification: { create: async () => {} },
   };
   const service = new OrdersService({
     vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
-    $transaction: async (callback, options) => {
-      assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
-      return callback(tx);
-    },
+    $transaction: async callback => callback(tx),
   });
-  await assert.rejects(service.updateVendorStatus('seller-1', 'vendor-order-1', 'PROCESSING'),
-    error => error instanceof ConflictException && error.message.includes('not enough stock'));
-  assert.equal(stockAttempts, 1);
-  assert.equal(statusWrite, false);
+  const result = await service.updateVendorStatus('seller-1', 'vendor-order-1', 'PROCESSING');
+  assert.equal(result.status, 'PROCESSING');
+  assert.equal(stockAttempts, 0);
+  assert.equal(statusWrite, true);
 });
 
 test('seller can advance a paid order and the customer receives a status notification', async () => {
@@ -652,6 +643,7 @@ test('product review writes are rejected for inactive or unavailable catalogue p
 
 
 test('customer can cancel an unpaid pending order and all seller fulfilment groups atomically', async () => {
+  const txCalls = [];
   let orderUpdate;
   let vendorUpdate;
   let notification;
