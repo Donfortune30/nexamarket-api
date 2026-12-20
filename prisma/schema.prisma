@@ -381,8 +381,8 @@ model NewsletterSubscription {
 
 model NewsletterSubscriptionEvent {
   id             String               @id @default(cuid())
-  subscriptionId String
-  subscription   NewsletterSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   NewsletterSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
   action         String
   note           String?
   changedById    String?
