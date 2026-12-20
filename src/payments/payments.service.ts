@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { PaymentMethod, PaymentStatus, OrderStatus, UserRole } from '@prisma/client';
+import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
@@ -148,6 +148,138 @@ export class PaymentsService {
       } });
       return { confirmed: true, paymentId: payment.id, orderId: payment.orderId, status: PaymentStatus.SUCCESS };
     });
+  }
+
+
+  async listRefundRequestsForAdmin() {
+    return this.prisma.refundRequest.findMany({
+      orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+      include: {
+        payment: {
+          select: {
+            id: true, provider: true, providerRef: true, status: true, amount: true, currency: true,
+            order: { select: {
+              id: true, orderNumber: true, status: true,
+              customer: { select: { id: true, firstName: true, lastName: true, email: true } },
+            } },
+          },
+        },
+      },
+    });
+  }
+
+  async requestRefundForAdmin(adminId: string, paymentId: string, reason: string) {
+    if (typeof reason !== 'string' || reason.trim().length < 5 || reason.trim().length > 500) {
+      throw new BadRequestException('Provide a refund reason between 5 and 500 characters.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const payment = await tx.payment.findUnique({
+        where: { id: paymentId },
+        include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true } } },
+      });
+      if (!payment) throw new NotFoundException('Payment record not found.');
+      if (payment.status !== PaymentStatus.SUCCESS) {
+        throw new ConflictException('Only successfully settled payments can enter the refund workflow.');
+      }
+      if (payment.status === PaymentStatus.REFUNDED || payment.order.status === OrderStatus.REFUNDED) {
+        throw new ConflictException('This payment or order has already been refunded.');
+      }
+      const existing = await tx.refundRequest.findUnique({ where: { paymentId } });
+      if (existing) throw new ConflictException('A refund request already exists for this payment.');
+      const refund = await tx.refundRequest.create({
+        data: {
+          paymentId,
+          amount: payment.amount,
+          currency: payment.currency,
+          reason: reason.trim(),
+          requestedById: adminId,
+        },
+      });
+      await tx.notification.create({ data: {
+        userId: payment.order.customerId,
+        type: 'REFUND_REQUESTED',
+        title: 'Refund review started',
+        message: `A refund review has been opened for order ${payment.order.orderNumber}. We will notify you when it is resolved.`,
+        href: `/orders/${payment.order.id}`,
+      } });
+      return refund;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async updateRefundRequestForAdmin(
+    adminId: string,
+    refundId: string,
+    nextStatus: RefundStatus,
+    externalReference?: string,
+    resolutionNote?: string,
+  ) {
+    if (![RefundStatus.PROCESSING, RefundStatus.COMPLETED, RefundStatus.REJECTED].includes(nextStatus)) {
+      throw new BadRequestException('Invalid refund status transition.');
+    }
+    const reference = typeof externalReference === 'string' ? externalReference.trim() : '';
+    const note = typeof resolutionNote === 'string' ? resolutionNote.trim() : '';
+    if (nextStatus === RefundStatus.COMPLETED && (reference.length < 5 || reference.length > 120)) {
+      throw new BadRequestException('A confirmed external refund reference (5–120 characters) is required before completion.');
+    }
+    if (note.length > 1000) throw new BadRequestException('Resolution note cannot exceed 1,000 characters.');
+
+    return this.prisma.$transaction(async tx => {
+      const refund = await tx.refundRequest.findUnique({
+        where: { id: refundId },
+        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true } } } } },
+      });
+      if (!refund) throw new NotFoundException('Refund request not found.');
+      const allowed: Record<RefundStatus, RefundStatus[]> = {
+        REQUESTED: [RefundStatus.PROCESSING, RefundStatus.REJECTED],
+        PROCESSING: [RefundStatus.COMPLETED, RefundStatus.REJECTED],
+        COMPLETED: [],
+        REJECTED: [],
+      };
+      if (!allowed[refund.status].includes(nextStatus)) {
+        throw new ConflictException(`Cannot change refund from ${refund.status} to ${nextStatus}.`);
+      }
+      if (nextStatus === RefundStatus.COMPLETED && refund.status !== RefundStatus.PROCESSING) {
+        throw new ConflictException('A refund must be marked processing before it can be completed.');
+      }
+      const changed = await tx.refundRequest.updateMany({
+        where: { id: refund.id, status: refund.status },
+        data: {
+          status: nextStatus,
+          processedById: adminId,
+          ...(nextStatus === RefundStatus.COMPLETED ? { externalReference: reference, processedAt: new Date() } : {}),
+          ...(note ? { resolutionNote: note } : {}),
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException('Another administrator updated this refund. Refresh and try again.');
+
+      if (nextStatus === RefundStatus.COMPLETED) {
+        const paymentChanged = await tx.payment.updateMany({
+          where: { id: refund.paymentId, status: PaymentStatus.SUCCESS },
+          data: { status: PaymentStatus.REFUNDED },
+        });
+        if (paymentChanged.count !== 1) throw new ConflictException('The payment is no longer in a refundable settled state.');
+        // Preserve CANCELLED as the order lifecycle outcome for late-settled
+        // cancelled orders; payment/refund state is tracked independently.
+        await tx.order.updateMany({
+          where: { id: refund.payment.orderId, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } },
+          data: { status: OrderStatus.REFUNDED },
+        });
+      }
+
+      if (nextStatus === RefundStatus.COMPLETED || nextStatus === RefundStatus.REJECTED) {
+        await tx.notification.create({ data: {
+          userId: refund.payment.order.customerId,
+          type: nextStatus === RefundStatus.COMPLETED ? 'REFUND_COMPLETED' : 'REFUND_REJECTED',
+          title: nextStatus === RefundStatus.COMPLETED ? 'Refund completed' : 'Refund request not approved',
+          message: nextStatus === RefundStatus.COMPLETED
+            ? `Your refund for order ${refund.payment.order.orderNumber} has been recorded as completed. Reference: ${reference}.`
+            : `Your refund request for order ${refund.payment.order.orderNumber} was not approved. ${note || 'Please contact marketplace support for details.'}`,
+          href: `/orders/${refund.payment.orderId}`,
+        } });
+      }
+      return tx.refundRequest.findUniqueOrThrow({ where: { id: refund.id }, include: { payment: { select: { status: true, orderId: true } } } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   private async reconcile(reference: string) {
