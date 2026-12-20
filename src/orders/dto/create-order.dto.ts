@@ -45,6 +45,9 @@ export class ShippingAddressDto {
 export class CreateOrderDto {
   @IsOptional()
   @IsString()
+  paymentMethod?: 'PAYSTACK' | 'BANK_TRANSFER' | 'CASH_ON_DELIVERY';
+  @IsOptional()
+  @IsString()
   @MaxLength(100)
   addressId?: string;
 
