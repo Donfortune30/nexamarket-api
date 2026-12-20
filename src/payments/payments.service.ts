@@ -79,7 +79,7 @@ export class PaymentsService {
       where: { provider: { in: [PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY] }, status: PaymentStatus.PENDING },
       orderBy: { createdAt: 'asc' },
       take: 100,
-      include: { order: { select: { id: true, orderNumber: true, total: true, currency: true, createdAt: true, customer: { select: { firstName: true, lastName: true, email: true, phone: true } } } } },
+      include: { order: { select: { id: true, orderNumber: true, total: true, currency: true, createdAt: true, customer: { select: { firstName: true, lastName: true, email: true, phone: true } }, vendorOrders: { select: { status: true } } } } },
     });
   }
 
