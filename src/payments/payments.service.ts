@@ -1,4 +1,4 @@
-import { BadGatewayException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PaymentMethod, PaymentStatus, OrderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -65,6 +65,7 @@ export class PaymentsService {
 
 
   async submitTransferReference(customerId: string, orderId: string, reference: string) {
+    if (typeof reference !== 'string') throw new BadRequestException('Enter a valid bank transfer reference.');
     const clean = reference.trim();
     if (clean.length < 5 || clean.length > 100) throw new ConflictException('Enter a valid bank transfer reference (5–100 characters).');
     const payment = await this.prisma.payment.findFirst({ where: { orderId, provider: PaymentMethod.BANK_TRANSFER, order: { customerId, status: OrderStatus.PENDING } } });
