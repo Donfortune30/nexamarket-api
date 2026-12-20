@@ -77,7 +77,7 @@ export class PaymentsService {
 
   async listManualPaymentsForAdmin() {
     return this.prisma.payment.findMany({
-      where: { provider: { in: [PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY] }, status: PaymentStatus.PENDING },
+      where: { provider: { in: [PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY] }, status: PaymentStatus.PENDING, order: { is: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } } } },
       orderBy: { createdAt: 'asc' },
       take: 100,
       include: { order: { select: { id: true, orderNumber: true, total: true, currency: true, createdAt: true, customer: { select: { firstName: true, lastName: true, email: true, phone: true } }, vendorOrders: { select: { status: true } } } } },
