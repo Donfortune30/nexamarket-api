@@ -237,7 +237,7 @@ export class OrdersService {
     const items = await this.prisma.vendorOrder.findMany({
       where: { vendorId: vendor.id }, orderBy: { createdAt: 'desc' }, take: 100,
       include: {
-        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { status: true, provider: true } }, customer: { select: { firstName: true, lastName: true } } } },
+        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { id: true, status: true, provider: true, amount: true, currency: true, providerRef: true } }, customer: { select: { firstName: true, lastName: true } } } },
         items: { include: { product: { select: { id: true, name: true, images: true } } } },
       },
     });
