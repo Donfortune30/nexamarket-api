@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma } from '@prisma/client';
+import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
@@ -227,9 +227,10 @@ export class PaymentsService {
     return this.prisma.$transaction(async tx => {
       const refund = await tx.refundRequest.findUnique({
         where: { id: refundId },
-        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true } } } } },
+        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } } } } } } },
       });
       if (!refund) throw new NotFoundException('Refund request not found.');
+      const vendorOrders = refund.payment.order.vendorOrders || [];
       const allowed: Record<RefundStatus, RefundStatus[]> = {
         REQUESTED: [RefundStatus.PROCESSING, RefundStatus.REJECTED],
         PROCESSING: [RefundStatus.COMPLETED, RefundStatus.REJECTED],
@@ -241,6 +242,11 @@ export class PaymentsService {
       }
       if (nextStatus === RefundStatus.COMPLETED && refund.status !== RefundStatus.PROCESSING) {
         throw new ConflictException('A refund must be marked processing before it can be completed.');
+      }
+      if (nextStatus === RefundStatus.COMPLETED && vendorOrders.some(group =>
+        group.status === VendorOrderStatus.PROCESSING || group.status === VendorOrderStatus.SHIPPED
+      )) {
+        throw new ConflictException('This refund cannot be completed while seller fulfilment is processing or in transit. Resolve or complete the seller fulfilment first.');
       }
       const changed = await tx.refundRequest.updateMany({
         where: { id: refund.id, status: refund.status },
@@ -259,6 +265,24 @@ export class PaymentsService {
           data: { status: PaymentStatus.REFUNDED },
         });
         if (paymentChanged.count !== 1) throw new ConflictException('The payment is no longer in a refundable settled state.');
+
+        // Stop any seller groups that have not started, and return their
+        // reserved inventory. Never refund while items are being prepared or
+        // are in transit; delivered/cancelled groups are left untouched.
+        for (const group of vendorOrders.filter(item => item.status === VendorOrderStatus.PENDING)) {
+          const groupChanged = await tx.vendorOrder.updateMany({
+            where: { id: group.id, status: VendorOrderStatus.PENDING },
+            data: { status: VendorOrderStatus.CANCELLED },
+          });
+          if (groupChanged.count !== 1) throw new ConflictException('Seller fulfilment changed while the refund was being completed. Refresh and reconcile the order.');
+          for (const item of group.items) {
+            await tx.product.update({
+              where: { id: item.productId },
+              data: { stock: { increment: item.quantity } },
+            });
+          }
+        }
+
         // Preserve CANCELLED as the order lifecycle outcome for late-settled
         // cancelled orders; payment/refund state is tracked independently.
         await tx.order.updateMany({
