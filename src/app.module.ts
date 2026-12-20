@@ -12,6 +12,7 @@ import { AddressesModule } from './addresses/addresses.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { UsersModule } from './users/users.module';
 import { SupportModule } from './support/support.module';
+import { NewsletterModule } from './newsletter/newsletter.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { SupportModule } from './support/support.module';
     NotificationsModule,
     UsersModule,
     SupportModule,
+    NewsletterModule,
   ],
   controllers: [HealthController],
 })
