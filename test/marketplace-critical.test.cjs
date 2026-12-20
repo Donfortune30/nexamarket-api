@@ -340,7 +340,11 @@ test('JWT guard rejects missing bearer credentials and attaches verified identit
       assert.equal(token, 'valid-token');
       return { sub: 'customer-1', role: UserRole.CUSTOMER };
     },
-  }, reflector);
+  }, reflector, {
+    user: { findUnique: async ({ where }) => ({
+      id: where.id, role: UserRole.CUSTOMER, isActive: true,
+    }) },
+  });
   await assert.rejects(guard.canActivate(executionContext(undefined)),
     error => error instanceof UnauthorizedException);
   const context = executionContext(undefined, 'Bearer valid-token');
