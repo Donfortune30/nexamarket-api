@@ -21,7 +21,7 @@ export class PaymentsController {
   @Public()
   @Post('paystack/webhook')
   @HttpCode(200)
-  webhook(@Req() req: RequestWithUser, @Body() body: any, @Headers('x-paystack-signature') legacySignature?: string) {
-    return this.payments.handleWebhook(body, req.rawBody, legacySignature);
+  webhook(@Req() req: RequestWithUser, @Body() body: any, @Headers('paystack-signature') modernSignature?: string, @Headers('x-paystack-signature') legacySignature?: string) {
+    return this.payments.handleWebhook(body, req.rawBody, modernSignature, legacySignature);
   }
 }
