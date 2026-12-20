@@ -86,7 +86,7 @@ export class PaymentsService {
   async confirmManualPayment(adminId: string, paymentId: string) {
     return this.prisma.$transaction(async tx => {
       const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: { include: { vendorOrders: { select: { status: true } } } } } });
-      if (!payment || ![PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY].includes(payment.provider as PaymentMethod)) {
+      if (!payment || (payment.provider !== PaymentMethod.BANK_TRANSFER && payment.provider !== PaymentMethod.CASH_ON_DELIVERY)) {
         throw new NotFoundException('Manual payment record not found.');
       }
       if (payment.status !== PaymentStatus.PENDING) throw new ConflictException('This payment has already been processed.');
