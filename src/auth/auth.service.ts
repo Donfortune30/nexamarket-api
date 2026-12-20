@@ -112,13 +112,15 @@ export class AuthService {
   }
 
   async updateAdminProfile(userId: string, dto: { firstName: string; lastName: string }) {
-    const user = await this.prisma.user.update({
+    const current = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
+    if (!current || current.role !== UserRole.ADMIN || !current.isActive) {
+      throw new ForbiddenException('Administrator access is required.');
+    }
+    return this.prisma.user.update({
       where: { id: userId },
       data: { firstName: dto.firstName.trim(), lastName: dto.lastName.trim() },
       select: { id: true, email: true, firstName: true, lastName: true, role: true },
     });
-    if (user.role !== UserRole.ADMIN) throw new ForbiddenException('Administrator access is required.');
-    return user;
   }
 
   async changeAdminPassword(userId: string, dto: { currentPassword: string; newPassword: string }) {
