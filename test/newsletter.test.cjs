@@ -53,3 +53,17 @@ test('newsletter status changes are audited by administrator', async () => {
   assert.equal(eventArgs.data.note,'User request');
   assert.equal(result.subscription.status,'UNSUBSCRIBED');
 });
+
+
+test('newsletter administrator cannot fabricate consent or resubscribe a contact', async () => {
+  let writes = 0;
+  const prisma = {
+    newsletterSubscription: { findUnique: async () => ({ id: 'sub-1', status: 'UNSUBSCRIBED' }) },
+    $transaction: async () => { writes += 1; },
+  };
+  await assert.rejects(
+    () => new NewsletterService(prisma).updateStatus('admin-1', 'sub-1', { status: 'SUBSCRIBED' }),
+    error => error.status === 400 && /public signup form/.test(error.message),
+  );
+  assert.equal(writes, 0);
+});
