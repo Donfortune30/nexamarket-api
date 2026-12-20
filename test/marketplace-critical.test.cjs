@@ -466,6 +466,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
     user: { findFirst: async args => { txCalls.push(['user', args]); return { id: 'customer-1' }; } },
     cart: { findUnique: async args => { txCalls.push(['cart', args]); return cart; } },
     shippingRate: { findFirst: async () => ({ fee: new Prisma.Decimal('100.00') }) },
+    product: { updateMany: async ({ where, data }) => { txCalls.push(['reserve', where, data]); return { count: 1 }; } },
     order: { create: async ({ data }) => { createdOrder = data; return { id: 'order-created' }; }, findUniqueOrThrow: async () => ({ id: 'order-created', ...createdOrder }) },
     vendorOrder: { create: async ({ data }) => { createdVendorOrders.push(data); return { id: 'vo-' + createdVendorOrders.length }; } },
     orderItem: { createMany: async ({ data }) => { createdItems.push(...data); } },
@@ -659,12 +660,16 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
     order: {
       findFirst: async () => ({
         id: 'order-1', orderNumber: 'NXM-1', status: OrderStatus.PENDING, payment: null,
-        vendorOrders: [{ id: 'vendor-order-1', status: 'PENDING' }, { id: 'vendor-order-2', status: 'PENDING' }],
+        vendorOrders: [
+          { id: 'vendor-order-1', status: 'PENDING', items: [{ productId: 'p1', quantity: 2 }] },
+          { id: 'vendor-order-2', status: 'PENDING', items: [{ productId: 'p2', quantity: 1 }] },
+        ],
       }),
       updateMany: async args => { orderUpdate = args; return { count: 1 }; },
       findUniqueOrThrow: async () => cancelled,
     },
     vendorOrder: { updateMany: async args => { vendorUpdate = args; return { count: 2 }; } },
+    product: { update: async args => { txCalls.push(['restore', args]); } },
     notification: { create: async args => { notification = args.data; } },
   };
   const prisma = { $transaction: async (callback, options) => {
