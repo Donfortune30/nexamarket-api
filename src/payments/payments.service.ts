@@ -415,7 +415,7 @@ export class PaymentsService {
 
     if (
       current.status === PaymentStatus.SUCCESS &&
-      [OrderStatus.CANCELLED, OrderStatus.REFUNDED].includes(current.order.status)
+      (current.order.status === OrderStatus.CANCELLED || current.order.status === OrderStatus.REFUNDED)
     ) {
       return { reference, status: 'reconciliation_required' };
     }
