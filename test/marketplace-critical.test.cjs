@@ -700,6 +700,34 @@ test('customer cancellation refuses paid or payment-recorded orders without clai
   assert.equal(writes, 0);
 });
 
+test('cancellation atomically refuses Paystack or bank-transfer references reserved after its initial read', async t => {
+  for (const provider of ['PAYSTACK', 'BANK_TRANSFER']) {
+    await t.test(provider, async () => {
+      let updateWhere;
+      const payment = { status: 'PENDING', provider, providerRef: null, transferReference: null };
+      const tx = {
+        order: {
+          findFirst: async () => ({
+            id: 'order-race', orderNumber: 'NXM-RACE', status: OrderStatus.PENDING,
+            payment, vendorOrders: [{ id: 'vendor-race', status: 'PENDING', items: [{ productId: 'p1', quantity: 1 }] }],
+          }),
+          updateMany: async args => { updateWhere = args.where; return { count: 0 }; },
+        },
+        vendorOrder: { updateMany: async () => { throw new Error('must not cancel fulfilment'); } },
+        product: { update: async () => { throw new Error('must not release reserved stock'); } },
+        notification: { create: async () => { throw new Error('must not notify cancellation'); } },
+      };
+      const service = new OrdersService({ $transaction: async callback => callback(tx) });
+      await assert.rejects(service.cancelPendingOrder('customer-1', 'order-race'),
+        error => error instanceof ConflictException && error.message.includes('changed while cancellation'));
+      const paymentGuard = updateWhere.payment.is;
+      assert.equal(paymentGuard.provider, provider);
+      if (provider === 'PAYSTACK') assert.equal(paymentGuard.providerRef, null);
+      else assert.equal(paymentGuard.transferReference, null);
+    });
+  }
+});
+
 test("customer cannot cancel another customer's order", async () => {
   const service = new OrdersService({
     $transaction: async callback => callback({ order: { findFirst: async () => null } }),
