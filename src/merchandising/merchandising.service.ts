@@ -78,7 +78,7 @@ export class MerchandisingService {
     };
     return this.prisma.$transaction(async tx => {
       const updated = await tx.featuredPlacement.update({ where: { id }, data });
-      await tx.featuredPlacementHistory.create({ data: { placementId: id, action: 'UPDATED', changedById: adminId, details: { title: updated.title, description: updated.description, startsAt: updated.startsAt.toISOString(), endsAt: updated.endsAt.toISOString(), isActive: updated.isActive } } });
+      await tx.featuredPlacementHistory.create({ data: { placementId: id, action: 'UPDATED', changedById: adminId, details: { title: updated.title, productId: updated.productId, position: updated.position, startsAt: updated.startsAt.toISOString(), endsAt: updated.endsAt?.toISOString() ?? null, isActive: updated.isActive } } });
       return updated;
     });
   }
@@ -106,7 +106,8 @@ export class MerchandisingService {
       if (seen.has(productId)) throw new BadRequestException('A product can only appear once in a flash sale.');
       seen.add(productId);
       const product = await this.eligibleProduct(productId);
-      const salePrice = new Prisma.Decimal(String(item.salePrice));
+      let salePrice: Prisma.Decimal;
+      try { salePrice = new Prisma.Decimal(String(item.salePrice)); } catch { throw new BadRequestException(`Sale price for ${product.name} is invalid.`); }
       const quantityLimit = Number(item.quantityLimit);
       if (!salePrice.isFinite() || salePrice.lte(0) || salePrice.gte(product.price)) throw new BadRequestException(`Sale price for ${product.name} must be positive and lower than its current price.`);
       if (!Number.isInteger(quantityLimit) || quantityLimit < 1 || quantityLimit > product.stock) throw new BadRequestException(`Sale quantity for ${product.name} must be between 1 and current stock (${product.stock}).`);
