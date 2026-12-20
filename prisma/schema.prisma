@@ -47,6 +47,12 @@ enum VendorOrderStatus {
   CANCELLED
 }
 
+enum PaymentMethod {
+  PAYSTACK
+  BANK_TRANSFER
+  CASH_ON_DELIVERY
+}
+
 enum PaymentStatus {
   INITIATED
   PENDING
@@ -182,6 +188,7 @@ model Order {
   items           OrderItem[]
   vendorOrders    VendorOrder[]
   idempotencyKey  String?     @unique
+  paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
@@ -227,6 +234,9 @@ model Payment {
   provider       String
   providerRef    String?       @unique
   status         PaymentStatus @default(INITIATED)
+  transferReference String?
+  verifiedAt     DateTime?
+  verifiedById   String?
   amount         Decimal       @db.Decimal(14, 2)
   currency       String        @default("NGN")
   idempotencyKey String        @unique
@@ -425,6 +435,10 @@ model StoreSettings {
   supportPhone   String?
   logoUrl        String?
   announcement  String?  @db.VarChar(240)
+  bankName       String?
+  bankAccountName String?
+  bankAccountNumber String?
+  bankTransferInstructions String? @db.VarChar(1000)
   updatedById    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
