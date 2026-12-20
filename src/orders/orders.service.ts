@@ -123,14 +123,18 @@ export class OrdersService {
           vendorGroups.set(item.product.vendorId, group);
         }
 
+        const shippingDestination = {
+          country: { equals: shippingAddress.country, mode: 'insensitive' as const },
+          state: { equals: shippingAddress.state, mode: 'insensitive' as const },
+          isActive: true,
+        };
+        // A city-specific rate takes precedence; otherwise use the state-wide rate.
         const shippingRate = await tx.shippingRate.findFirst({
-          where: {
-            country: { equals: shippingAddress.country, mode: 'insensitive' },
-            state: { equals: shippingAddress.state, mode: 'insensitive' },
-            isActive: true,
-            OR: [{ city: null }, { city: { equals: shippingAddress.city, mode: 'insensitive' } }],
-          },
-          orderBy: [{ city: 'desc' }, { fee: 'asc' }],
+          where: { ...shippingDestination, city: { equals: shippingAddress.city, mode: 'insensitive' } },
+          orderBy: { fee: 'asc' },
+        }) ?? await tx.shippingRate.findFirst({
+          where: { ...shippingDestination, city: null },
+          orderBy: { fee: 'asc' },
         });
         if (!shippingRate) {
           throw new BadRequestException('Delivery is not yet available for this destination. Please choose another address or contact marketplace support.');
