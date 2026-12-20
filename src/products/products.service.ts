@@ -9,6 +9,7 @@ import { Prisma, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/clien
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
+import { AdminCreateProductDto } from './dto/admin-create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
 const productRelations = {
@@ -98,6 +99,17 @@ export class ProductsService {
     return vendor;
   }
 
+  private validateAdminImages(images?: string[]) {
+    if (!images) return;
+    for (const image of images) {
+      try {
+        if (new URL(image).protocol !== 'https:') throw new Error();
+      } catch {
+        throw new BadRequestException('Product image URLs must use HTTPS.');
+      }
+    }
+  }
+
   private async validateCategory(categoryId?: string) {
     if (!categoryId) return;
     const category = await this.prisma.category.findUnique({
@@ -110,6 +122,7 @@ export class ProductsService {
   async createForVendor(ownerId: string, dto: CreateProductDto) {
     const vendor = await this.approvedVendor(ownerId);
     await this.validateCategory(dto.categoryId);
+    this.validateAdminImages(dto.images);
     const baseSlug = dto.name
       .trim()
       .toLowerCase()
@@ -283,6 +296,40 @@ export class ProductsService {
     });
   }
 
+  async createForAdmin(adminId: string, dto: AdminCreateProductDto) {
+    const vendor = await this.prisma.vendor.findUnique({ where: { id: dto.vendorId }, select: { id: true, status: true, ownerId: true } });
+    if (!vendor) throw new NotFoundException('Selected seller account was not found.');
+    if (vendor.status !== VendorStatus.APPROVED) throw new ForbiddenException('Products can only be created for approved sellers.');
+    await this.validateCategory(dto.categoryId);
+    const baseSlug = dto.name.trim().toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70);
+    const slug = `${baseSlug || 'product'}-${randomBytes(3).toString('hex')}`;
+    const status = dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : ProductStatus.DRAFT;
+    return this.prisma.$transaction(async tx => {
+      const created = await tx.product.create({ data: { vendorId: vendor.id, name: dto.name.trim(), slug, description: dto.description?.trim() || null, categoryId: dto.categoryId || null, price: dto.price, stock: dto.stock, images: dto.images ?? [], status }, select: { id: true } });
+      if (status === ProductStatus.ACTIVE) await tx.productModerationHistory.create({ data: { productId: created.id, fromStatus: ProductStatus.DRAFT, toStatus: ProductStatus.ACTIVE, note: 'Product published at creation by administrator', changedById: adminId } });
+      return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: productRelations });
+    });
+  }
+
+  async updateForAdmin(productId: string, dto: UpdateProductDto) {
+    const existing = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true, status: true } });
+    if (!existing) throw new NotFoundException('Product listing not found.');
+    if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
+    await this.validateCategory(dto.categoryId);
+    this.validateAdminImages(dto.images);
+    return this.prisma.product.update({
+      where: { id: productId },
+      data: {
+        ...(dto.name != null ? { name: dto.name.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
+        ...(dto.price != null ? { price: dto.price } : {}),
+        ...(dto.stock != null ? { stock: dto.stock } : {}),
+        ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+      },
+      include: productRelations,
+    });
+  }
   async listAdminModeration(query: Record<string, string | undefined>) {
     const pageValue = Number(query.page ?? 1);
     const limitValue = Number(query.limit ?? 25);

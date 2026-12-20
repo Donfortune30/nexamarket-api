@@ -2,6 +2,8 @@ import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/c
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ModerateProductDto } from './dto/moderate-product.dto';
+import { AdminCreateProductDto } from './dto/admin-create-product.dto';
+import { UpdateProductDto } from './dto/update-product.dto';
 import { Public } from '../auth/decorators/public.decorator';
 import { ProductsService } from './products.service';
 import { SaveProductReviewDto } from './dto/save-product-review.dto';
@@ -11,6 +13,18 @@ import { ModerateReviewDto } from './dto/moderate-review.dto';
 @Controller('products')
 export class ProductsController {
   constructor(private readonly products: ProductsService) {}
+
+  @Post('admin')
+  @Roles(UserRole.ADMIN)
+  createAdminProduct(@Req() request: { user: { id: string } }, @Body() dto: AdminCreateProductDto) {
+    return this.products.createForAdmin(request.user.id, dto);
+  }
+
+  @Patch('admin/:id')
+  @Roles(UserRole.ADMIN)
+  updateAdminProduct(@Param('id') id: string, @Body() dto: UpdateProductDto) {
+    return this.products.updateForAdmin(id, dto);
+  }
 
   @Get('admin/reviews')
   @Roles(UserRole.ADMIN)
