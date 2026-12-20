@@ -176,6 +176,7 @@ export class VendorsService {
           name: true,
           slug: true,
           businessType: true,
+          description: true,
           businessAddress: true,
           contactPhone: true,
           contactEmail: true,
