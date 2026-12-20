@@ -60,3 +60,76 @@ test('COD settlement records verifier and does not overwrite delivered order sta
   assert.ok(paymentUpdate.data.verifiedAt instanceof Date);
   assert.equal(orderUpdate, false);
 });
+
+
+test('bank transfer settlement conditionally requires a pending order and submitted reference', async () => {
+  let paymentWrite;
+  const payment = {
+    id: 'payment-bank', orderId: 'order-bank', provider: 'BANK_TRANSFER', status: 'PENDING',
+    transferReference: 'BANK-REF-12345',
+    order: { id: 'order-bank', orderNumber: 'NXM-BANK', customerId: 'buyer-1', status: 'PENDING', vendorOrders: [] },
+  };
+  const prisma = { $transaction: async (callback, options) => {
+    assert.equal(options.isolationLevel, 'Serializable');
+    return callback({
+      payment: {
+        findUnique: async () => payment,
+        updateMany: async args => { paymentWrite = args; return { count: 1 }; },
+      },
+      order: { updateMany: async () => ({ count: 1 }) },
+      notification: { create: async () => ({}) },
+    });
+  } };
+  await new PaymentsService(prisma).confirmManualPayment('admin-1', 'payment-bank');
+  assert.equal(paymentWrite.where.transferReference.not, null);
+  assert.deepEqual(paymentWrite.where.order.is, { status: 'PENDING' });
+});
+
+test('COD settlement rechecks that every seller is delivered in the conditional payment write', async () => {
+  let paymentWrite;
+  const payment = {
+    id: 'payment-cod', orderId: 'order-cod', provider: 'CASH_ON_DELIVERY', status: 'PENDING',
+    order: { id: 'order-cod', orderNumber: 'NXM-COD', customerId: 'buyer-1', status: 'DELIVERED', vendorOrders: [{ status: 'DELIVERED' }] },
+  };
+  const prisma = { $transaction: async (callback, options) => {
+    assert.equal(options.isolationLevel, 'Serializable');
+    return callback({
+      payment: {
+        findUnique: async () => payment,
+        updateMany: async args => { paymentWrite = args; return { count: 1 }; },
+      },
+      order: { updateMany: async () => ({ count: 1 }) },
+      notification: { create: async () => ({}) },
+    });
+  } };
+  await new PaymentsService(prisma).confirmManualPayment('admin-1', 'payment-cod');
+  assert.deepEqual(paymentWrite.where.order.is, {
+    status: { notIn: ['CANCELLED', 'REFUNDED'] },
+    vendorOrders: { every: { status: 'DELIVERED' } },
+  });
+});
+
+test('manual settlement refuses to mark payment successful if the order became cancelled', async () => {
+  let notifications = 0;
+  const payment = {
+    id: 'payment-bank', orderId: 'order-bank', provider: 'BANK_TRANSFER', status: 'PENDING',
+    transferReference: 'BANK-REF-12345',
+    order: { id: 'order-bank', orderNumber: 'NXM-BANK', customerId: 'buyer-1', status: 'PENDING', vendorOrders: [] },
+  };
+  const prisma = { $transaction: async callback => callback({
+    payment: {
+      findUnique: async () => payment,
+      updateMany: async args => {
+        assert.deepEqual(args.where.order.is, { status: 'PENDING' });
+        return { count: 0 };
+      },
+    },
+    order: { updateMany: async () => ({ count: 0 }) },
+    notification: { create: async () => { notifications++; } },
+  }) };
+  await assert.rejects(
+    new PaymentsService(prisma).confirmManualPayment('admin-1', 'payment-bank'),
+    /processed by another administrator/,
+  );
+  assert.equal(notifications, 0);
+});
