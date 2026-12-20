@@ -13,6 +13,11 @@ export class PaymentsController {
     return this.payments.initialize(req.user.id, orderId);
   }
 
+  @Post('paystack/verify/:reference')
+  verify(@Req() req: RequestWithUser, @Param('reference') reference: string) {
+    return this.payments.verifyForCustomer(req.user.id, reference);
+  }
+
   @Public()
   @Post('paystack/webhook')
   @HttpCode(200)
