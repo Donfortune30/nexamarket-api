@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus } from '@prisma/client';
+import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
@@ -182,7 +182,7 @@ export class PaymentsService {
       if (payment.status !== PaymentStatus.SUCCESS) {
         throw new ConflictException('Only successfully settled payments can enter the refund workflow.');
       }
-      if (payment.status === PaymentStatus.REFUNDED || payment.order.status === OrderStatus.REFUNDED) {
+      if (payment.order.status === OrderStatus.REFUNDED) {
         throw new ConflictException('This payment or order has already been refunded.');
       }
       const existing = await tx.refundRequest.findUnique({ where: { paymentId } });
@@ -214,7 +214,7 @@ export class PaymentsService {
     externalReference?: string,
     resolutionNote?: string,
   ) {
-    if (![RefundStatus.PROCESSING, RefundStatus.COMPLETED, RefundStatus.REJECTED].includes(nextStatus)) {
+    if (![RefundStatus.PROCESSING, RefundStatus.COMPLETED, RefundStatus.REJECTED].some(status => status === nextStatus)) {
       throw new BadRequestException('Invalid refund status transition.');
     }
     const reference = typeof externalReference === 'string' ? externalReference.trim() : '';
