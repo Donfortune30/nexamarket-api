@@ -67,7 +67,7 @@ export class PaymentsService {
   async submitTransferReference(customerId: string, orderId: string, reference: string) {
     const clean = reference.trim();
     if (clean.length < 5 || clean.length > 100) throw new ConflictException('Enter a valid bank transfer reference (5–100 characters).');
-    const payment = await this.prisma.payment.findFirst({ where: { orderId, provider: PaymentMethod.BANK_TRANSFER, order: { customerId } } });
+    const payment = await this.prisma.payment.findFirst({ where: { orderId, provider: PaymentMethod.BANK_TRANSFER, order: { customerId, status: OrderStatus.PENDING } } });
     if (!payment) throw new NotFoundException('Bank transfer order not found.');
     if (payment.status !== PaymentStatus.PENDING) throw new ConflictException('This payment is no longer awaiting transfer verification.');
     const updated = await this.prisma.payment.update({ where: { id: payment.id }, data: { transferReference: clean } });
@@ -85,11 +85,15 @@ export class PaymentsService {
 
   async confirmManualPayment(adminId: string, paymentId: string) {
     return this.prisma.$transaction(async tx => {
-      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: true } });
+      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: { include: { vendorOrders: { select: { status: true } } } } } });
       if (!payment || ![PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY].includes(payment.provider as PaymentMethod)) {
         throw new NotFoundException('Manual payment record not found.');
       }
       if (payment.status !== PaymentStatus.PENDING) throw new ConflictException('This payment has already been processed.');
+      if (payment.order.status === OrderStatus.CANCELLED || payment.order.status === OrderStatus.REFUNDED) throw new ConflictException('Cancelled or refunded orders cannot be settled.');
+      if (payment.provider === PaymentMethod.CASH_ON_DELIVERY && (payment.order.vendorOrders.length === 0 || payment.order.vendorOrders.some(group => group.status !== 'DELIVERED'))) {
+        throw new ConflictException('Cash on delivery can only be confirmed after every seller marks the order delivered.');
+      }
       if (payment.provider === PaymentMethod.BANK_TRANSFER && !payment.transferReference) {
         throw new ConflictException('The customer has not submitted a transfer reference yet.');
       }
@@ -98,7 +102,9 @@ export class PaymentsService {
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date(), verifiedById: adminId },
       });
       if (changed.count !== 1) throw new ConflictException('This payment was processed by another administrator.');
-      await tx.order.update({ where: { id: payment.orderId }, data: { status: OrderStatus.PAID } });
+      if (payment.provider === PaymentMethod.BANK_TRANSFER) {
+        await tx.order.update({ where: { id: payment.orderId }, data: { status: OrderStatus.PAID } });
+      }
       await tx.notification.create({ data: {
         userId: payment.order.customerId, type: 'PAYMENT_SUCCESS',
         title: 'Payment confirmed', message: `Payment for order ${payment.order.orderNumber} has been confirmed.`,
