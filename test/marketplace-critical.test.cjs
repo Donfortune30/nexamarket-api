@@ -205,6 +205,7 @@ test('vendor order queue hides customer identity and delivery details until paym
 test('seller fulfilment cannot start before payment is confirmed', async () => {
   let updateCalled = false;
   const tx = {
+    vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     vendorOrder: {
       findFirst: async () => ({
         id: 'vendor-order-1', orderId: 'order-1', status: 'PENDING',
@@ -226,6 +227,7 @@ test('seller fulfilment cannot start before payment is confirmed', async () => {
 test('seller processing does not decrement stock a second time after checkout reservation', async () => {
   let statusWrite;
   const tx = {
+    vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     vendorOrder: {
       findFirst: async () => ({
         id: 'vendor-order-1', orderId: 'order-1', status: 'PENDING',
@@ -251,6 +253,7 @@ test('seller processing relies on the checkout reservation and does not re-check
   let statusWrite = false;
   let stockAttempts = 0;
   const tx = {
+    vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     vendorOrder: {
       findFirst: async () => ({
         id: 'vendor-order-1', orderId: 'order-1', status: 'PENDING',
@@ -279,6 +282,7 @@ test('seller can advance a paid order and the customer receives a status notific
   let parentStatus;
   let notification;
   const tx = {
+    vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     vendorOrder: {
       findFirst: async () => ({
         id: 'vendor-order-1', orderId: 'order-1', status: 'PROCESSING',

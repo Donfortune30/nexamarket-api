@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProductStatus, UserRole, VendorStatus } from '@prisma/client';
+import { OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -106,7 +106,10 @@ export class VendorsService {
       this.prisma.vendorOrder.aggregate({
         where: {
           vendorId: vendor.id,
-          order: { payment: { is: { status: 'SUCCESS' } } },
+          order: {
+            status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+            payment: { is: { status: 'SUCCESS' } },
+          },
         },
         _sum: { subtotal: true },
         _count: { _all: true },
