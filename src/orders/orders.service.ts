@@ -323,7 +323,7 @@ export class OrdersService {
           id: true,
           orderNumber: true,
           status: true,
-          payment: { select: { status: true } },
+          payment: { select: { status: true, provider: true, transferReference: true } },
           vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } },
         },
       });
@@ -331,15 +331,18 @@ export class OrdersService {
       if (order.status !== OrderStatus.PENDING) {
         throw new ConflictException('Only orders that have not entered fulfilment can be cancelled.');
       }
-      if (order.payment) {
-        throw new ConflictException('This order has a payment record. Payment must be reconciled before cancellation; contact marketplace support for help.');
+      const manualUnpaid = order.payment?.status === PaymentStatus.PENDING &&
+        (order.payment.provider === PaymentMethod.CASH_ON_DELIVERY ||
+          (order.payment.provider === PaymentMethod.BANK_TRANSFER && !order.payment.transferReference));
+      if (order.payment && !manualUnpaid) {
+        throw new ConflictException('This payment must be reconciled before cancellation. Contact marketplace support for help.');
       }
       if (order.vendorOrders.length === 0 || order.vendorOrders.some(group => group.status !== VendorOrderStatus.PENDING)) {
         throw new ConflictException('A seller has started processing this order. Contact marketplace support for assistance.');
       }
 
       const changed = await tx.order.updateMany({
-        where: { id: order.id, customerId, status: OrderStatus.PENDING, payment: { is: null } },
+        where: { id: order.id, customerId, status: OrderStatus.PENDING, ...(manualUnpaid ? { payment: { is: { status: PaymentStatus.PENDING, provider: order.payment!.provider } } } : { payment: { is: null } }) },
         data: { status: OrderStatus.CANCELLED },
       });
       if (changed.count !== 1) {
