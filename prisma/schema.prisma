@@ -410,3 +410,18 @@ model NewsletterSubscriptionEvent {
   createdAt      DateTime             @default(now())
   @@index([subscriptionId, createdAt])
 }
+
+
+model StoreSettings {
+  id             String   @id @default("default")
+  storeName      String   @default("NexaMarket")
+  tagline        String   @default("Discover products from independent sellers")
+  description    String?  @db.VarChar(1000)
+  supportEmail   String?
+  supportPhone   String?
+  logoUrl        String?
+  announcement  String?  @db.VarChar(240)
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
