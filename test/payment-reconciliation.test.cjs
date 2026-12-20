@@ -144,9 +144,8 @@ test('Paystack initialization reserves a reference only while its order remains 
       customer: { email: 'buyer@example.com', firstName: 'Buyer', lastName: 'One' }, payment: null,
     }) },
     payment: {
-      updateMany: async args => { reservation = args; return { count: 1 }; },
+      updateMany: async args => { if (!reservation) reservation = args; return { count: 1 }; },
       findUniqueOrThrow: async () => ({ id: 'payment-1', providerRef: 'NXM-TEST' }),
-      updateMany: async () => ({ count: 1 }),
     },
   };
   global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
