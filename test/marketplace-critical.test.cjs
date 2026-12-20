@@ -265,7 +265,7 @@ test('seller processing relies on the checkout reservation and does not re-check
       findUniqueOrThrow: async () => ({ id: 'vendor-order-1', status: 'PROCESSING' }),
     },
     product: { updateMany: async () => { stockAttempts += 1; return { count: 0 }; } },
-    order: { update: async () => {} },
+    order: { updateMany: async () => ({ count: 1 }) },
     notification: { create: async () => {} },
   };
   const service = new OrdersService({
