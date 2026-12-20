@@ -15,7 +15,7 @@ test('refund requests can only be opened for successful payments and are auditab
       payment: { findUnique: async () => payment },
       refundRequest: {
         findUnique: async () => null,
-        create: async args => { created = args.data; return { id: 'refund-1', ...args.data }; },
+        create: async args => { created = args.data; return { id: 'refund-1', status: 'REQUESTED', ...args.data }; },
       },
       notification: { create: async args => { notification = args.data; } },
     }),
@@ -36,7 +36,7 @@ test('refund completion requires processing state and an external settlement ref
   }) };
   const service = new PaymentsService(prisma);
   await assert.rejects(service.updateRefundRequestForAdmin('admin-1', 'refund-1', 'COMPLETED', 'BANK-REF-12345'),
-    error => error instanceof ConflictException && error.message.includes('processing'));
+    error => error instanceof ConflictException && error.message.includes('REQUESTED to COMPLETED'));
 });
 
 test('refund completion records the external reference and preserves cancelled order lifecycle', async () => {
