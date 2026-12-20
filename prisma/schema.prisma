@@ -61,6 +61,13 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
 enum ReviewStatus {
   APPROVED
   HIDDEN
@@ -240,8 +247,28 @@ model Payment {
   amount         Decimal       @db.Decimal(14, 2)
   currency       String        @default("NGN")
   idempotencyKey String        @unique
+  refundRequest  RefundRequest?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+}
+
+model RefundRequest {
+  id                String       @id @default(cuid())
+  paymentId         String       @unique
+  payment           Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  status            RefundStatus @default(REQUESTED)
+  amount            Decimal      @db.Decimal(14, 2)
+  currency          String       @default("NGN")
+  reason            String       @db.VarChar(500)
+  requestedById     String
+  processedById     String?
+  externalReference String?      @unique
+  resolutionNote    String?      @db.VarChar(1000)
+  requestedAt       DateTime     @default(now())
+  processedAt       DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  @@index([status, requestedAt])
 }
 
 model WishlistItem {
