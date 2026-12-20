@@ -318,7 +318,7 @@ export class PaymentsService {
 
     await this.prisma.$transaction(async tx => {
       const changed = await tx.payment.updateMany({
-        where: { id: payment.id, provider: PaymentMethod.PAYSTACK, providerRef: reference, status: { not: PaymentStatus.SUCCESS } },
+        where: { id: payment.id, provider: PaymentMethod.PAYSTACK, providerRef: reference, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
       });
       if (changed.count !== 1) return;
