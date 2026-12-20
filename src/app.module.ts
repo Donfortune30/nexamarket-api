@@ -15,6 +15,7 @@ import { SupportModule } from './support/support.module';
 import { NewsletterModule } from './newsletter/newsletter.module';
 import { StoreSettingsModule } from './store-settings/store-settings.module';
 import { ShippingModule } from './shipping/shipping.module';
+import { PaymentsModule } from './payments/payments.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { ShippingModule } from './shipping/shipping.module';
     NewsletterModule,
     StoreSettingsModule,
     ShippingModule,
+    PaymentsModule,
   ],
   controllers: [HealthController],
 })
