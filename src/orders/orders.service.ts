@@ -349,7 +349,7 @@ export class OrdersService {
       }
 
       const changed = await tx.order.updateMany({
-        where: { id: order.id, customerId, status: OrderStatus.PENDING, ...(manualUnpaid ? { payment: { is: { status: PaymentStatus.PENDING, provider: order.payment!.provider } } } : { payment: { is: null } }) },
+        where: { id: order.id, customerId, status: OrderStatus.PENDING, ...(manualUnpaid ? { payment: { is: { status: PaymentStatus.PENDING, provider: order.payment!.provider, ...(order.payment!.provider === PaymentMethod.PAYSTACK ? { providerRef: null } : order.payment!.provider === PaymentMethod.BANK_TRANSFER ? { transferReference: null } : {}) } } } : { payment: { is: null } }) },
         data: { status: OrderStatus.CANCELLED },
       });
       if (changed.count !== 1) {
