@@ -78,7 +78,7 @@ export class MerchandisingService {
     };
     return this.prisma.$transaction(async tx => {
       const updated = await tx.featuredPlacement.update({ where: { id }, data });
-      await tx.featuredPlacementHistory.create({ data: { placementId: id, action: 'UPDATED', changedById: adminId, details: data as Prisma.InputJsonValue } });
+      await tx.featuredPlacementHistory.create({ data: { placementId: id, action: 'UPDATED', changedById: adminId, details: { title: updated.title, description: updated.description, startsAt: updated.startsAt.toISOString(), endsAt: updated.endsAt.toISOString(), isActive: updated.isActive } } });
       return updated;
     });
   }
@@ -144,7 +144,7 @@ export class MerchandisingService {
     };
     return this.prisma.$transaction(async tx => {
       const updated = await tx.flashSale.update({ where: { id }, data });
-      await tx.flashSaleHistory.create({ data: { flashSaleId: id, action: 'UPDATED', changedById: adminId, details: data as Prisma.InputJsonValue } });
+      await tx.flashSaleHistory.create({ data: { flashSaleId: id, action: 'UPDATED', changedById: adminId, details: { title: updated.title, description: updated.description, startsAt: updated.startsAt.toISOString(), endsAt: updated.endsAt.toISOString(), isActive: updated.isActive } } });
       return updated;
     });
   }
