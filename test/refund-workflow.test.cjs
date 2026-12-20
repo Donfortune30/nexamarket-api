@@ -84,3 +84,57 @@ test('refund workflow migration enables RLS', () => {
   assert.match(migration, /CREATE TABLE "RefundRequest"/);
   assert.match(migration, /ALTER TABLE public\."RefundRequest" ENABLE ROW LEVEL SECURITY;/);
 });
+
+test('refund completion is blocked while seller fulfilment is processing or in transit', async () => {
+  for (const status of ['PROCESSING', 'SHIPPED']) {
+    const refund = {
+      id: 'refund-active', paymentId: 'payment-active', status: 'PROCESSING',
+      payment: { orderId: 'order-active', order: {
+        id: 'order-active', orderNumber: 'NXM-ACTIVE', customerId: 'buyer-1', status: 'PAID',
+        vendorOrders: [{ id: 'vendor-group-1', status, items: [] }],
+      } },
+    };
+    let writes = 0;
+    const prisma = { $transaction: async callback => callback({
+      refundRequest: { findUnique: async () => refund, updateMany: async () => { writes++; return { count: 1 }; } },
+      payment: { updateMany: async () => { writes++; return { count: 1 }; } },
+    }) };
+    await assert.rejects(
+      new PaymentsService(prisma).updateRefundRequestForAdmin('admin-1', 'refund-active', 'COMPLETED', 'BANK-REF-ACTIVE'),
+      error => error instanceof ConflictException && error.message.includes('fulfilment'),
+    );
+    assert.equal(writes, 0);
+  }
+});
+
+test('refund completion cancels unstarted seller groups and restores their reserved stock', async () => {
+  const refund = {
+    id: 'refund-pending', paymentId: 'payment-pending', status: 'PROCESSING',
+    payment: { orderId: 'order-pending', order: {
+      id: 'order-pending', orderNumber: 'NXM-PENDING', customerId: 'buyer-1', status: 'PAID',
+      vendorOrders: [{ id: 'vendor-group-pending', status: 'PENDING', items: [{ productId: 'product-1', quantity: 3 }] }],
+    } },
+  };
+  let vendorWrite;
+  let productWrite;
+  let orderWrite;
+  const prisma = { $transaction: async callback => callback({
+    refundRequest: {
+      findUnique: async () => refund,
+      updateMany: async () => ({ count: 1 }),
+      findUniqueOrThrow: async () => ({ id: 'refund-pending', status: 'COMPLETED' }),
+    },
+    payment: { updateMany: async () => ({ count: 1 }) },
+    vendorOrder: { updateMany: async args => { vendorWrite = args; return { count: 1 }; } },
+    product: { update: async args => { productWrite = args; return {}; } },
+    order: { updateMany: async args => { orderWrite = args; return { count: 1 }; } },
+    notification: { create: async () => ({}) },
+  }) };
+  await new PaymentsService(prisma).updateRefundRequestForAdmin(
+    'admin-1', 'refund-pending', 'COMPLETED', 'BANK-REF-PENDING',
+  );
+  assert.equal(vendorWrite.data.status, 'CANCELLED');
+  assert.deepEqual(productWrite.data.stock, { increment: 3 });
+  assert.equal(productWrite.where.id, 'product-1');
+  assert.equal(orderWrite.data.status, 'REFUNDED');
+});
