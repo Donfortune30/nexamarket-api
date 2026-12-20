@@ -55,6 +55,11 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum NewsletterStatus {
+  SUBSCRIBED
+  UNSUBSCRIBED
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String   @unique
@@ -355,4 +360,32 @@ model SupportMessage {
   body      String
   createdAt DateTime     @default(now())
   @@index([ticketId, createdAt])
+}
+
+
+model NewsletterSubscription {
+  id             String           @id @default(cuid())
+  email          String           @unique
+  firstName      String?
+  status         NewsletterStatus @default(SUBSCRIBED)
+  source         String            @default("website")
+  consentAt      DateTime
+  subscribedAt   DateTime          @default(now())
+  unsubscribedAt DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  events         NewsletterSubscriptionEvent[]
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model NewsletterSubscriptionEvent {
+  id             String               @id @default(cuid())
+  subscriptionId String
+  subscription   NewsletterSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  action         String
+  note           String?
+  changedById    String?
+  createdAt      DateTime             @default(now())
+  @@index([subscriptionId, createdAt])
 }
