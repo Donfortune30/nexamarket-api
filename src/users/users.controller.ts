@@ -3,6 +3,7 @@ import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UsersService } from './users.service';
 import { ManageCustomerStatusDto } from './dto/manage-customer-status.dto';
+import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
 
 @Controller('users')
 export class UsersController {
@@ -12,6 +13,12 @@ export class UsersController {
   @Roles(UserRole.ADMIN)
   listCustomers(@Query('q') query?: string, @Query('status') status?: string, @Query('page') page?: string) {
     return this.users.listCustomers(query, status, page);
+  }
+
+  @Patch('admin/customers/:id')
+  @Roles(UserRole.ADMIN)
+  updateCustomerProfile(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body() dto: UpdateCustomerProfileDto) {
+    return this.users.updateCustomerProfile(req.user.id, id, dto);
   }
 
   @Patch('admin/customers/:id/status')
