@@ -97,7 +97,7 @@ export class MerchandisingService {
     const endsAt = this.date(body.endsAt, 'endsAt')!;
     if (endsAt <= startsAt) throw new BadRequestException('Flash sale end must be after its start.');
     if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) throw new BadRequestException('Add between 1 and 100 sale products.');
-    const items = [];
+    const items: Array<{ productId: string; salePrice: Prisma.Decimal; quantityLimit: number }> = [];
     const seen = new Set<string>();
     for (const raw of body.items) {
       if (!raw || typeof raw !== 'object') throw new BadRequestException('Each sale item must be an object.');
