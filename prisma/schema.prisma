@@ -68,6 +68,14 @@ enum RefundStatus {
   REJECTED
 }
 
+enum VendorLedgerEntryType {
+  SELLER_CREDIT
+  MARKETPLACE_COMMISSION
+  ADJUSTMENT_CREDIT
+  ADJUSTMENT_DEBIT
+  REFUND_REVERSAL
+}
+
 enum ReviewStatus {
   APPROVED
   HIDDEN
@@ -128,6 +136,7 @@ model Vendor {
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
   statusHistory   VendorStatusHistory[]
+  ledgerEntries   VendorLedgerEntry[]
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   @@index([status, createdAt])
@@ -197,6 +206,7 @@ model Order {
   idempotencyKey  String?     @unique
   paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
+  ledgerEntries   VendorLedgerEntry[]
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   @@index([customerId, createdAt])
@@ -228,6 +238,7 @@ model VendorOrder {
   status    VendorOrderStatus @default(PENDING)
   subtotal  Decimal           @db.Decimal(14, 2)
   items     OrderItem[]
+  ledgerEntries VendorLedgerEntry[]
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
   @@unique([orderId, vendorId])
@@ -248,6 +259,7 @@ model Payment {
   currency       String        @default("NGN")
   idempotencyKey String        @unique
   refundRequest  RefundRequest?
+  ledgerEntries  VendorLedgerEntry[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 }
@@ -489,4 +501,27 @@ model ShippingRate {
   updatedAt      DateTime @updatedAt
   @@index([country, state, isActive])
   @@index([country, state, city, isActive])
+}
+
+
+model VendorLedgerEntry {
+  id            String                 @id @default(cuid())
+  vendorId      String
+  vendor        Vendor                 @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  orderId       String
+  order         Order                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  vendorOrderId String?
+  vendorOrder   VendorOrder?           @relation(fields: [vendorOrderId], references: [id], onDelete: Restrict)
+  paymentId     String?
+  payment       Payment?               @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  entryType     VendorLedgerEntryType
+  amount        Decimal                @db.Decimal(14, 2)
+  currency      String                 @default("NGN")
+  sourceKey     String                 @unique
+  description   String?                @db.VarChar(500)
+  createdById   String?
+  createdAt     DateTime               @default(now())
+  @@index([vendorId, createdAt])
+  @@index([orderId])
+  @@index([paymentId])
 }
