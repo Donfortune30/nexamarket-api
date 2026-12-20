@@ -677,8 +677,8 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
       findFirst: async () => ({
         id: 'order-1', orderNumber: 'NXM-1', status: OrderStatus.PENDING, payment: null,
         vendorOrders: [
-          { id: 'vendor-order-1', status: 'PENDING', items: [{ productId: 'p1', quantity: 2 }] },
-          { id: 'vendor-order-2', status: 'PENDING', items: [{ productId: 'p2', quantity: 1 }] },
+          { id: 'vendor-order-1', status: 'PENDING', items: [{ productId: 'p1', quantity: 2, flashSaleItemId: 'sale-item-1' }] },
+          { id: 'vendor-order-2', status: 'PENDING', items: [{ productId: 'p2', quantity: 1, flashSaleItemId: null }] },
         ],
       }),
       updateMany: async args => { orderUpdate = args; return { count: 1 }; },
@@ -686,6 +686,7 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
     },
     vendorOrder: { updateMany: async args => { vendorUpdate = args; return { count: 2 }; } },
     product: { update: async args => { txCalls.push(['restore', args]); } },
+    flashSaleItem: { updateMany: async args => { txCalls.push(['release-flash-sale', args]); return { count: 1 }; } },
     notification: { create: async args => { notification = args.data; } },
   };
   const prisma = { $transaction: async (callback, options) => {
@@ -698,6 +699,7 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
   assert.deepEqual(orderUpdate.where, { id: 'order-1', customerId: 'customer-1', status: OrderStatus.PENDING, payment: { is: null } });
   assert.equal(orderUpdate.data.status, OrderStatus.CANCELLED);
   assert.equal(vendorUpdate.data.status, 'CANCELLED');
+  assert.ok(txCalls.some(call => call[0] === 'release-flash-sale' && call[1].where.id === 'sale-item-1' && call[1].data.soldQuantity.decrement === 2));
   assert.equal(notification.userId, 'customer-1');
   assert.match(notification.message, /NXM-1/);
 });
