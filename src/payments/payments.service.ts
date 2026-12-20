@@ -326,12 +326,24 @@ export class PaymentsService {
   }
 
   private async reconcile(reference: string) {
-    const verified = await this.paystack<{ reference: string; status: string; amount: number; currency: string; metadata?: { orderId?: string } }>(`/transaction/verify/${encodeURIComponent(reference)}`);
+    const verified = await this.paystack<{
+      reference: string;
+      status: string;
+      amount: number;
+      currency: string;
+      metadata?: { orderId?: string; orderNumber?: string; paymentId?: string };
+    }>(`/transaction/verify/${encodeURIComponent(reference)}`);
     if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false };
     const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference }, include: { order: true } });
     if (!payment) return { accepted: false };
     const expectedKobo = Math.round(Number(payment.amount) * 100);
-    if (verified.reference !== reference || verified.amount !== expectedKobo || (verified.metadata?.orderId && verified.metadata.orderId !== payment.orderId)) {
+    if (
+      verified.reference !== reference ||
+      verified.amount !== expectedKobo ||
+      (verified.metadata?.orderId && verified.metadata.orderId !== payment.orderId) ||
+      (verified.metadata?.orderNumber && verified.metadata.orderNumber !== payment.order.orderNumber) ||
+      (verified.metadata?.paymentId && verified.metadata.paymentId !== payment.id)
+    ) {
       throw new ConflictException('Verified payment details do not match the marketplace order.');
     }
 
@@ -379,7 +391,7 @@ export class PaymentsService {
           })) });
         }
       }
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return { accepted: true };
   }
 
