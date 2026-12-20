@@ -227,8 +227,11 @@ model OrderItem {
   quantity  Int
   unitPrice Decimal @db.Decimal(14, 2)
   lineTotal Decimal @db.Decimal(14, 2)
+  flashSaleItemId String?
+  flashSaleItem FlashSaleItem? @relation(fields: [flashSaleItemId], references: [id], onDelete: SetNull)
   @@index([vendorId, orderId])
   @@index([vendorOrderId])
+  @@index([flashSaleItemId])
 }
 
 model VendorOrder {
