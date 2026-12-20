@@ -17,6 +17,9 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
+    if (dto.acceptTerms !== true || dto.acceptPrivacy !== true) {
+      throw new ForbiddenException('You must accept the Terms of Service and Privacy Policy to create an account.');
+    }
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (existing) throw new ConflictException('An account with this email already exists.');
@@ -28,6 +31,10 @@ export class AuthService {
         firstName: dto.firstName.trim(),
         lastName: dto.lastName.trim(),
         role: UserRole.CUSTOMER,
+        termsAcceptedAt: new Date(),
+        termsVersion: 'v1',
+        privacyAcceptedAt: new Date(),
+        privacyVersion: 'v1',
       },
       select: { id: true, email: true, firstName: true, lastName: true, role: true, createdAt: true },
     });
