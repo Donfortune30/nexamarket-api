@@ -144,9 +144,20 @@ export class MerchandisingService {
       updatedById: adminId,
     };
     return this.prisma.$transaction(async tx => {
+      if (data.isActive === true || (body.isActive === undefined && current.isActive)) {
+        const currentItems = await tx.flashSaleItem.findMany({ where: { flashSaleId: id }, select: { productId: true } });
+        const overlap = currentItems.length ? await tx.flashSaleItem.findFirst({
+          where: {
+            productId: { in: currentItems.map(item => item.productId) },
+            flashSale: { id: { not: id }, isActive: true, startsAt: { lt: endsAt }, endsAt: { gt: startsAt } },
+          },
+          select: { id: true },
+        }) : null;
+        if (overlap) throw new ConflictException('This campaign overlaps another active flash sale for one or more of its products.');
+      }
       const updated = await tx.flashSale.update({ where: { id }, data });
       await tx.flashSaleHistory.create({ data: { flashSaleId: id, action: 'UPDATED', changedById: adminId, details: { title: updated.title, description: updated.description, startsAt: updated.startsAt.toISOString(), endsAt: updated.endsAt.toISOString(), isActive: updated.isActive } } });
       return updated;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 }
