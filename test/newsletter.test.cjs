@@ -14,7 +14,7 @@ test('newsletter subscription normalizes email and records consent event', async
       newsletterSubscriptionEvent: { create: async args => { eventArgs=args; } },
     }),
   };
-  const result = await new NewsletterService(prisma).subscribe({email:'  PERSON@Example.com ',firstName:'Ada'});
+  const result = await new NewsletterService(prisma).subscribe({email:'  PERSON@Example.com ',firstName:'Ada',consent:true,consent:true});
   assert.equal(upsertArgs.where.email,'person@example.com');
   assert.equal(upsertArgs.create.source,'website');
   assert.equal(eventArgs.data.action,'SUBSCRIBED');
