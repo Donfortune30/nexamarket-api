@@ -245,3 +245,46 @@ test('Paystack reconciliation uses serializable isolation for payment and order 
   assert.equal(isolationLevel, 'Serializable');
   assert.equal(orderWrites, 1);
 });
+
+
+test('duplicate Paystack success reconciliation does not repeat order writes or notifications', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let paymentWrite;
+  let orderReads = 0;
+  let orderWrites = 0;
+  let notifications = 0;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ status: true, message: 'ok', data: {
+      reference: 'NXM-ALREADY-PAID', status: 'success', amount: 220000, currency: 'NGN',
+      metadata: { orderId: 'order-paid', orderNumber: 'NXM-PAID', paymentId: 'payment-paid' },
+    } }),
+  });
+  const prisma = {
+    payment: {
+      findFirst: async () => ({
+        id: 'payment-paid', orderId: 'order-paid', provider: 'PAYSTACK',
+        providerRef: 'NXM-ALREADY-PAID', status: 'SUCCESS', amount: 2200,
+        order: { id: 'order-paid', customerId: 'buyer-1', orderNumber: 'NXM-PAID', status: 'PAID' },
+      }),
+    },
+    $transaction: async callback => callback({
+      payment: { updateMany: async args => { paymentWrite = args; return { count: 0 }; } },
+      order: {
+        findUnique: async () => { orderReads++; return { status: 'PAID' }; },
+        updateMany: async () => { orderWrites++; return { count: 1 }; },
+      },
+      notification: {
+        create: async () => { notifications++; },
+        createMany: async () => { notifications++; },
+      },
+      user: { findMany: async () => [{ id: 'admin-1' }] },
+    }),
+  };
+  const result = await new PaymentsService(prisma).reconcile('NXM-ALREADY-PAID');
+  assert.equal(result.accepted, true);
+  assert.deepEqual(paymentWrite.where.status.notIn, ['SUCCESS', 'REFUNDED']);
+  assert.equal(orderReads, 0);
+  assert.equal(orderWrites, 0);
+  assert.equal(notifications, 0);
+});
