@@ -6,6 +6,10 @@ import { RegisterDto } from './dto/register.dto';
 import { Public } from './decorators/public.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
+import { Roles } from './decorators/roles.decorator';
+import { UserRole } from '@prisma/client';
+import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
+import { ChangeAdminPasswordDto } from './dto/change-admin-password.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -35,6 +39,20 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   updatePreferences(@Req() req: { user: { id: string } }, @Body() dto: UpdatePreferencesDto) {
     return this.auth.updatePreferences(req.user.id, dto);
+  }
+
+  @Patch('admin/profile')
+  @UseGuards(JwtAuthGuard)
+  @Roles(UserRole.ADMIN)
+  updateAdminProfile(@Req() req: { user: { id: string } }, @Body() dto: UpdateAdminProfileDto) {
+    return this.auth.updateAdminProfile(req.user.id, dto);
+  }
+
+  @Patch('admin/password')
+  @UseGuards(JwtAuthGuard)
+  @Roles(UserRole.ADMIN)
+  changeAdminPassword(@Req() req: { user: { id: string } }, @Body() dto: ChangeAdminPasswordDto) {
+    return this.auth.changeAdminPassword(req.user.id, dto);
   }
 
   @Get('me')
