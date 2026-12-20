@@ -143,7 +143,8 @@ export class ProductsService {
         price: dto.price,
         stock: dto.stock,
         images: dto.images ?? [],
-        status: dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : ProductStatus.DRAFT,
+        // Sellers may save drafts; only an administrator can publish a listing.
+        status: ProductStatus.DRAFT,
       },
       include: productRelations,
     });
@@ -176,11 +177,18 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, vendorId: vendor.id },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
+    if (dto.status === 'ACTIVE') {
+      throw new ForbiddenException('Only marketplace administrators can approve and publish product listings.');
+    }
     await this.validateCategory(dto.categoryId);
+    this.validateAdminImages(dto.images);
 
+    const changesListingContent =
+      dto.name != null || dto.description !== undefined ||
+      dto.categoryId !== undefined || dto.price != null || dto.images !== undefined;
     return this.prisma.product.update({
       where: { id: productId },
       data: {
@@ -190,7 +198,8 @@ export class ProductsService {
         ...(dto.price != null ? { price: dto.price } : {}),
         ...(dto.stock != null ? { stock: dto.stock } : {}),
         ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
-        ...(dto.status != null ? { status: dto.status as ProductStatus } : {}),
+        ...(dto.status === 'DRAFT' || (existing.status === ProductStatus.ACTIVE && changesListingContent)
+          ? { status: ProductStatus.DRAFT } : {}),
       },
       include: productRelations,
     });
