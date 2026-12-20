@@ -323,7 +323,7 @@ export class OrdersService {
           id: true,
           orderNumber: true,
           status: true,
-          payment: { select: { status: true, provider: true, transferReference: true } },
+          payment: { select: { status: true, provider: true, providerRef: true, transferReference: true } },
           vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } },
         },
       });
@@ -333,7 +333,8 @@ export class OrdersService {
       }
       const manualUnpaid = order.payment?.status === PaymentStatus.PENDING &&
         (order.payment.provider === PaymentMethod.CASH_ON_DELIVERY ||
-          (order.payment.provider === PaymentMethod.BANK_TRANSFER && !order.payment.transferReference));
+          (order.payment.provider === PaymentMethod.BANK_TRANSFER && !order.payment.transferReference) ||
+          (order.payment.provider === PaymentMethod.PAYSTACK && !order.payment.providerRef));
       if (order.payment && !manualUnpaid) {
         throw new ConflictException('This payment must be reconciled before cancellation. Contact marketplace support for help.');
       }
