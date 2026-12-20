@@ -8,4 +8,8 @@ export class UpdateStoreSettingsDto {
   @IsOptional() @IsString() @MaxLength(40) supportPhone?: string | null;
   @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(2048) logoUrl?: string | null;
   @IsOptional() @IsString() @MaxLength(240) announcement?: string | null;
+  @IsOptional() @IsString() @MaxLength(100) bankName?: string | null;
+  @IsOptional() @IsString() @MaxLength(120) bankAccountName?: string | null;
+  @IsOptional() @IsString() @MaxLength(20) bankAccountNumber?: string | null;
+  @IsOptional() @IsString() @MaxLength(1000) bankTransferInstructions?: string | null;
 }

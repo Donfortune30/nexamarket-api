@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsDefined, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { IsDefined, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 
 export class ShippingAddressDto {
   @IsString()
@@ -43,6 +43,9 @@ export class ShippingAddressDto {
 }
 
 export class CreateOrderDto {
+  @IsOptional()
+  @IsIn(['PAYSTACK', 'BANK_TRANSFER', 'CASH_ON_DELIVERY'])
+  paymentMethod?: 'PAYSTACK' | 'BANK_TRANSFER' | 'CASH_ON_DELIVERY';
   @IsOptional()
   @IsString()
   @MaxLength(100)

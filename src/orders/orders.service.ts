@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
+import { OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -16,7 +16,7 @@ const orderInclude = {
       vendor: { select: { id: true, name: true, slug: true } },
     },
   },
-  payment: { select: { status: true } },
+  payment: { select: { status: true, provider: true, providerRef: true, transferReference: true } },
   vendorOrders: {
     orderBy: { createdAt: 'asc' as const },
     include: {
@@ -153,11 +153,20 @@ export class OrdersService {
           throw new BadRequestException('Delivery is not yet available for this destination. Please choose another address or contact marketplace support.');
         }
 
+        const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
+        if (paymentMethod === PaymentMethod.BANK_TRANSFER) {
+          const bank = await tx.storeSettings.findUnique({ where: { id: 'default' }, select: { bankName: true, bankAccountName: true, bankAccountNumber: true } });
+          if (!bank?.bankName || !bank.bankAccountName || !bank.bankAccountNumber) {
+            throw new BadRequestException('Bank transfer is temporarily unavailable. Please choose another payment method.');
+          }
+        }
+
         const order = await tx.order.create({
           data: {
             orderNumber: `NXM-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`,
             customerId,
             status: OrderStatus.PENDING,
+            paymentMethod,
             subtotal,
             deliveryFee: shippingRate.fee,
             total: subtotal.add(shippingRate.fee),
@@ -166,6 +175,17 @@ export class OrdersService {
             idempotencyKey: scopedKey,
           },
           select: { id: true },
+        });
+
+        await tx.payment.create({
+          data: {
+            orderId: order.id,
+            provider: paymentMethod,
+            status: PaymentStatus.PENDING,
+            amount: subtotal.add(shippingRate.fee),
+            currency: 'NGN',
+            idempotencyKey: `checkout:${scopedKey}`,
+          },
         });
 
         for (const [vendorId, group] of vendorGroups) {
@@ -217,14 +237,14 @@ export class OrdersService {
     const items = await this.prisma.vendorOrder.findMany({
       where: { vendorId: vendor.id }, orderBy: { createdAt: 'desc' }, take: 100,
       include: {
-        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { status: true } }, customer: { select: { firstName: true, lastName: true } } } },
+        order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { status: true, provider: true } }, customer: { select: { firstName: true, lastName: true } } } },
         items: { include: { product: { select: { id: true, name: true, images: true } } } },
       },
     });
     // Do not disclose a customer's identity or delivery location to a seller
     // until payment has been independently confirmed by a trusted provider.
     const safeItems = items.map(item => {
-      const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS;
+      const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS || item.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY;
       return {
         ...item,
         order: {
@@ -242,9 +262,10 @@ export class OrdersService {
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
       return await this.prisma.$transaction(async tx => {
-      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true } } } } } });
+      const current = await tx.vendorOrder.findFirst({ where: { id: vendorOrderId, vendorId: vendor.id }, select: { id: true, orderId: true, status: true, items: { select: { productId: true, quantity: true } }, order: { select: { id: true, orderNumber: true, customerId: true, payment: { select: { status: true, provider: true } } } } } });
       if (!current) throw new NotFoundException('Seller fulfilment order not found.');
-      if (current.order.payment?.status !== PaymentStatus.SUCCESS) {
+      const cashOnDelivery = current.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY && current.order.payment?.status === PaymentStatus.PENDING;
+      if (current.order.payment?.status !== PaymentStatus.SUCCESS && !cashOnDelivery) {
         throw new ConflictException('This order is awaiting confirmed payment. Seller fulfilment can begin after payment is verified.');
       }
       const allowed: Record<VendorOrderStatus, VendorOrderStatus[]> = {
@@ -302,7 +323,7 @@ export class OrdersService {
           id: true,
           orderNumber: true,
           status: true,
-          payment: { select: { status: true } },
+          payment: { select: { status: true, provider: true, providerRef: true, transferReference: true } },
           vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } },
         },
       });
@@ -310,15 +331,19 @@ export class OrdersService {
       if (order.status !== OrderStatus.PENDING) {
         throw new ConflictException('Only orders that have not entered fulfilment can be cancelled.');
       }
-      if (order.payment) {
-        throw new ConflictException('This order has a payment record. Payment must be reconciled before cancellation; contact marketplace support for help.');
+      const manualUnpaid = order.payment?.status === PaymentStatus.PENDING &&
+        (order.payment.provider === PaymentMethod.CASH_ON_DELIVERY ||
+          (order.payment.provider === PaymentMethod.BANK_TRANSFER && !order.payment.transferReference) ||
+          (order.payment.provider === PaymentMethod.PAYSTACK && !order.payment.providerRef));
+      if (order.payment && !manualUnpaid) {
+        throw new ConflictException('This order has a payment record that must be reconciled before cancellation. Contact marketplace support for help.');
       }
       if (order.vendorOrders.length === 0 || order.vendorOrders.some(group => group.status !== VendorOrderStatus.PENDING)) {
         throw new ConflictException('A seller has started processing this order. Contact marketplace support for assistance.');
       }
 
       const changed = await tx.order.updateMany({
-        where: { id: order.id, customerId, status: OrderStatus.PENDING, payment: { is: null } },
+        where: { id: order.id, customerId, status: OrderStatus.PENDING, ...(manualUnpaid ? { payment: { is: { status: PaymentStatus.PENDING, provider: order.payment!.provider } } } : { payment: { is: null } }) },
         data: { status: OrderStatus.CANCELLED },
       });
       if (changed.count !== 1) {

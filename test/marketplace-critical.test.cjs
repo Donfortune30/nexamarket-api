@@ -445,6 +445,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   let createdOrder;
   let createdVendorOrders = [];
   let createdItems = [];
+  let createdPayment;
   let clearedCart = false;
   const cart = {
     id: 'cart-1',
@@ -459,6 +460,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
     shippingRate: { findFirst: async () => ({ fee: new Prisma.Decimal('100.00') }) },
     product: { updateMany: async ({ where, data }) => { txCalls.push(['reserve', where, data]); return { count: 1 }; } },
     order: { create: async ({ data }) => { createdOrder = data; return { id: 'order-created' }; }, findUniqueOrThrow: async () => ({ id: 'order-created', ...createdOrder }) },
+    payment: { create: async ({ data }) => { createdPayment = data; } },
     vendorOrder: { create: async ({ data }) => { createdVendorOrders.push(data); return { id: 'vo-' + createdVendorOrders.length }; } },
     orderItem: { createMany: async ({ data }) => { createdItems.push(...data); } },
     cartItem: { deleteMany: async args => { clearedCart = true; txCalls.push(['clear', args]); return { count: 2 }; } },
@@ -479,6 +481,10 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   assert.equal(createdItems.length, 2);
   assert.equal(createdItems.find(item => item.productId === 'p1').lineTotal.toString(), '2501');
   assert.equal(createdOrder.idempotencyKey, 'customer-1:request-key-1');
+  assert.equal(createdPayment.provider, 'PAYSTACK');
+  assert.equal(createdPayment.status, 'PENDING');
+  assert.equal(createdPayment.amount.toString(), '2901');
+  assert.equal(createdPayment.idempotencyKey, 'checkout:customer-1:request-key-1');
   assert.equal(clearedCart, true);
 });
 
