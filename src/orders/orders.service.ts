@@ -313,7 +313,16 @@ export class OrdersService {
           ? OrderStatus.SHIPPED
           : statuses.some(status => status === VendorOrderStatus.PROCESSING)
             ? OrderStatus.PROCESSING : OrderStatus.PENDING;
-      await tx.order.update({ where: { id: current.orderId }, data: { status: parentStatus } });
+      const parentChanged = await tx.order.updateMany({
+        where: {
+          id: current.orderId,
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+        },
+        data: { status: parentStatus },
+      });
+      if (parentChanged.count !== 1) {
+        throw new ConflictException('This order was cancelled or refunded before the fulfilment update could be saved.');
+      }
       const notificationCopy: Record<VendorOrderStatus, { title: string; message: string }> = {
         PENDING: { title: 'Order received', message: 'Your order is awaiting seller processing.' },
         PROCESSING: { title: 'Your order is being prepared', message: 'A seller has started preparing your order.' },

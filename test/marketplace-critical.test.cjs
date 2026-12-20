@@ -238,7 +238,7 @@ test('seller processing does not decrement stock a second time after checkout re
       findMany: async () => [{ status: 'PROCESSING' }],
       findUniqueOrThrow: async () => ({ id: 'vendor-order-1', status: 'PROCESSING' }),
     },
-    order: { update: async () => {} },
+    order: { updateMany: async () => ({ count: 1 }) },
     notification: { create: async () => {} },
   };
   const result = await new OrdersService({
@@ -265,7 +265,7 @@ test('seller processing relies on the checkout reservation and does not re-check
       findUniqueOrThrow: async () => ({ id: 'vendor-order-1', status: 'PROCESSING' }),
     },
     product: { updateMany: async () => { stockAttempts += 1; return { count: 0 }; } },
-    order: { update: async () => {} },
+    order: { updateMany: async () => ({ count: 1 }) },
     notification: { create: async () => {} },
   };
   const service = new OrdersService({
@@ -292,7 +292,7 @@ test('seller can advance a paid order and the customer receives a status notific
       findMany: async () => [{ status: 'SHIPPED' }],
       findUniqueOrThrow: async () => ({ id: 'vendor-order-1', status: 'SHIPPED' }),
     },
-    order: { update: async ({ data }) => { parentStatus = data.status; } },
+    order: { updateMany: async ({ data }) => { parentStatus = data.status; return { count: 1 }; } },
     notification: { create: async ({ data }) => { notification = data; } },
   };
   const prisma = {
