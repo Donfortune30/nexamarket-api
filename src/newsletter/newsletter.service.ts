@@ -57,6 +57,9 @@ export class NewsletterService {
   }
 
   async updateStatus(adminId: string, id: string, dto: UpdateNewsletterStatusDto) {
+    if (dto.status !== NewsletterStatus.UNSUBSCRIBED) {
+      throw new BadRequestException('Administrators cannot subscribe or resubscribe a contact. The contact must opt in through the public signup form.');
+    }
     const current = await this.prisma.newsletterSubscription.findUnique({ where: { id } });
     if (!current) throw new NotFoundException('Newsletter subscription not found.');
     if (current.status === dto.status) throw new ConflictException('The subscription already has this status.');
@@ -66,8 +69,7 @@ export class NewsletterService {
         where: { id },
         data: {
           status: nextStatus,
-          unsubscribedAt: nextStatus === NewsletterStatus.UNSUBSCRIBED ? new Date() : null,
-          ...(nextStatus === NewsletterStatus.SUBSCRIBED ? { subscribedAt: new Date(), consentAt: new Date() } : {}),
+          unsubscribedAt: new Date(),
         },
       });
       await tx.newsletterSubscriptionEvent.create({

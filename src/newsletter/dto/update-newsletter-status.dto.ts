@@ -1,8 +1,8 @@
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class UpdateNewsletterStatusDto {
-  @IsIn(['SUBSCRIBED', 'UNSUBSCRIBED'])
-  status!: 'SUBSCRIBED' | 'UNSUBSCRIBED';
+  @IsIn(['UNSUBSCRIBED'])
+  status!: 'UNSUBSCRIBED';
 
   @IsOptional()
   @IsString()
