@@ -135,7 +135,21 @@ export class PaymentsService {
         throw new ConflictException('The customer has not submitted a transfer reference yet.');
       }
       const changed = await tx.payment.updateMany({
-        where: { id: payment.id, status: PaymentStatus.PENDING },
+        where: {
+          id: payment.id,
+          status: PaymentStatus.PENDING,
+          ...(payment.provider === PaymentMethod.BANK_TRANSFER ? { transferReference: { not: null } } : {}),
+          order: {
+            is: {
+              ...(payment.provider === PaymentMethod.BANK_TRANSFER
+                ? { status: OrderStatus.PENDING }
+                : {
+                    status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+                    vendorOrders: { every: { status: VendorOrderStatus.DELIVERED } },
+                  }),
+            },
+          },
+        },
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date(), verifiedById: adminId },
       });
       if (changed.count !== 1) throw new ConflictException('This payment was processed by another administrator.');
@@ -152,7 +166,7 @@ export class PaymentsService {
         href: `/orders/${payment.orderId}`,
       } });
       return { confirmed: true, paymentId: payment.id, orderId: payment.orderId, status: PaymentStatus.SUCCESS };
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
 
