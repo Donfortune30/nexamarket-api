@@ -8,6 +8,7 @@ test('seller cannot advance fulfilment when the parent order is cancelled', asyn
   const prisma = {
     vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     $transaction: async callback => callback({
+      vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
       vendorOrder: {
         findFirst: async () => ({
           id: 'vendor-order-1',
@@ -41,6 +42,7 @@ test('seller cannot advance fulfilment when the parent order is refunded', async
   const prisma = {
     vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     $transaction: async callback => callback({
+      vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
       vendorOrder: {
         findFirst: async () => ({
           id: 'vendor-order-1',
