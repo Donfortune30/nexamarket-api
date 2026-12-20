@@ -466,6 +466,12 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
     user: { findFirst: async args => { txCalls.push(['user', args]); return { id: 'customer-1' }; } },
     cart: { findUnique: async args => { txCalls.push(['cart', args]); return cart; } },
     shippingRate: { findFirst: async () => ({ fee: new Prisma.Decimal('100.00') }) },
+    flashSaleItem: {
+      findFirst: async ({ where }) => where.productId === 'p1'
+        ? { id: 'sale-item-1', salePrice: new Prisma.Decimal('1000.00'), quantityLimit: 3, soldQuantity: 0 }
+        : null,
+      updateMany: async args => { txCalls.push(['reserve-flash-sale', args.where, args.data]); return { count: 1 }; },
+    },
     product: { updateMany: async ({ where, data }) => { txCalls.push(['reserve', where, data]); return { count: 1 }; } },
     order: { create: async ({ data }) => { createdOrder = data; return { id: 'order-created' }; }, findUniqueOrThrow: async () => ({ id: 'order-created', ...createdOrder }) },
     payment: { create: async ({ data }) => { createdPayment = data; } },
@@ -481,17 +487,21 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   const result = await service.create('customer-1', 'request-key-1', { shippingAddress: orderAddress() });
   assert.equal(result.currency, 'NGN');
   assert.equal(createdOrder.currency, 'NGN');
-  assert.equal(createdOrder.subtotal.toString(), '2801');
+  assert.equal(createdOrder.subtotal.toString(), '2300');
   assert.equal(createdOrder.deliveryFee.toString(), '100');
-  assert.equal(createdOrder.total.toString(), '2901');
+  assert.equal(createdOrder.total.toString(), '2400');
   assert.equal(createdVendorOrders.length, 2);
-  assert.equal(createdVendorOrders.find(item => item.vendorId === 'v1').subtotal.toString(), '2501');
+  assert.equal(createdVendorOrders.find(item => item.vendorId === 'v1').subtotal.toString(), '2000');
   assert.equal(createdItems.length, 2);
-  assert.equal(createdItems.find(item => item.productId === 'p1').lineTotal.toString(), '2501');
+  assert.equal(createdItems.find(item => item.productId === 'p1').lineTotal.toString(), '2000');
+  assert.equal(createdItems.find(item => item.productId === 'p1').unitPrice.toString(), '1000');
+  assert.equal(createdItems.find(item => item.productId === 'p1').flashSaleItemId, 'sale-item-1');
+  assert.equal(createdItems.find(item => item.productId === 'p2').flashSaleItemId, null);
+  assert.ok(txCalls.some(call => call[0] === 'reserve-flash-sale' && call[2].soldQuantity.increment === 2));
   assert.equal(createdOrder.idempotencyKey, 'customer-1:request-key-1');
   assert.equal(createdPayment.provider, 'PAYSTACK');
   assert.equal(createdPayment.status, 'PENDING');
-  assert.equal(createdPayment.amount.toString(), '2901');
+  assert.equal(createdPayment.amount.toString(), '2400');
   assert.equal(createdPayment.idempotencyKey, 'checkout:customer-1:request-key-1');
   assert.equal(clearedCart, true);
 });
