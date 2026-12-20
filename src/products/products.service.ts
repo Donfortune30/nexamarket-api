@@ -288,7 +288,7 @@ export class ProductsService {
     if (!vendor) throw new NotFoundException('Selected seller account was not found.');
     if (vendor.status !== VendorStatus.APPROVED) throw new ForbiddenException('Products can only be created for approved sellers.');
     await this.validateCategory(dto.categoryId);
-    const baseSlug = dto.name.trim().toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70);
+    const baseSlug = dto.name.trim().toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70);
     const slug = `${baseSlug || 'product'}-${randomBytes(3).toString('hex')}`;
     const status = dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : ProductStatus.DRAFT;
     return this.prisma.$transaction(async tx => {
