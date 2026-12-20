@@ -1,6 +1,6 @@
 import { BadGatewayException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { PaymentStatus, OrderStatus } from '@prisma/client';
+import { PaymentMethod, PaymentStatus, OrderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
@@ -33,6 +33,7 @@ export class PaymentsService {
     if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.PAID) throw new ConflictException('This order is not eligible for payment.');
     if (order.currency !== 'NGN') throw new ConflictException('Paystack checkout currently supports NGN orders only.');
     if (order.payment?.status === PaymentStatus.SUCCESS) throw new ConflictException('This order has already been paid.');
+    if (order.payment && order.payment.provider !== PaymentMethod.PAYSTACK) throw new ConflictException('This order uses a manual payment method and cannot be paid through Paystack.');
     const amountKobo = Math.round(Number(order.total) * 100);
     if (!Number.isSafeInteger(amountKobo) || amountKobo < 100) throw new ConflictException('Order amount is invalid for Paystack.');
     const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
@@ -60,6 +61,51 @@ export class PaymentsService {
       await this.prisma.payment.update({ where: { id: payment.id }, data: { status: PaymentStatus.FAILED } }).catch(() => undefined);
       throw error;
     }
+  }
+
+
+  async submitTransferReference(customerId: string, orderId: string, reference: string) {
+    const clean = reference.trim();
+    if (clean.length < 5 || clean.length > 100) throw new ConflictException('Enter a valid bank transfer reference (5–100 characters).');
+    const payment = await this.prisma.payment.findFirst({ where: { orderId, provider: PaymentMethod.BANK_TRANSFER, order: { customerId } } });
+    if (!payment) throw new NotFoundException('Bank transfer order not found.');
+    if (payment.status !== PaymentStatus.PENDING) throw new ConflictException('This payment is no longer awaiting transfer verification.');
+    const updated = await this.prisma.payment.update({ where: { id: payment.id }, data: { transferReference: clean } });
+    return { submitted: true, paymentStatus: updated.status, transferReference: updated.transferReference };
+  }
+
+  async listManualPaymentsForAdmin() {
+    return this.prisma.payment.findMany({
+      where: { provider: { in: [PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY] }, status: PaymentStatus.PENDING },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+      include: { order: { select: { id: true, orderNumber: true, total: true, currency: true, createdAt: true, customer: { select: { firstName: true, lastName: true, email: true, phone: true } } } } },
+    });
+  }
+
+  async confirmManualPayment(adminId: string, paymentId: string) {
+    return this.prisma.$transaction(async tx => {
+      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: true } });
+      if (!payment || ![PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY].includes(payment.provider as PaymentMethod)) {
+        throw new NotFoundException('Manual payment record not found.');
+      }
+      if (payment.status !== PaymentStatus.PENDING) throw new ConflictException('This payment has already been processed.');
+      if (payment.provider === PaymentMethod.BANK_TRANSFER && !payment.transferReference) {
+        throw new ConflictException('The customer has not submitted a transfer reference yet.');
+      }
+      const changed = await tx.payment.updateMany({
+        where: { id: payment.id, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date(), verifiedById: adminId },
+      });
+      if (changed.count !== 1) throw new ConflictException('This payment was processed by another administrator.');
+      await tx.order.update({ where: { id: payment.orderId }, data: { status: OrderStatus.PAID } });
+      await tx.notification.create({ data: {
+        userId: payment.order.customerId, type: 'PAYMENT_SUCCESS',
+        title: 'Payment confirmed', message: `Payment for order ${payment.order.orderNumber} has been confirmed.`,
+        href: `/orders/${payment.orderId}`,
+      } });
+      return { confirmed: true, paymentId: payment.id, orderId: payment.orderId, status: PaymentStatus.SUCCESS };
+    });
   }
 
   private async reconcile(reference: string) {
