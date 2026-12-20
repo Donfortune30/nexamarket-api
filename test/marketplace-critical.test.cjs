@@ -465,6 +465,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   const tx = {
     user: { findFirst: async args => { txCalls.push(['user', args]); return { id: 'customer-1' }; } },
     cart: { findUnique: async args => { txCalls.push(['cart', args]); return cart; } },
+    shippingRate: { findFirst: async () => ({ fee: new Prisma.Decimal('100.00') }) },
     order: { create: async ({ data }) => { createdOrder = data; return { id: 'order-created' }; }, findUniqueOrThrow: async () => ({ id: 'order-created', ...createdOrder }) },
     vendorOrder: { create: async ({ data }) => { createdVendorOrders.push(data); return { id: 'vo-' + createdVendorOrders.length }; } },
     orderItem: { createMany: async ({ data }) => { createdItems.push(...data); } },
@@ -479,7 +480,8 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   assert.equal(result.currency, 'NGN');
   assert.equal(createdOrder.currency, 'NGN');
   assert.equal(createdOrder.subtotal.toString(), '2801');
-  assert.equal(createdOrder.total.toString(), '2801');
+  assert.equal(createdOrder.deliveryFee.toString(), '100');
+  assert.equal(createdOrder.total.toString(), '2901');
   assert.equal(createdVendorOrders.length, 2);
   assert.equal(createdVendorOrders.find(item => item.vendorId === 'v1').subtotal.toString(), '2501');
   assert.equal(createdItems.length, 2);

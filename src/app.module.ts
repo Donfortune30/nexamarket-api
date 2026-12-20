@@ -14,6 +14,7 @@ import { UsersModule } from './users/users.module';
 import { SupportModule } from './support/support.module';
 import { NewsletterModule } from './newsletter/newsletter.module';
 import { StoreSettingsModule } from './store-settings/store-settings.module';
+import { ShippingModule } from './shipping/shipping.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { StoreSettingsModule } from './store-settings/store-settings.module';
     SupportModule,
     NewsletterModule,
     StoreSettingsModule,
+    ShippingModule,
   ],
   controllers: [HealthController],
 })

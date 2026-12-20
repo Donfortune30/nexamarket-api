@@ -123,14 +123,31 @@ export class OrdersService {
           vendorGroups.set(item.product.vendorId, group);
         }
 
+        const shippingDestination = {
+          country: { equals: shippingAddress.country, mode: 'insensitive' as const },
+          state: { equals: shippingAddress.state, mode: 'insensitive' as const },
+          isActive: true,
+        };
+        // A city-specific rate takes precedence; otherwise use the state-wide rate.
+        const shippingRate = await tx.shippingRate.findFirst({
+          where: { ...shippingDestination, city: { equals: shippingAddress.city, mode: 'insensitive' } },
+          orderBy: { fee: 'asc' },
+        }) ?? await tx.shippingRate.findFirst({
+          where: { ...shippingDestination, city: null },
+          orderBy: { fee: 'asc' },
+        });
+        if (!shippingRate) {
+          throw new BadRequestException('Delivery is not yet available for this destination. Please choose another address or contact marketplace support.');
+        }
+
         const order = await tx.order.create({
           data: {
             orderNumber: `NXM-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`,
             customerId,
             status: OrderStatus.PENDING,
             subtotal,
-            deliveryFee: new Prisma.Decimal(0),
-            total: subtotal,
+            deliveryFee: shippingRate.fee,
+            total: subtotal.add(shippingRate.fee),
             currency: 'NGN',
             shippingAddress: shippingAddress as Prisma.InputJsonValue,
             idempotencyKey: scopedKey,
