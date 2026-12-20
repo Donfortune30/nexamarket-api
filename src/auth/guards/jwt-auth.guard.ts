@@ -2,10 +2,15 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService, private readonly reflector: Reflector) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
@@ -22,7 +27,22 @@ export class JwtAuthGuard implements CanActivate {
         issuer: 'nexamarket-api',
         audience: 'nexamarket-web',
       });
-      request.user = { id: payload.sub, role: payload.role };
+      if (typeof payload.sub !== 'string' || !payload.sub) {
+        throw new UnauthorizedException('Session is invalid or expired.');
+      }
+
+      // JWT role claims can become stale after an administrator suspends an
+      // account or changes its role. Re-check the authoritative account state
+      // so revoked access takes effect immediately rather than at token expiry.
+      const account = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, role: true, isActive: true },
+      });
+      if (!account || !account.isActive) {
+        throw new UnauthorizedException('Account is unavailable.');
+      }
+
+      request.user = { id: account.id, role: account.role };
       return true;
     } catch {
       throw new UnauthorizedException('Session is invalid or expired.');
