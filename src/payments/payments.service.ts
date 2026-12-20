@@ -92,18 +92,64 @@ export class PaymentsService {
     return { reference, status: result.accepted ? 'success' : 'pending' };
   }
 
-  async handleWebhook(body: any, rawBody?: Buffer, legacySignature?: string) {
-    const key = this.secret;
-    if (!rawBody || !legacySignature) throw new UnauthorizedException('Payment webhook signature is missing.');
-    const expected = createHmac('sha512', key).update(rawBody).digest('hex');
-    const supplied = Buffer.from(legacySignature, 'hex');
-    const expectedBuffer = Buffer.from(expected, 'hex');
-    if (supplied.length !== expectedBuffer.length || !timingSafeEqual(supplied, expectedBuffer)) {
-      throw new UnauthorizedException('Payment webhook signature is invalid.');
+  async handleWebhook(body: any, rawBody?: Buffer, modernSignature?: string, legacySignature?: string) {
+    if (!rawBody) throw new UnauthorizedException('Payment webhook signature is missing.');
+
+    // Prefer Paystack's timestamped webhook signing secret. Do not downgrade to
+    // the legacy header when a modern signature was supplied but is invalid.
+    if (modernSignature) {
+      const signingSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
+      if (!signingSecret?.startsWith('whsec_') || !this.verifyModernWebhookSignature(rawBody, modernSignature, signingSecret)) {
+        throw new UnauthorizedException('Payment webhook signature is invalid.');
+      }
+    } else {
+      const key = this.secret;
+      if (!legacySignature || !/^[0-9a-f]{128}$/i.test(legacySignature)) {
+        throw new UnauthorizedException('Payment webhook signature is missing or invalid.');
+      }
+      const expected = createHmac('sha512', key).update(rawBody).digest();
+      const supplied = Buffer.from(legacySignature, 'hex');
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+        throw new UnauthorizedException('Payment webhook signature is invalid.');
+      }
     }
+
     if (body?.event === 'charge.success' && typeof body?.data?.reference === 'string') {
       await this.reconcile(body.data.reference);
     }
     return { received: true };
+  }
+
+  private verifyModernWebhookSignature(rawBody: Buffer, header: string, signingSecret: string): boolean {
+    let timestamp: string | undefined;
+    const signatures: string[] = [];
+    for (const part of header.split(',')) {
+      const separator = part.indexOf('=');
+      if (separator < 1) continue;
+      const key = part.slice(0, separator).trim();
+      const value = part.slice(separator + 1).trim();
+      if (key === 't') {
+        if (timestamp !== undefined || !/^\\d+$/.test(value)) return false;
+        timestamp = value;
+      } else if (key === 'v1') {
+        const colon = value.indexOf(':');
+        if (colon < 1) continue;
+        const signature = value.slice(colon + 1);
+        if (/^[0-9a-f]{128}$/.test(signature)) signatures.push(signature);
+      }
+    }
+
+    if (!timestamp || signatures.length === 0) return false;
+    const signedAt = Number(timestamp);
+    if (!Number.isSafeInteger(signedAt) || Math.abs(Math.floor(Date.now() / 1000) - signedAt) > 300) return false;
+
+    const expected = createHmac('sha512', signingSecret)
+      .update(timestamp + '.')
+      .update(rawBody)
+      .digest();
+    return signatures.some(signature => {
+      const supplied = Buffer.from(signature, 'hex');
+      return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+    });
   }
 }
