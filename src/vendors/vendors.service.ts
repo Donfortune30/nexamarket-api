@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus } from '@prisma/client';
+import { OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -136,6 +136,74 @@ export class VendorsService {
       currency: 'NGN',
       revenueNote: 'Gross value of orders with confirmed successful payment. This is not a payout or settlement balance.',
     };
+  }
+
+
+  private async queryLedger(where: Prisma.VendorLedgerEntryWhereInput, query: Record<string, string | undefined>) {
+    const requestedPage = Number(query.page ?? 1);
+    const requestedLimit = Number(query.limit ?? 25);
+    const page = Number.isInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 25;
+    const [items, total, grouped] = await Promise.all([
+      this.prisma.vendorLedgerEntry.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true, entryType: true, amount: true, currency: true,
+          description: true, createdAt: true,
+          vendor: { select: { id: true, name: true } },
+          order: { select: { id: true, orderNumber: true } },
+          vendorOrder: { select: { id: true, status: true } },
+          payment: { select: { provider: true, providerRef: true } },
+        },
+      }),
+      this.prisma.vendorLedgerEntry.count({ where }),
+      this.prisma.vendorLedgerEntry.groupBy({
+        by: ['entryType'],
+        where,
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+    ]);
+    return {
+      items,
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
+      totalsByType: grouped.map(item => ({
+        entryType: item.entryType,
+        amount: Number(item._sum.amount ?? 0),
+        count: item._count._all,
+      })),
+      note: 'This is an immutable entry register, not a payable balance or payout instruction. No seller credits or commissions are posted until marketplace settlement rules are approved.',
+    };
+  }
+
+  async getMyLedger(userId: string, query: Record<string, string | undefined>) {
+    const vendor = await this.prisma.vendor.findUnique({
+      where: { ownerId: userId },
+      select: { id: true, status: true },
+    });
+    if (!vendor) throw new NotFoundException('Vendor account not found.');
+    if (vendor.status !== VendorStatus.APPROVED) {
+      throw new ForbiddenException('Your seller account must be approved to view financial records.');
+    }
+    return this.queryLedger({ vendorId: vendor.id }, query);
+  }
+
+  async listLedgerForAdmin(query: Record<string, string | undefined>) {
+    const where: Prisma.VendorLedgerEntryWhereInput = {};
+    if (query.vendorId?.trim()) where.vendorId = query.vendorId.trim().slice(0, 128);
+    if (query.entryType?.trim()) {
+      if (!Object.values(VendorLedgerEntryType).includes(query.entryType.trim() as VendorLedgerEntryType)) {
+        throw new BadRequestException('Invalid ledger entry type.');
+      }
+      where.entryType = query.entryType.trim() as VendorLedgerEntryType;
+    }
+    return this.queryLedger(where, query);
   }
 
   async getMine(userId: string) {

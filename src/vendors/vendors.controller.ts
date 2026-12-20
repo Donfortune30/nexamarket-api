@@ -60,6 +60,19 @@ export class VendorsController {
     return this.vendors.changeStatus(req.user.id, id, dto);
   }
 
+
+  @Get('ledger')
+  @Roles(UserRole.VENDOR)
+  getMyLedger(@Req() req: { user: { id: string } }, @Query() query: Record<string, string | undefined>) {
+    return this.vendors.getMyLedger(req.user.id, query);
+  }
+
+  @Get('admin/ledger')
+  @Roles(UserRole.ADMIN)
+  listLedgerForAdmin(@Query() query: Record<string, string | undefined>) {
+    return this.vendors.listLedgerForAdmin(query);
+  }
+
   @Get()
   @Public()
   listPublic(@Query() query: Record<string, string | undefined>) {
