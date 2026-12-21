@@ -28,6 +28,7 @@ const orderInclude = {
           product: { select: { id: true, name: true, slug: true, images: true } },
         },
       },
+      statusHistory: { orderBy: { createdAt: 'asc' as const } },
     },
   },
 } satisfies Prisma.OrderInclude;
@@ -336,6 +337,15 @@ export class OrdersService {
         data: { status: nextStatus },
       });
       if (changed.count !== 1) throw new ConflictException('This fulfilment status changed. Refresh and try again.');
+      await tx.vendorOrderStatusHistory.create({
+        data: {
+          vendorOrderId: current.id,
+          fromStatus: current.status,
+          toStatus: nextStatus,
+          actorRole: 'VENDOR',
+          changedById: userId,
+        },
+      });
       const groups = await tx.vendorOrder.findMany({ where: { orderId: current.orderId }, select: { status: true } });
       const statuses = groups.map(group => group.status);
       const parentStatus = statuses.every(status => status === VendorOrderStatus.DELIVERED)
@@ -488,7 +498,7 @@ export class OrdersService {
       this.prisma.order.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: limit, include: {
         customer: { select: { firstName: true, lastName: true, email: true } },
         payment: { select: { id: true, status: true, provider: true, amount: true, currency: true, verifiedAt: true } },
-        vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } } } },
+        vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } }, statusHistory: { orderBy: { createdAt: 'asc' } } } },
       } }),
       this.prisma.order.count({ where }),
     ]);
