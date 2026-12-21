@@ -620,6 +620,7 @@ model EmailVerificationToken {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String   @unique
+  issuedById String?
   attempts  Int      @default(0)
   expiresAt DateTime
   consumedAt DateTime?
