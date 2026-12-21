@@ -1,8 +1,6 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsString, Matches } from 'class-validator';
 
 export class ConfirmEmailVerificationDto {
-  @IsString()
-  @MinLength(32)
-  @MaxLength(200)
+  @IsString() @Matches(/^\d{6}$/)
   token!: string;
 }

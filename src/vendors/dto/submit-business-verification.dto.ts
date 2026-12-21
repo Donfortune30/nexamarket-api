@@ -10,7 +10,4 @@ export class SubmitBusinessVerificationDto {
 
   @IsString() @MinLength(8) @MaxLength(300)
   businessAddress!: string;
-
-  @IsString() @MinLength(5) @MaxLength(500)
-  documentPath!: string;
 }
