@@ -253,6 +253,7 @@ model VendorOrder {
   status    VendorOrderStatus @default(PENDING)
   subtotal  Decimal           @db.Decimal(14, 2)
   items     OrderItem[]
+  statusHistory VendorOrderStatusHistory[]
   ledgerEntries VendorLedgerEntry[]
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
@@ -658,5 +659,20 @@ model VendorBusinessVerificationHistory {
   changedById    String
   createdAt      DateTime @default(now())
   @@index([verificationId, createdAt])
+  @@index([changedById, createdAt])
+}
+
+
+model VendorOrderStatusHistory {
+  id            String            @id @default(cuid())
+  vendorOrderId String
+  vendorOrder   VendorOrder       @relation(fields: [vendorOrderId], references: [id], onDelete: Cascade)
+  fromStatus    VendorOrderStatus?
+  toStatus      VendorOrderStatus
+  actorRole     String            @db.VarChar(20)
+  changedById   String
+  note          String?           @db.VarChar(500)
+  createdAt     DateTime          @default(now())
+  @@index([vendorOrderId, createdAt])
   @@index([changedById, createdAt])
 }
