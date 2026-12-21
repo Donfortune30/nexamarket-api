@@ -189,7 +189,7 @@ export class OrdersService {
             items: {
               include: {
                 product: {
-                  include: { vendor: { select: { id: true, name: true, status: true } } },
+                  include: { vendor: { select: { id: true, name: true, ownerId: true, status: true } } },
                 },
               },
             },
@@ -239,7 +239,7 @@ export class OrdersService {
         // Reserve inventory atomically when the order is created, not later when
         // a seller starts processing. This prevents multiple paid orders from
         // being accepted against the same final units.
-        const stockReservations = new Map<string, { before: number; after: number; vendorId: string; quantity: number }>();
+        const stockReservations = new Map<string, { before: number; after: number; vendorId: string; vendorOwnerId: string; productName: string; quantity: number }>();
         for (const item of cart.items) {
           const reserved = await tx.product.updateMany({
             where: { id: item.productId, status: ProductStatus.ACTIVE, stock: { gte: item.quantity } },
@@ -252,6 +252,8 @@ export class OrdersService {
             before: item.product.stock,
             after: item.product.stock - item.quantity,
             vendorId: item.product.vendorId,
+            vendorOwnerId: item.product.vendor.ownerId,
+            productName: item.product.name,
             quantity: item.quantity,
           });
         }
@@ -337,6 +339,19 @@ export class OrdersService {
             sourceKey: `order-reservation:${order.id}:${productId}`,
           })),
         });
+        for (const [productId, stock] of stockReservations) {
+          if (stock.before > 5 && stock.after <= 5) {
+            await tx.notification.create({
+              data: {
+                userId: stock.vendorOwnerId,
+                type: 'LOW_STOCK',
+                title: stock.after === 0 ? 'Product is out of stock' : 'Product stock is running low',
+                message: `${stock.productName} has ${stock.after} unit(s) remaining after a customer order. Replenish your inventory to avoid missed orders.`,
+                href: '/vendor/products',
+              },
+            });
+          }
+        }
 
         for (const [vendorId, group] of vendorGroups) {
           const vendorOrder = await tx.vendorOrder.create({
