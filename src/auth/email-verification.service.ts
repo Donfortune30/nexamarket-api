@@ -53,7 +53,7 @@ export class EmailVerificationService {
       orderBy: { createdAt: 'desc' },
       select: { id: true, tokenHash: true, attempts: true, expiresAt: true },
     });
-    if (!record || record.attempts >= 5) throw new BadRequestException('The verification code is invalid or has expired.');
+    if (!record || record.expiresAt <= now || record.attempts >= 5) throw new BadRequestException('The verification code is invalid or has expired.');
     const attempt = await this.prisma.emailVerificationToken.updateMany({
       where: { id: record.id, userId, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
       data: { attempts: { increment: 1 } },
