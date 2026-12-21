@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SaveShippingRateDto } from './dto/save-shipping-rate.dto';
+import { normalizeShippingState } from './shipping-destination';
 
 @Injectable()
 export class ShippingService {
@@ -11,10 +12,10 @@ export class ShippingService {
 
   async quote(country: string, state: string, city?: string) {
     if (!country?.trim() || !state?.trim()) throw new BadRequestException('Country and state are required to check delivery.');
-    const where = { country: { equals: this.clean(country), mode: 'insensitive' as const }, state: { equals: this.clean(state), mode: 'insensitive' as const }, isActive: true };
+    const where = { country: { equals: this.clean(country), mode: 'insensitive' as const }, state: { equals: normalizeShippingState(country, this.clean(state)), mode: 'insensitive' as const }, isActive: true };
     const cityRate = city?.trim() ? await this.prisma.shippingRate.findFirst({ where: { ...where, city: { equals: this.clean(city), mode: 'insensitive' } }, orderBy: { fee: 'asc' } }) : null;
     const rates = cityRate ? [cityRate] : await this.prisma.shippingRate.findMany({ where: { ...where, city: null }, orderBy: [{ fee: 'asc' }, { methodName: 'asc' }] });
-    return { available: rates.length > 0, country: this.clean(country), state: this.clean(state), city: city?.trim() || null, methods: rates.map(rate => ({ id: rate.id, methodName: rate.methodName, fee: rate.fee, currency: rate.currency, minDeliveryDays: rate.minDeliveryDays, maxDeliveryDays: rate.maxDeliveryDays })) };
+    return { available: rates.length > 0, country: this.clean(country), state: normalizeShippingState(country, this.clean(state)), city: city?.trim() || null, methods: rates.map(rate => ({ id: rate.id, methodName: rate.methodName, fee: rate.fee, currency: rate.currency, minDeliveryDays: rate.minDeliveryDays, maxDeliveryDays: rate.maxDeliveryDays })) };
   }
 
   listAdmin() { return this.prisma.shippingRate.findMany({ orderBy: [{ country: 'asc' }, { state: 'asc' }, { city: 'asc' }, { methodName: 'asc' }] }); }
