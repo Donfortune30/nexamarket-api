@@ -14,7 +14,7 @@ test('checkout records an inventory reservation in the same transaction as stock
   let stockUpdate;
   const notifications = [];
   const product = {
-    id: 'product-1', name: 'Test item', vendorId: 'vendor-1', stock: 8,
+    id: 'product-1', name: 'Test item', vendorId: 'vendor-1', stock: 7,
     price: new Prisma.Decimal(2500), status: 'ACTIVE',
     vendor: { id: 'vendor-1', name: 'Test seller', ownerId: 'seller-1', status: 'APPROVED' },
   };
@@ -63,8 +63,8 @@ test('checkout records an inventory reservation in the same transaction as stock
     orderId: 'order-1',
     movementType: 'STOCK_RESERVED',
     quantityDelta: -2,
-    stockBefore: 8,
-    stockAfter: 6,
+    stockBefore: 7,
+    stockAfter: 5,
     actorId: 'customer-1',
     actorRole: 'CUSTOMER',
     reason: 'Inventory reserved during checkout.',
