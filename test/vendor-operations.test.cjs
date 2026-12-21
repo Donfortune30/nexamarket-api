@@ -150,3 +150,36 @@ test('admin vendor applications reject invalid status filters', async () => {
     error => error.status === 400,
   );
 });
+
+
+test('admin approval and rejection notify seller with outcome and review guidance', async () => {
+  for (const status of ['APPROVED', 'REJECTED']) {
+    let notification;
+    let history;
+    const tx = {
+      vendor: {
+        updateMany: async () => ({ count: 1 }),
+        findUniqueOrThrow: async () => ({
+          id: 'vendor-1', name: 'Market Store', slug: 'market-store',
+          status, reviewNote: 'Please update the business details.', ownerId: 'seller-1',
+        }),
+      },
+      user: { update: async () => ({}) },
+      vendorStatusHistory: { create: async args => { history = args.data; } },
+      notification: { create: async args => { notification = args.data; } },
+    };
+    const prisma = {
+      vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING' }) },
+      $transaction: async callback => callback(tx),
+    };
+    const result = await new VendorsService(prisma).review('admin-1', 'vendor-1', {
+      status, reviewNote: 'Please update the business details.',
+    });
+    assert.equal(history.fromStatus, 'PENDING');
+    assert.equal(history.toStatus, status);
+    assert.equal(notification.userId, 'seller-1');
+    assert.equal(notification.type, status === 'APPROVED' ? 'VENDOR_APPLICATION_APPROVED' : 'VENDOR_APPLICATION_REJECTED');
+    assert.match(notification.message, status === 'APPROVED' ? /approved/ : /Please update the business details/);
+    assert.equal(result.vendor.status, status);
+  }
+});
