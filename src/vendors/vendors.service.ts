@@ -531,6 +531,9 @@ export class VendorsService {
     if (!path.startsWith(`${vendor.id}/`) || path.includes('..') || path.includes('\\') || path.startsWith('/')) {
       throw new BadRequestException('The uploaded business document reference is invalid.');
     }
+    if (!this.businessStorage || !(await this.businessStorage.exists(path))) {
+      throw new BadRequestException('Upload the CAC document before submitting business verification.');
+    }
     const existing = await this.prisma.vendorBusinessVerification.findUnique({
       where: { vendorId: vendor.id }, select: { id: true, status: true },
     });
