@@ -288,50 +288,51 @@ export class VendorsService {
     return vendor;
   }
 
-  async listApplications(status?: string) {
+  async listApplications(query: Record<string, string | undefined>) {
     const where: Prisma.VendorWhereInput = {};
-    if (status) {
+    const status = query.status?.trim();
+    if (status && status !== 'ALL') {
       if (!Object.values(VendorStatus).includes(status as VendorStatus)) {
         throw new BadRequestException('Invalid vendor application status.');
       }
       where.status = status as VendorStatus;
     }
+    const term = query.q?.trim().slice(0, 100);
+    if (term) {
+      where.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { contactEmail: { contains: term, mode: 'insensitive' } },
+        { contactPhone: { contains: term, mode: 'insensitive' } },
+        { businessType: { contains: term, mode: 'insensitive' } },
+        { owner: { is: { email: { contains: term, mode: 'insensitive' } } } },
+        { owner: { is: { firstName: { contains: term, mode: 'insensitive' } } } },
+        { owner: { is: { lastName: { contains: term, mode: 'insensitive' } } } },
+      ];
+    }
+    const pageValue = Number(query.page ?? 1);
+    const limitValue = Number(query.limit ?? 25);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 100) : 25;
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.vendor.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
-        take: 50,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
         select: {
-          id: true,
-          name: true,
-          slug: true,
-          businessType: true,
-          description: true,
-          businessAddress: true,
-          contactPhone: true,
-          contactEmail: true,
-          status: true,
-          reviewNote: true,
-          createdAt: true,
-          owner: { select: vendorOwnerSelect },
+          id: true, name: true, slug: true, businessType: true, description: true,
+          businessAddress: true, contactPhone: true, contactEmail: true, status: true,
+          reviewNote: true, createdAt: true, owner: { select: vendorOwnerSelect },
           statusHistory: {
-            orderBy: { createdAt: 'desc' },
-            take: 10,
-            select: {
-              id: true,
-              fromStatus: true,
-              toStatus: true,
-              note: true,
-              changedById: true,
-              createdAt: true,
-            },
+            orderBy: { createdAt: 'desc' }, take: 10,
+            select: { id: true, fromStatus: true, toStatus: true, note: true, changedById: true, createdAt: true },
           },
         },
       }),
       this.prisma.vendor.count({ where }),
     ]);
-    return { items, total, limit: 50 };
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
   }
 
 
