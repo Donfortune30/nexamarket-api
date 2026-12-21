@@ -16,7 +16,7 @@ import { RolesGuard } from './guards/roles.guard';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '15m', issuer: 'nexamarket-api', audience: 'nexamarket-web' },
+        signOptions: { expiresIn: '7d', issuer: 'nexamarket-api', audience: 'nexamarket-web' },
       }),
     }),
   ],
