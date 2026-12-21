@@ -9,9 +9,25 @@ const service = fs.readFileSync(path.join(root, 'src/shipping/shipping.service.t
 const orders = fs.readFileSync(path.join(root, 'src/orders/orders.service.ts'), 'utf8');
 const destination = fs.readFileSync(path.join(root, 'src/shipping/shipping-destination.ts'), 'utf8');
 
-test('Nigerian state labels match canonical state-wide shipping rates', () => {
-  assert.match(destination, /normalizeShippingState/);
-  assert.ok(destination.includes('replace(/\\s+state$/i'));
+test('Nigerian state labels normalize to the configured canonical state', () => {
+  const ts = require('typescript');
+  const vm = require('node:vm');
+  const compiled = ts.transpileModule(destination, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const sandbox = { exports: {} };
+  vm.runInNewContext(compiled, sandbox);
+  const normalize = sandbox.exports.normalizeShippingState;
+
+  assert.equal(normalize('Nigeria', 'Rivers State'), 'Rivers');
+  assert.equal(normalize('NG', '  Rivers   State  '), 'Rivers');
+  assert.equal(normalize(' nigeria ', 'Federal Capital Territory State'), 'Federal Capital Territory');
+  assert.equal(normalize('Ghana', 'Greater Accra State'), 'Greater Accra State');
+  assert.equal(normalize('Nigeria', '  Lagos  '), 'Lagos');
+  assert.equal(normalize('Nigeria', '  Abia   State  '), 'Abia');
+});
+
+test('shipping quote and checkout both apply the same destination normalizer', () => {
   assert.match(service, /normalizeShippingState\(country/);
   assert.match(orders, /normalizeShippingState\(shippingAddress\.country, shippingAddress\.state\)/);
 });
