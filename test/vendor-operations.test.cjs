@@ -99,7 +99,7 @@ test('rejected vendor can correct and resubmit application with an audit event',
 test('vendor cannot use application resubmission to edit a pending application', async () => {
   let writes = 0;
   const prisma = {
-    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING' }) },
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING', owner: { emailVerifiedAt: new Date() }, businessVerification: { status: 'VERIFIED' } }) },
     $transaction: async () => { writes++; },
   };
   await assert.rejects(
