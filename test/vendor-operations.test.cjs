@@ -52,3 +52,62 @@ test('seller suspended after preflight cannot update fulfilment', async () => {
   );
   assert.equal(fulfilmentWrites, 0);
 });
+
+
+test('rejected vendor can correct and resubmit application with an audit event', async () => {
+  let updateArgs;
+  let history;
+  let notification;
+  const updatedVendor = { id: 'vendor-1', name: 'Corrected Store', status: 'PENDING' };
+  const tx = {
+    vendor: {
+      updateMany: async args => { updateArgs = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => updatedVendor,
+    },
+    vendorStatusHistory: { create: async args => { history = args.data; } },
+    notification: { create: async args => { notification = args.data; } },
+  };
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'REJECTED', name: 'Old Store' }) },
+    $transaction: async (callback, options) => {
+      assert.equal(options.isolationLevel, 'Serializable');
+      return callback(tx);
+    },
+  };
+  const result = await new VendorsService(prisma).resubmitRejectedApplication('seller-1', {
+    storeName: ' Corrected Store ',
+    description: '  Updated business details  ',
+    businessType: 'Retail',
+    businessAddress: '12 Market Road, Port Harcourt',
+    contactPhone: '+2348012345678',
+    contactEmail: ' SELLER@EXAMPLE.COM ',
+  });
+  assert.deepEqual(updateArgs.where, { id: 'vendor-1', ownerId: 'seller-1', status: 'REJECTED' });
+  assert.equal(updateArgs.data.name, 'Corrected Store');
+  assert.equal(updateArgs.data.description, 'Updated business details');
+  assert.equal(updateArgs.data.contactEmail, 'seller@example.com');
+  assert.equal(updateArgs.data.status, 'PENDING');
+  assert.equal(updateArgs.data.reviewNote, null);
+  assert.equal(history.fromStatus, 'REJECTED');
+  assert.equal(history.toStatus, 'PENDING');
+  assert.equal(history.changedById, 'seller-1');
+  assert.equal(notification.userId, 'seller-1');
+  assert.equal(notification.type, 'VENDOR_APPLICATION_RESUBMITTED');
+  assert.equal(result.vendor.status, 'PENDING');
+});
+
+test('vendor cannot use application resubmission to edit a pending application', async () => {
+  let writes = 0;
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING' }) },
+    $transaction: async () => { writes++; },
+  };
+  await assert.rejects(
+    new VendorsService(prisma).resubmitRejectedApplication('seller-1', {
+      storeName: 'Store', businessType: 'Retail', businessAddress: '12 Market Road, Port Harcourt',
+      contactPhone: '+2348012345678', contactEmail: 'seller@example.com',
+    }),
+    error => error.status === 409,
+  );
+  assert.equal(writes, 0);
+});
