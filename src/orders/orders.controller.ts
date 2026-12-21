@@ -2,6 +2,8 @@ import { BadRequestException, Controller, Get, Headers, Param, Post, Body, Req, 
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UpdateVendorOrderStatusDto } from './dto/update-vendor-order-status.dto';
+import { CreateAdminOrderCaseDto } from './dto/create-admin-order-case.dto';
+import { UpdateAdminOrderCaseDto } from './dto/update-admin-order-case.dto';
 import { isUUID } from 'class-validator';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersService } from './orders.service';
@@ -36,6 +38,24 @@ export class OrdersController {
     @Query('to') to?: string,
   ) {
     return this.orders.listForAdmin({ status, paymentStatus, from, to, query, page, limit });
+  }
+
+  @Get('admin/:orderId/cases')
+  @Roles(UserRole.ADMIN)
+  listAdminOrderCases(@Param('orderId') orderId: string) {
+    return this.orders.listAdminOrderCases(orderId);
+  }
+
+  @Post('admin/:orderId/cases')
+  @Roles(UserRole.ADMIN)
+  createAdminOrderCase(@Req() request: AuthenticatedRequest, @Param('orderId') orderId: string, @Body() dto: CreateAdminOrderCaseDto) {
+    return this.orders.createAdminOrderCase(request.user.id, orderId, dto);
+  }
+
+  @Patch('admin/cases/:caseId')
+  @Roles(UserRole.ADMIN)
+  updateAdminOrderCase(@Req() request: AuthenticatedRequest, @Param('caseId') caseId: string, @Body() dto: UpdateAdminOrderCaseDto) {
+    return this.orders.updateAdminOrderCase(request.user.id, caseId, dto);
   }
 
   @Post()
