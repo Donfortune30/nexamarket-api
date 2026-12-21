@@ -330,7 +330,9 @@ export class VendorsService {
         select: {
           id: true, name: true, slug: true, businessType: true, description: true,
           businessAddress: true, contactPhone: true, contactEmail: true, status: true,
-          reviewNote: true, createdAt: true, owner: { select: vendorOwnerSelect },
+          reviewNote: true, createdAt: true,
+          owner: { select: { ...vendorOwnerSelect, emailVerifiedAt: true } },
+          businessVerification: { select: { id: true, status: true, submittedAt: true, reviewNote: true } },
           statusHistory: {
             orderBy: { createdAt: 'desc' }, take: 10,
             select: { id: true, fromStatus: true, toStatus: true, note: true, changedById: true, createdAt: true },
