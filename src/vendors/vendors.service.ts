@@ -528,7 +528,7 @@ export class VendorsService {
   async submitBusinessVerification(userId: string, dto: SubmitBusinessVerificationDto) {
     const vendor = await this.verifiedApplicant(userId);
     const path = dto.documentPath.trim();
-    if (!path.startsWith(`${vendor.id}/`) || path.includes('..') || path.includes('\\\\') || path.startsWith('/')) {
+    if (!path.startsWith(`${vendor.id}/`) || path.includes('..') || path.includes('\\') || path.startsWith('/')) {
       throw new BadRequestException('The uploaded business document reference is invalid.');
     }
     const existing = await this.prisma.vendorBusinessVerification.findUnique({
