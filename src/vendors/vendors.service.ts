@@ -641,6 +641,9 @@ export class VendorsService {
     }
     const nextStatus = dto.status as BusinessVerificationStatus;
     const note = dto.reviewNote?.trim() || null;
+    if (nextStatus === BusinessVerificationStatus.VERIFIED && (!note || note.length < 8)) {
+      throw new BadRequestException('Record the official CAC lookup result before verifying this business.');
+    }
     const updated = await this.prisma.$transaction(async tx => {
       const changed = await tx.vendorBusinessVerification.updateMany({
         where: { id: verificationId, status: current.status },
