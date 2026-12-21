@@ -15,6 +15,7 @@ import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
 import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
+import { ResubmitVendorApplicationDto } from './dto/resubmit-vendor-application.dto';
 import { VendorsService } from './vendors.service';
 
 @Controller('vendors')
@@ -25,6 +26,12 @@ export class VendorsController {
   @Roles(UserRole.CUSTOMER)
   apply(@Req() req: { user: { id: string } }, @Body() dto: ApplyVendorDto) {
     return this.vendors.apply(req.user.id, dto);
+  }
+
+  @Patch('application')
+  @Roles(UserRole.CUSTOMER)
+  resubmitApplication(@Req() req: { user: { id: string } }, @Body() dto: ResubmitVendorApplicationDto) {
+    return this.vendors.resubmitRejectedApplication(req.user.id, dto);
   }
 
   @Get('dashboard')

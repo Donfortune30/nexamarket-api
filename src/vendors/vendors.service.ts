@@ -12,6 +12,7 @@ import { ApplyVendorDto } from './dto/apply-vendor.dto';
 import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
 import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
+import { ResubmitVendorApplicationDto } from './dto/resubmit-vendor-application.dto';
 
 const vendorOwnerSelect = {
   id: true,
@@ -81,6 +82,65 @@ export class VendorsService {
       }
       throw error;
     }
+  }
+
+  async resubmitRejectedApplication(userId: string, dto: ResubmitVendorApplicationDto) {
+    const current = await this.prisma.vendor.findUnique({
+      where: { ownerId: userId },
+      select: { id: true, status: true, name: true },
+    });
+    if (!current) throw new NotFoundException('No vendor application was found for this account.');
+    if (current.status !== VendorStatus.REJECTED) {
+      throw new ConflictException('Only rejected applications can be corrected and resubmitted.');
+    }
+
+    const updated = await this.prisma.$transaction(async tx => {
+      const changed = await tx.vendor.updateMany({
+        where: { id: current.id, ownerId: userId, status: VendorStatus.REJECTED },
+        data: {
+          name: dto.storeName.trim(),
+          description: dto.description?.trim() || null,
+          businessType: dto.businessType.trim(),
+          businessAddress: dto.businessAddress.trim(),
+          contactPhone: dto.contactPhone.trim(),
+          contactEmail: dto.contactEmail.trim().toLowerCase(),
+          status: VendorStatus.PENDING,
+          reviewNote: null,
+          reviewedAt: null,
+          reviewedById: null,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException('This application has changed. Refresh and try again.');
+      }
+      await tx.vendorStatusHistory.create({
+        data: {
+          vendorId: current.id,
+          fromStatus: VendorStatus.REJECTED,
+          toStatus: VendorStatus.PENDING,
+          note: 'Applicant corrected and resubmitted the application',
+          changedById: userId,
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId,
+          type: 'VENDOR_APPLICATION_RESUBMITTED',
+          title: 'Application resubmitted',
+          message: 'Your corrected seller application has been submitted for review.',
+          href: '/vendor',
+        },
+      });
+      return tx.vendor.findUniqueOrThrow({
+        where: { id: current.id },
+        select: {
+          id: true, name: true, slug: true, status: true, reviewNote: true,
+          reviewedAt: true, createdAt: true, updatedAt: true,
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    return { message: 'Your corrected vendor application has been resubmitted for review.', vendor: updated };
   }
 
   async getDashboard(userId: string) {
