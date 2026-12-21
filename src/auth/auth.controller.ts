@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers, Patch, Param } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers, Patch } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { Throttle } from '@nestjs/throttler';
 import { LoginDto } from './dto/login.dto';
@@ -42,15 +42,6 @@ export class AuthController {
   requestEmailVerification(@Req() req: { user: { id: string } }) {
     return this.emailVerification.request(req.user.id);
   }
-
-  @Get('admin/email-verification-requests')
-  @Roles(UserRole.ADMIN)
-  listEmailVerificationRequests() { return this.emailVerification.listRequests(); }
-
-  @Post('admin/email-verification-requests/:userId/issue')
-  @Roles(UserRole.ADMIN)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  issueEmailVerificationCode(@Req() req: { user: { id: string } }, @Param('userId') userId: string) { return this.emailVerification.issueCode(userId, req.user.id); }
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('email-verification/confirm')
