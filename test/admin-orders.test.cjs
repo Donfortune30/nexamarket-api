@@ -43,3 +43,30 @@ test('admin order search is optional and returns the first page by default', asy
   assert.equal(findArgs.where.AND,undefined);
   assert.equal(result.pages,1);
 });
+
+
+test('admin order filters constrain payment state and inclusive UTC calendar dates', async () => {
+  let findArgs;
+  const prisma = {
+    $transaction: async calls => Promise.all(calls),
+    order: {
+      findMany: async args => { findArgs = args; return []; },
+      count: async () => 0,
+    },
+  };
+  await new OrdersService(prisma).listForAdmin({
+    status: 'ALL', paymentStatus: 'SUCCESS', from: '2026-12-01', to: '2026-12-03',
+  });
+  assert.deepEqual(findArgs.where.payment, { is: { status: 'SUCCESS' } });
+  assert.deepEqual(findArgs.where.createdAt, {
+    gte: new Date('2026-12-01T00:00:00.000Z'),
+    lt: new Date('2026-12-04T00:00:00.000Z'),
+  });
+});
+
+test('admin order filters reject invalid payment state and malformed or reversed dates', async () => {
+  const service = new OrdersService({});
+  await assert.rejects(service.listForAdmin({ paymentStatus: 'NOT_A_STATUS' }), error => error instanceof BadRequestException);
+  await assert.rejects(service.listForAdmin({ from: '2026-02-30' }), error => error instanceof BadRequestException);
+  await assert.rejects(service.listForAdmin({ from: '2026-12-10', to: '2026-12-09' }), error => error instanceof BadRequestException);
+});

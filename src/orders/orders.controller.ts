@@ -31,8 +31,11 @@ export class OrdersController {
     @Query('q') query?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('paymentStatus') paymentStatus?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    return this.orders.listForAdmin({ status, query, page, limit });
+    return this.orders.listForAdmin({ status, paymentStatus, from, to, query, page, limit });
   }
 
   @Post()
