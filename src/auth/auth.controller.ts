@@ -52,12 +52,11 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   issueEmailVerificationCode(@Param('userId') userId: string) { return this.emailVerification.issueCode(userId); }
 
-  @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('email-verification/confirm')
   @HttpCode(HttpStatus.OK)
-  confirmEmailVerification(@Body() dto: ConfirmEmailVerificationDto) {
-    return this.emailVerification.confirm(dto.token);
+  confirmEmailVerification(@Req() req: { user: { id: string } }, @Body() dto: ConfirmEmailVerificationDto) {
+    return this.emailVerification.confirm(req.user.id, dto.token);
   }
 
   @Patch('preferences')
