@@ -144,8 +144,8 @@ export class ProductsService {
           price: dto.price,
           stock: dto.stock,
           images: dto.images ?? [],
-          // Sellers may save drafts; only an administrator can publish a listing.
-          status: ProductStatus.DRAFT,
+          // Approved sellers control publication; drafts remain optional.
+          status: dto.status === 'DRAFT' ? ProductStatus.DRAFT : ProductStatus.ACTIVE,
         },
         include: productRelations,
       });
@@ -195,38 +195,19 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, vendorId: vendor.id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, stock: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
-    if (dto.status === 'ACTIVE') {
-      throw new ForbiddenException('Only marketplace administrators can approve and publish product listings.');
-    }
     await this.validateCategory(dto.categoryId);
     this.validateAdminImages(dto.images);
-
-    const changesListingContent =
-      dto.name != null || dto.description !== undefined ||
-      dto.categoryId !== undefined || dto.price != null || dto.images !== undefined;
-    const needsReview = existing.status === ProductStatus.ACTIVE && changesListingContent;
-    if (!needsReview) {
-      return this.prisma.product.update({
-        where: { id: productId },
-        data: {
-          ...(dto.name != null ? { name: dto.name.trim() } : {}),
-          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
-          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
-          ...(dto.price != null ? { price: dto.price } : {}),
-          ...(dto.stock != null ? { stock: dto.stock } : {}),
-          ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
-          ...(dto.status === 'DRAFT' ? { status: ProductStatus.DRAFT } : {}),
-        },
-        include: productRelations,
-      });
+    if (dto.status === 'ACTIVE' && existing.status === ProductStatus.ARCHIVED) {
+      throw new ForbiddenException('A listing removed by marketplace administration cannot be republished by the seller. Contact marketplace support.');
     }
-
+    const nextStatus = dto.status === 'DRAFT' ? ProductStatus.DRAFT
+      : dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : existing.status;
     return this.prisma.$transaction(async tx => {
       const changed = await tx.product.updateMany({
-        where: { id: productId, vendorId: vendor.id, status: ProductStatus.ACTIVE },
+        where: { id: productId, vendorId: vendor.id, status: existing.status },
         data: {
           ...(dto.name != null ? { name: dto.name.trim() } : {}),
           ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
@@ -234,30 +215,24 @@ export class ProductsService {
           ...(dto.price != null ? { price: dto.price } : {}),
           ...(dto.stock != null ? { stock: dto.stock } : {}),
           ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
-          status: ProductStatus.DRAFT,
+          status: nextStatus,
         },
       });
-      if (changed.count !== 1) {
-        throw new ConflictException('This listing changed while you were editing it. Refresh and try again.');
+      if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
+      if (dto.stock != null && dto.stock !== existing.stock) {
+        await tx.productStockAdjustment.create({ data: {
+          productId, vendorId: vendor.id, previousStock: existing.stock, newStock: dto.stock,
+          quantityDelta: dto.stock - existing.stock, changedById: ownerId, actorRole: 'VENDOR',
+          reason: 'Seller product edit.',
+        }});
       }
-      await tx.productModerationHistory.create({
-        data: {
-          productId,
-          fromStatus: ProductStatus.ACTIVE,
-          toStatus: ProductStatus.DRAFT,
-          note: 'Seller changed listing content; administrator review is required before republication.',
+      if (existing.status !== nextStatus) {
+        await tx.productModerationHistory.create({ data: {
+          productId, fromStatus: existing.status, toStatus: nextStatus,
+          note: nextStatus === ProductStatus.ACTIVE ? 'Published by product owner.' : 'Unpublished by product owner.',
           changedById: ownerId,
-        },
-      });
-      await tx.notification.create({
-        data: {
-          userId: ownerId,
-          type: 'PRODUCT_RESUBMITTED_FOR_REVIEW',
-          title: 'Product changes submitted for review',
-          message: 'Your updated product listing is saved as a draft and must be approved by a marketplace administrator before it appears publicly again.',
-          href: '/vendor/products',
-        },
-      });
+        }});
+      }
       return tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
