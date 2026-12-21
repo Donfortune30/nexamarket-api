@@ -5,10 +5,14 @@ const { ProductsService } = require('../dist/products/products.service');
 
 test('seller cannot publish a product during creation even when ACTIVE is requested', async () => {
   let createArgs;
+  const tx = {
+    product: { create: async args => { createArgs = args; return { id: 'product-1', ...args.data }; } },
+    productStockAdjustment: { create: async () => ({ id: 'adjustment-1' }) },
+  };
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
     category: { findUnique: async () => ({ id: 'category-1' }) },
-    product: { create: async args => { createArgs = args; return { id: 'product-1', ...args.data }; } },
+    $transaction: async callback => callback(tx),
   };
   const result = await new ProductsService(prisma).createForVendor('seller-1', {
     name: 'Real product', price: 100, stock: 5, categoryId: 'category-1', status: 'ACTIVE',
