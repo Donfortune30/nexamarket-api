@@ -36,7 +36,7 @@ export class VendorProductsController {
     @Param('id') id: string,
     @Body() dto: UpdateStockDto,
   ) {
-    return this.products.updateStock(req.user.id, id, dto.stock);
+    return this.products.updateStock(req.user.id, id, dto.stock, dto.reason);
   }
 
   @Delete(':id')

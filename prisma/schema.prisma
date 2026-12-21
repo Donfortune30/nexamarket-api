@@ -220,8 +220,25 @@ model Product {
   moderationHistory ProductModerationHistory[]
   featuredPlacements FeaturedPlacement[]
   flashSaleItems FlashSaleItem[]
+  stockAdjustments ProductStockAdjustment[]
   @@unique([vendorId, slug])
   @@index([status, categoryId])
+}
+
+model ProductStockAdjustment {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  vendorId      String
+  previousStock Int
+  newStock      Int
+  quantityDelta Int
+  changedById   String
+  actorRole     String   @db.VarChar(20)
+  reason        String?  @db.VarChar(500)
+  createdAt     DateTime @default(now())
+  @@index([productId, createdAt])
+  @@index([vendorId, createdAt])
 }
 
 model Order {
