@@ -292,6 +292,17 @@ export class ProductsService {
             reason: cleanReason || 'Seller stock adjustment.',
           },
         });
+        if (existing.stock > 5 && stock <= 5) {
+          await tx.notification.create({
+            data: {
+              userId: ownerId,
+              type: 'LOW_STOCK',
+              title: stock === 0 ? 'Product is out of stock' : 'Product stock is running low',
+              message: `${existing.name} has ${stock} unit(s) remaining. Replenish your inventory to avoid missed orders.`,
+              href: '/vendor/products',
+            },
+          });
+        }
       }
       return tx.product.findUniqueOrThrow({
         where: { id: productId },

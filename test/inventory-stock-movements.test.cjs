@@ -12,10 +12,11 @@ const address = {
 test('checkout records an inventory reservation in the same transaction as stock decrement', async () => {
   let movementBatch;
   let stockUpdate;
+  const notifications = [];
   const product = {
-    id: 'product-1', name: 'Test item', vendorId: 'vendor-1', stock: 8,
+    id: 'product-1', name: 'Test item', vendorId: 'vendor-1', stock: 7,
     price: new Prisma.Decimal(2500), status: 'ACTIVE',
-    vendor: { id: 'vendor-1', name: 'Test seller', status: 'APPROVED' },
+    vendor: { id: 'vendor-1', name: 'Test seller', ownerId: 'seller-1', status: 'APPROVED' },
   };
   const tx = {
     user: { findFirst: async () => ({ id: 'customer-1' }) },
@@ -31,6 +32,7 @@ test('checkout records an inventory reservation in the same transaction as stock
     },
     payment: { create: async () => ({ id: 'payment-1' }) },
     inventoryStockMovement: { createMany: async args => { movementBatch = args.data; } },
+    notification: { create: async args => { notifications.push(args.data); return {}; } },
     vendorOrder: { create: async () => ({ id: 'vendor-order-1' }) },
     orderItem: { createMany: async () => ({ count: 1 }) },
     cartItem: { deleteMany: async () => ({ count: 1 }) },
@@ -48,14 +50,21 @@ test('checkout records an inventory reservation in the same transaction as stock
   });
   assert.deepEqual(stockUpdate.data, { stock: { decrement: 2 } });
   assert.equal(movementBatch.length, 1);
+  assert.deepEqual(notifications, [{
+    userId: 'seller-1',
+    type: 'LOW_STOCK',
+    title: 'Product stock is running low',
+    message: 'Test item has 5 unit(s) remaining after a customer order. Replenish your inventory to avoid missed orders.',
+    href: '/vendor/products',
+  }]);
   assert.deepEqual(movementBatch[0], {
     productId: 'product-1',
     vendorId: 'vendor-1',
     orderId: 'order-1',
     movementType: 'STOCK_RESERVED',
     quantityDelta: -2,
-    stockBefore: 8,
-    stockAfter: 6,
+    stockBefore: 7,
+    stockAfter: 5,
     actorId: 'customer-1',
     actorRole: 'CUSTOMER',
     reason: 'Inventory reserved during checkout.',
