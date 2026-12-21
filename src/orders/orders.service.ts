@@ -239,6 +239,7 @@ export class OrdersService {
         // Reserve inventory atomically when the order is created, not later when
         // a seller starts processing. This prevents multiple paid orders from
         // being accepted against the same final units.
+        const stockReservations = new Map<string, { before: number; after: number; vendorId: string; quantity: number }>();
         for (const item of cart.items) {
           const reserved = await tx.product.updateMany({
             where: { id: item.productId, status: ProductStatus.ACTIVE, stock: { gte: item.quantity } },
@@ -247,6 +248,12 @@ export class OrdersService {
           if (reserved.count !== 1) {
             throw new ConflictException(`${item.product.name} just sold out. Refresh your cart and try again.`);
           }
+          stockReservations.set(item.productId, {
+            before: item.product.stock,
+            after: item.product.stock - item.quantity,
+            vendorId: item.product.vendorId,
+            quantity: item.quantity,
+          });
         }
 
         const vendorGroups = new Map<string, { subtotal: Prisma.Decimal; items: typeof cart.items }>();
@@ -314,6 +321,21 @@ export class OrdersService {
             currency: 'NGN',
             idempotencyKey: `checkout:${scopedKey}`,
           },
+        });
+        await tx.inventoryStockMovement.createMany({
+          data: Array.from(stockReservations.entries()).map(([productId, stock]) => ({
+            productId,
+            vendorId: stock.vendorId,
+            orderId: order.id,
+            movementType: 'STOCK_RESERVED',
+            quantityDelta: -stock.quantity,
+            stockBefore: stock.before,
+            stockAfter: stock.after,
+            actorId: customerId,
+            actorRole: 'CUSTOMER',
+            reason: 'Inventory reserved during checkout.',
+            sourceKey: `order-reservation:${order.id}:${productId}`,
+          })),
         });
 
         for (const [vendorId, group] of vendorGroups) {
@@ -532,9 +554,25 @@ export class OrdersService {
       // Release the stock reservation for every line in this unpaid cancelled order.
       for (const vendorOrder of order.vendorOrders) {
         for (const item of vendorOrder.items) {
-          await tx.product.update({
+          const released = await tx.product.update({
             where: { id: item.productId },
             data: { stock: { increment: item.quantity } },
+            select: { stock: true, vendorId: true },
+          });
+          await tx.inventoryStockMovement.create({
+            data: {
+              productId: item.productId,
+              vendorId: released.vendorId,
+              orderId: order.id,
+              movementType: 'RESERVATION_RELEASED',
+              quantityDelta: item.quantity,
+              stockBefore: released.stock - item.quantity,
+              stockAfter: released.stock,
+              actorId: customerId,
+              actorRole: 'CUSTOMER',
+              reason: 'Inventory reservation released after unpaid order cancellation.',
+              sourceKey: `order-release:${order.id}:${item.productId}`,
+            },
           });
           if (item.flashSaleItemId) {
             await tx.flashSaleItem.updateMany({
