@@ -7,10 +7,7 @@ import {
   Post,
   Query,
   Req,
-  UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
@@ -45,16 +42,6 @@ export class VendorsController {
     return this.vendors.getBusinessVerification(req.user.id);
   }
 
-  @Post('business-verification/document')
-  @Roles(UserRole.CUSTOMER, UserRole.VENDOR)
-  @UseInterceptors(FileInterceptor('document', { limits: { fileSize: 5 * 1024 * 1024 } }))
-  uploadBusinessDocument(
-    @Req() req: { user: { id: string } },
-    @UploadedFile() file: { buffer: Buffer; mimetype: string; size: number },
-  ) {
-    return this.vendors.uploadBusinessDocument(req.user.id, file);
-  }
-
   @Post('business-verification')
   @Roles(UserRole.CUSTOMER, UserRole.VENDOR)
   submitBusinessVerification(@Req() req: { user: { id: string } }, @Body() dto: SubmitBusinessVerificationDto) {
@@ -82,12 +69,6 @@ export class VendorsController {
   @Roles(UserRole.ADMIN)
   listBusinessVerifications(@Query() query: Record<string, string | undefined>) {
     return this.vendors.listBusinessVerifications(query);
-  }
-
-  @Get('admin/business-verifications/:id/document')
-  @Roles(UserRole.ADMIN)
-  getBusinessDocument(@Param('id') id: string) {
-    return this.vendors.getBusinessDocumentUrl(id);
   }
 
   @Patch('admin/business-verifications/:id/review')
