@@ -30,7 +30,6 @@ test('admin issues a one-time hashed code and seller consumes it once', async ()
       create: async args => { stored = args.data; },
       findFirst: async () => ({ id: 'token-1', userId: 'user-1', tokenHash: stored.tokenHash, expiresAt: new Date(Date.now() + 60_000), consumedAt: null, attempts: 0 }),
       updateMany: async () => ({ count: 1 }),
-      updateMany: async () => ({ count: 1 }),
     },
     $transaction: async operation => {
       if (Array.isArray(operation)) return Promise.all(operation);
@@ -58,8 +57,8 @@ test('email verification rejects malformed and expired codes', async () => {
     },
   };
   const service = new EmailVerificationService(prisma, { get: () => 'x'.repeat(40) });
-  await assert.rejects(service.confirm('123'), error => error instanceof BadRequestException);
-  await assert.rejects(service.confirm('123456'), error => error instanceof BadRequestException);
+  await assert.rejects(service.confirm('user-1', '123'), error => error instanceof BadRequestException);
+  await assert.rejects(service.confirm('user-1', '123456'), error => error instanceof BadRequestException);
 });
 
 test('admin cannot issue a code without a seller request', async () => {
