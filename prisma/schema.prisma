@@ -19,7 +19,7 @@ enum UserRole {
   VENDOR
   ADMIN
 }
-enum VendorStatus {
+enum BusinessVerificationStatus {\n  PENDING\n  NEEDS_CORRECTION\n  VERIFIED\n  REJECTED\n}\n\nenum VendorStatus {
   PENDING
   APPROVED
   SUSPENDED
@@ -97,7 +97,7 @@ model User {
   isActive        Boolean  @default(true)
   preferredLanguage String  @default("en")
   preferredCurrency String  @default("NGN")
-  emailVerifiedAt DateTime?
+  emailVerifiedAt DateTime?\n  emailVerificationTokens EmailVerificationToken[]
   termsAcceptedAt DateTime?
   termsVersion     String?
   privacyAcceptedAt DateTime?
@@ -136,7 +136,7 @@ model Vendor {
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
   statusHistory   VendorStatusHistory[]
-  ledgerEntries   VendorLedgerEntry[]
+  ledgerEntries   VendorLedgerEntry[]\n  businessVerification VendorBusinessVerification?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   @@index([status, createdAt])
@@ -602,4 +602,49 @@ model FlashSaleHistory {
   changedById String
   createdAt   DateTime @default(now())
   @@index([flashSaleId, createdAt])
+}
+
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  consumedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
+}
+
+model VendorBusinessVerification {
+  id                    String   @id @default(cuid())
+  vendorId              String   @unique
+  vendor                Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  legalBusinessName     String   @db.VarChar(160)
+  cacRegistrationNumber String   @db.VarChar(40)
+  businessAddress       String   @db.VarChar(300)
+  documentPath          String   @db.VarChar(500)
+  status                BusinessVerificationStatus @default(PENDING)
+  submittedAt           DateTime @default(now())
+  reviewedAt            DateTime?
+  reviewedById          String?
+  reviewNote            String?  @db.VarChar(1000)
+  history               VendorBusinessVerificationHistory[]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  @@index([status, submittedAt])
+  @@index([cacRegistrationNumber])
+}
+
+model VendorBusinessVerificationHistory {
+  id             String   @id @default(cuid())
+  verificationId String
+  verification   VendorBusinessVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  fromStatus     BusinessVerificationStatus?
+  toStatus       BusinessVerificationStatus
+  note           String?  @db.VarChar(1000)
+  changedById    String
+  createdAt      DateTime @default(now())
+  @@index([verificationId, createdAt])
+  @@index([changedById, createdAt])
 }
