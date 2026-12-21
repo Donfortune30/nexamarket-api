@@ -1,5 +1,6 @@
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsIn,
   IsInt,
@@ -29,7 +30,7 @@ export class UpdateProductDto {
   @IsOptional() @IsInt() @Min(0) @Max(10000000)
   stock?: number;
 
-  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsUrl({}, { each: true })
+  @IsOptional() @IsArray() @ArrayMinSize(3) @ArrayMaxSize(6) @IsUrl({}, { each: true })
   images?: string[];
 
   @IsOptional() @IsIn(['DRAFT', 'ACTIVE'])
