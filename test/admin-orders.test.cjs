@@ -15,6 +15,7 @@ test('admin orders search across related records and paginates beyond the first 
   const result = await new OrdersService(prisma).listForAdmin({status:'PROCESSING',query:'Port Harcourt',page:'3',limit:'20'});
   assert.equal(findArgs.skip,40);
   assert.equal(findArgs.take,20);
+  assert.deepEqual(findArgs.include.payment.select, { id: true, status: true, provider: true, amount: true, currency: true, verifiedAt: true });
   assert.equal(findArgs.where.status,'PROCESSING');
   assert.ok(findArgs.where.AND[0].OR.some(rule => rule.shippingAddress?.path?.[0] === 'city'));
   assert.deepEqual(countArgs.where,findArgs.where);
