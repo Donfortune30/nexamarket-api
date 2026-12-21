@@ -43,6 +43,15 @@ export class AuthController {
     return this.emailVerification.request(req.user.id);
   }
 
+  @Get('admin/email-verification-requests')
+  @Roles(UserRole.ADMIN)
+  listEmailVerificationRequests() { return this.emailVerification.listRequests(); }
+
+  @Post('admin/email-verification-requests/:userId/issue')
+  @Roles(UserRole.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  issueEmailVerificationCode(@Param('userId') userId: string) { return this.emailVerification.issueCode(userId); }
+
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('email-verification/confirm')
