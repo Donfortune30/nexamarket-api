@@ -272,6 +272,7 @@ export class OrdersService {
       include: {
         order: { select: { id: true, orderNumber: true, status: true, createdAt: true, shippingAddress: true, payment: { select: { id: true, status: true, provider: true, amount: true, currency: true, providerRef: true } }, customer: { select: { firstName: true, lastName: true } } } },
         items: { include: { product: { select: { id: true, name: true, images: true } } } },
+        statusHistory: { orderBy: { createdAt: 'asc' } },
       },
     });
     // Disclose delivery details only for paid orders or active COD fulfilment.
