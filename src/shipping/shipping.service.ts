@@ -8,7 +8,7 @@ import { normalizeShippingState } from './shipping-destination';
 export class ShippingService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private clean(value: string) { return value.trim().replace(/\\s+/g, ' '); }
+  private clean(value: string) { return value.trim().replace(/\s+/g, ' '); }
 
   async quote(country: string, state: string, city?: string) {
     if (!country?.trim() || !state?.trim()) throw new BadRequestException('Country and state are required to check delivery.');
