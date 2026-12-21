@@ -453,6 +453,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   const priceA = new Prisma.Decimal('1250.50');
   const priceB = new Prisma.Decimal('300');
   const txCalls = [];
+  let stockMovements = [];
   let createdOrder;
   let createdVendorOrders = [];
   let createdItems = [];
@@ -478,6 +479,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
     product: { updateMany: async ({ where, data }) => { txCalls.push(['reserve', where, data]); return { count: 1 }; } },
     order: { create: async ({ data }) => { createdOrder = data; return { id: 'order-created' }; }, findUniqueOrThrow: async () => ({ id: 'order-created', ...createdOrder }) },
     payment: { create: async ({ data }) => { createdPayment = data; } },
+    inventoryStockMovement: { createMany: async ({ data }) => { stockMovements.push(...data); } },
     vendorOrder: { create: async ({ data }) => { createdVendorOrders.push(data); return { id: 'vo-' + createdVendorOrders.length }; } },
     orderItem: { createMany: async ({ data }) => { createdItems.push(...data); } },
     cartItem: { deleteMany: async args => { clearedCart = true; txCalls.push(['clear', args]); return { count: 2 }; } },
@@ -506,6 +508,10 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   assert.equal(createdPayment.status, 'PENDING');
   assert.equal(createdPayment.amount.toString(), '2400');
   assert.equal(createdPayment.idempotencyKey, 'checkout:customer-1:request-key-1');
+  assert.equal(stockMovements.length, 2);
+  assert.deepEqual(stockMovements.map(m => [m.productId, m.movementType, m.quantityDelta]), [
+    ['p1', 'STOCK_RESERVED', -2], ['p2', 'STOCK_RESERVED', -1],
+  ]);
   assert.equal(clearedCart, true);
 });
 
@@ -674,6 +680,7 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
   let orderUpdate;
   let vendorUpdate;
   let notification;
+  const stockMovements = [];
   const cancelled = { id: 'order-1', status: 'CANCELLED' };
   const tx = {
     order: {
@@ -688,7 +695,11 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
       findUniqueOrThrow: async () => cancelled,
     },
     vendorOrder: { updateMany: async args => { vendorUpdate = args; return { count: 2 }; } },
-    product: { update: async args => { txCalls.push(['restore', args]); } },
+    product: { update: async args => {
+      txCalls.push(['restore', args]);
+      return { stock: args.data.stock.increment + (args.where.id === 'p1' ? 5 : 4), vendorId: args.where.id === 'p1' ? 'v1' : 'v2' };
+    } },
+    inventoryStockMovement: { create: async ({ data }) => { stockMovements.push(data); } },
     flashSaleItem: { updateMany: async args => { txCalls.push(['release-flash-sale', args]); return { count: 1 }; } },
     notification: { create: async args => { notification = args.data; } },
   };
@@ -702,6 +713,9 @@ test('customer can cancel an unpaid pending order and all seller fulfilment grou
   assert.deepEqual(orderUpdate.where, { id: 'order-1', customerId: 'customer-1', status: OrderStatus.PENDING, payment: { is: null } });
   assert.equal(orderUpdate.data.status, OrderStatus.CANCELLED);
   assert.equal(vendorUpdate.data.status, 'CANCELLED');
+  assert.deepEqual(stockMovements.map(m => [m.productId, m.movementType, m.quantityDelta]), [
+    ['p1', 'RESERVATION_RELEASED', 2], ['p2', 'RESERVATION_RELEASED', 1],
+  ]);
   assert.ok(txCalls.some(call => call[0] === 'release-flash-sale' && call[1].where.id === 'sale-item-1' && call[1].data.soldQuantity.decrement === 2));
   assert.equal(notification.userId, 'customer-1');
   assert.match(notification.message, /NXM-1/);
