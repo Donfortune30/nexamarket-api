@@ -221,8 +221,29 @@ model Product {
   featuredPlacements FeaturedPlacement[]
   flashSaleItems FlashSaleItem[]
   stockAdjustments ProductStockAdjustment[]
+  stockMovements   InventoryStockMovement[]
   @@unique([vendorId, slug])
   @@index([status, categoryId])
+}
+
+model InventoryStockMovement {
+  id             String   @id @default(cuid())
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  vendorId       String
+  orderId        String
+  movementType   String   @db.VarChar(40)
+  quantityDelta  Int
+  stockBefore    Int
+  stockAfter     Int
+  actorId        String?
+  actorRole      String   @db.VarChar(20)
+  reason         String?  @db.VarChar(500)
+  sourceKey      String   @unique
+  createdAt      DateTime @default(now())
+  @@index([productId, createdAt])
+  @@index([vendorId, createdAt])
+  @@index([orderId, createdAt])
 }
 
 model ProductStockAdjustment {
