@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -14,35 +14,52 @@ export class EmailVerificationService {
   }
 
   async request(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, emailVerifiedAt: true, isActive: true, emailVerificationRequestedAt: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, emailVerifiedAt: true, isActive: true, emailVerificationRequestedAt: true },
+    });
     if (!user?.isActive) throw new BadRequestException('Account is unavailable.');
     if (user.emailVerifiedAt) return { message: 'This email address is already verified.', verified: true };
     const now = new Date();
-    if (user.emailVerificationRequestedAt && now.getTime() - user.emailVerificationRequestedAt.getTime() < 5 * 60 * 1000) {
-      return { message: 'Your request is already in the administrator queue. Please allow the team to contact you.', queued: true };
+    if (user.emailVerificationRequestedAt && now.getTime() - user.emailVerificationRequestedAt.getTime() < 60_000) {
+      throw new ConflictException('A verification code was sent recently. Check your inbox before requesting another.');
     }
-    await this.prisma.user.update({ where: { id: userId }, data: { emailVerificationRequestedAt: now } });
-    return { message: 'Your request has been sent to the NexaMarket administrator. The administrator will send a one-time code to your registered email address.', queued: true };
-  }
-
-  async listRequests() {
-    const users = await this.prisma.user.findMany({
-      where: { emailVerifiedAt: null, emailVerificationRequestedAt: { not: null }, isActive: true },
-      orderBy: { emailVerificationRequestedAt: 'asc' },
-      take: 100,
-      select: { id: true, email: true, firstName: true, lastName: true, emailVerificationRequestedAt: true },
-    });
-    return { items: users };
-  }
-
-  async issueCode(userId: string, adminId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true, emailVerificationRequestedAt: true, isActive: true } });
-    if (!user?.isActive || !user.emailVerificationRequestedAt) throw new NotFoundException('No pending email verification request was found.');
-    if (user.emailVerifiedAt) throw new ConflictException('This email address is already verified.');
+    const apiKey = this.config.get<string>('RESEND_API_KEY');
+    const from = this.config.get<string>('EMAIL_FROM');
+    if (!apiKey || !from) {
+      throw new BadGatewayException('Email delivery is not configured yet. Please contact marketplace support.');
+    }
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const now = new Date();
-    await this.prisma.emailVerificationToken.create({ data: { userId, issuedById: adminId, tokenHash: this.digest(code), expiresAt: new Date(now.getTime() + 10 * 60 * 1000), attempts: 0 } });
-    return { code, email: user.email, expiresInSeconds: 600, message: 'Send this code to the seller using the marketplace mailbox. It is shown only once.' };
+    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+    const token = await this.prisma.emailVerificationToken.create({
+      data: { userId, issuedById: null, tokenHash: this.digest(code), expiresAt },
+      select: { id: true },
+    });
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from,
+          to: [user.email],
+          subject: 'Verify your NexaMarket email address',
+          text: 'Your NexaMarket verification code is ' + code + '. It expires in 10 minutes. If you did not request this code, you can ignore this email.',
+          html: '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#172033"><h2>Verify your NexaMarket email</h2><p>Use this one-time code to verify your registered email address:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f2f5f9;border-radius:12px;text-align:center">' + code + '</div><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p></div>',
+        }),
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({})) as { message?: string };
+        throw new Error(failure.message || 'Email provider rejected the message.');
+      }
+      await this.prisma.user.updateMany({
+        where: { id: userId, emailVerifiedAt: null },
+        data: { emailVerificationRequestedAt: now },
+      });
+    } catch {
+      await this.prisma.emailVerificationToken.deleteMany({ where: { id: token.id, consumedAt: null } });
+      throw new BadGatewayException('NexaMarket could not send the verification email. Please try again shortly.');
+    }
+    return { message: 'A verification code has been sent to your registered email address. It expires in 10 minutes.', sent: true, expiresInSeconds: 600 };
   }
 
   async confirm(userId: string, code: string) {
