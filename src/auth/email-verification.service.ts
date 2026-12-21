@@ -35,16 +35,13 @@ export class EmailVerificationService {
     return { items: users };
   }
 
-  async issueCode(userId: string) {
+  async issueCode(userId: string, adminId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true, emailVerificationRequestedAt: true, isActive: true } });
     if (!user?.isActive || !user.emailVerificationRequestedAt) throw new NotFoundException('No pending email verification request was found.');
     if (user.emailVerifiedAt) throw new ConflictException('This email address is already verified.');
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.emailVerificationToken.deleteMany({ where: { userId, consumedAt: null } }),
-      this.prisma.emailVerificationToken.create({ data: { userId, tokenHash: this.digest(code), expiresAt: new Date(now.getTime() + 10 * 60 * 1000), attempts: 0 } }),
-    ]);
+    await this.prisma.emailVerificationToken.create({ data: { userId, issuedById: adminId, tokenHash: this.digest(code), expiresAt: new Date(now.getTime() + 10 * 60 * 1000), attempts: 0 } });
     return { code, email: user.email, expiresInSeconds: 600, message: 'Send this code to the seller using the marketplace mailbox. It is shown only once.' };
   }
 
