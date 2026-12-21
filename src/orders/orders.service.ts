@@ -461,7 +461,7 @@ export class OrdersService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async listForAdmin(filters: { status?: string; query?: string; page?: string; limit?: string } = {}) {
+  async listForAdmin(filters: { status?: string; paymentStatus?: string; from?: string; to?: string; query?: string; page?: string; limit?: string } = {}) {
     const status = filters.status?.trim();
     const query = filters.query?.trim().slice(0, 120);
     const page = Number.parseInt(filters.page || '1', 10);
@@ -469,7 +469,31 @@ export class OrdersService {
     if (!Number.isSafeInteger(page) || page < 1) throw new BadRequestException('Page must be a positive integer.');
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('Limit must be between 1 and 100.');
 
+    const paymentStatus = filters.paymentStatus?.trim().toUpperCase();
+    if (paymentStatus && paymentStatus !== 'ALL' && !Object.values(PaymentStatus).includes(paymentStatus as PaymentStatus)) {
+      throw new BadRequestException('Invalid payment status filter.');
+    }
+    const parseDate = (value: string | undefined, label: string) => {
+      if (!value) return undefined;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException(`Invalid ${label} date. Use YYYY-MM-DD.`);
+      const parsed = new Date(`${value}T00:00:00.000Z`);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+        throw new BadRequestException(`Invalid ${label} date. Use a real calendar date.`);
+      }
+      return parsed;
+    };
+    const fromDate = parseDate(filters.from, 'start');
+    const toDate = parseDate(filters.to, 'end');
+    if (fromDate && toDate && fromDate > toDate) throw new BadRequestException('Start date cannot be after end date.');
+
     const where: Prisma.OrderWhereInput = {};
+    if (paymentStatus && paymentStatus !== 'ALL') where.payment = { is: { status: paymentStatus as PaymentStatus } };
+    if (fromDate || toDate) {
+      where.createdAt = {
+        ...(fromDate ? { gte: fromDate } : {}),
+        ...(toDate ? { lt: new Date(toDate.getTime() + 24 * 60 * 60 * 1000) } : {}),
+      };
+    }
     if (status && status !== 'ALL') {
       if (!Object.values(OrderStatus).includes(status as OrderStatus)) throw new BadRequestException('Invalid order status filter.');
       where.status = status as OrderStatus;
