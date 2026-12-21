@@ -10,10 +10,12 @@ import { Roles } from './decorators/roles.decorator';
 import { UserRole } from '@prisma/client';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { ChangeAdminPasswordDto } from './dto/change-admin-password.dto';
+import { EmailVerificationService } from './email-verification.service';
+import { ConfirmEmailVerificationDto } from './dto/confirm-email-verification.dto';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService) {}
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -33,6 +35,20 @@ export class AuthController {
     @Headers('x-admin-bootstrap-secret') secret?: string,
   ) {
     return this.auth.bootstrapFirstAdmin(req.user.id, secret);
+  }
+
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('email-verification/request')
+  requestEmailVerification(@Req() req: { user: { id: string } }) {
+    return this.emailVerification.request(req.user.id);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('email-verification/confirm')
+  @HttpCode(HttpStatus.OK)
+  confirmEmailVerification(@Body() dto: ConfirmEmailVerificationDto) {
+    return this.emailVerification.confirm(dto.token);
   }
 
   @Patch('preferences')
