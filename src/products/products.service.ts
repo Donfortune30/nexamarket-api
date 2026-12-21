@@ -189,20 +189,59 @@ export class ProductsService {
     const changesListingContent =
       dto.name != null || dto.description !== undefined ||
       dto.categoryId !== undefined || dto.price != null || dto.images !== undefined;
-    return this.prisma.product.update({
-      where: { id: productId },
-      data: {
-        ...(dto.name != null ? { name: dto.name.trim() } : {}),
-        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
-        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
-        ...(dto.price != null ? { price: dto.price } : {}),
-        ...(dto.stock != null ? { stock: dto.stock } : {}),
-        ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
-        ...(dto.status === 'DRAFT' || (existing.status === ProductStatus.ACTIVE && changesListingContent)
-          ? { status: ProductStatus.DRAFT } : {}),
-      },
-      include: productRelations,
-    });
+    const needsReview = existing.status === ProductStatus.ACTIVE && changesListingContent;
+    if (!needsReview) {
+      return this.prisma.product.update({
+        where: { id: productId },
+        data: {
+          ...(dto.name != null ? { name: dto.name.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
+          ...(dto.price != null ? { price: dto.price } : {}),
+          ...(dto.stock != null ? { stock: dto.stock } : {}),
+          ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+          ...(dto.status === 'DRAFT' ? { status: ProductStatus.DRAFT } : {}),
+        },
+        include: productRelations,
+      });
+    }
+
+    return this.prisma.$transaction(async tx => {
+      const changed = await tx.product.updateMany({
+        where: { id: productId, vendorId: vendor.id, status: ProductStatus.ACTIVE },
+        data: {
+          ...(dto.name != null ? { name: dto.name.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
+          ...(dto.price != null ? { price: dto.price } : {}),
+          ...(dto.stock != null ? { stock: dto.stock } : {}),
+          ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+          status: ProductStatus.DRAFT,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new ConflictException('This listing changed while you were editing it. Refresh and try again.');
+      }
+      await tx.productModerationHistory.create({
+        data: {
+          productId,
+          fromStatus: ProductStatus.ACTIVE,
+          toStatus: ProductStatus.DRAFT,
+          note: 'Seller changed listing content; administrator review is required before republication.',
+          changedById: ownerId,
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: ownerId,
+          type: 'PRODUCT_RESUBMITTED_FOR_REVIEW',
+          title: 'Product changes submitted for review',
+          message: 'Your updated product listing is saved as a draft and must be approved by a marketplace administrator before it appears publicly again.',
+          href: '/vendor/products',
+        },
+      });
+      return tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async updateStock(ownerId: string, productId: string, stock: number) {

@@ -17,18 +17,35 @@ test('seller cannot publish a product during creation even when ACTIVE is reques
   assert.equal(result.status, 'DRAFT');
 });
 
-test('seller content edits automatically return an active listing to draft for re-review', async () => {
+test('seller content edits atomically return active listing to draft, audit the actor and notify seller', async () => {
   let updateArgs;
+  let history;
+  let notification;
+  const tx = {
+    product: {
+      updateMany: async args => { updateArgs = args; return { count: 1 }; },
+      findUniqueOrThrow: async () => ({ id: 'product-1', status: 'DRAFT' }),
+    },
+    productModerationHistory: { create: async args => { history = args.data; } },
+    notification: { create: async args => { notification = args.data; } },
+  };
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
-    product: {
-      findFirst: async () => ({ id: 'product-1', status: 'ACTIVE' }),
-      update: async args => { updateArgs = args; return { id: 'product-1', status: args.data.status ?? 'ACTIVE' }; },
+    product: { findFirst: async () => ({ id: 'product-1', status: 'ACTIVE' }) },
+    $transaction: async (callback, options) => {
+      assert.equal(options.isolationLevel, 'Serializable');
+      return callback(tx);
     },
   };
   const result = await new ProductsService(prisma).updateForVendor('seller-1', 'product-1', { price: 125 });
   assert.equal(updateArgs.data.price, 125);
   assert.equal(updateArgs.data.status, 'DRAFT');
+  assert.deepEqual(updateArgs.where, { id: 'product-1', vendorId: 'vendor-1', status: 'ACTIVE' });
+  assert.equal(history.fromStatus, 'ACTIVE');
+  assert.equal(history.toStatus, 'DRAFT');
+  assert.equal(history.changedById, 'seller-1');
+  assert.equal(notification.userId, 'seller-1');
+  assert.equal(notification.type, 'PRODUCT_RESUBMITTED_FOR_REVIEW');
   assert.equal(result.status, 'DRAFT');
 });
 
