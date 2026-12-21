@@ -133,20 +133,35 @@ export class ProductsService {
       .slice(0, 70);
     const slug = `${baseSlug || 'product'}-${randomBytes(3).toString('hex')}`;
 
-    return this.prisma.product.create({
-      data: {
-        vendorId: vendor.id,
-        name: dto.name.trim(),
-        slug,
-        description: dto.description?.trim() || null,
-        categoryId: dto.categoryId || null,
-        price: dto.price,
-        stock: dto.stock,
-        images: dto.images ?? [],
-        // Sellers may save drafts; only an administrator can publish a listing.
-        status: ProductStatus.DRAFT,
-      },
-      include: productRelations,
+    return this.prisma.$transaction(async tx => {
+      const product = await tx.product.create({
+        data: {
+          vendorId: vendor.id,
+          name: dto.name.trim(),
+          slug,
+          description: dto.description?.trim() || null,
+          categoryId: dto.categoryId || null,
+          price: dto.price,
+          stock: dto.stock,
+          images: dto.images ?? [],
+          // Sellers may save drafts; only an administrator can publish a listing.
+          status: ProductStatus.DRAFT,
+        },
+        include: productRelations,
+      });
+      await tx.productStockAdjustment.create({
+        data: {
+          productId: product.id,
+          vendorId: vendor.id,
+          previousStock: 0,
+          newStock: dto.stock,
+          quantityDelta: dto.stock,
+          changedById: ownerId,
+          actorRole: 'VENDOR',
+          reason: 'Initial stock entered when product was created.',
+        },
+      });
+      return product;
     });
   }
 
@@ -166,7 +181,10 @@ export class ProductsService {
         orderBy: { updatedAt: 'desc' },
         skip,
         take: limit,
-        include: { category: { select: { id: true, name: true, slug: true } } },
+        include: {
+          category: { select: { id: true, name: true, slug: true } },
+          stockAdjustments: { orderBy: { createdAt: 'desc' }, take: 10 },
+        },
       }),
       this.prisma.product.count({ where }),
     ]);
@@ -244,18 +262,42 @@ export class ProductsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async updateStock(ownerId: string, productId: string, stock: number) {
+  async updateStock(ownerId: string, productId: string, stock: number, reason?: string) {
     const vendor = await this.approvedVendor(ownerId);
-    const existing = await this.prisma.product.findFirst({
-      where: { id: productId, vendorId: vendor.id },
-      select: { id: true },
-    });
-    if (!existing) throw new NotFoundException('Product not found in your store.');
-    return this.prisma.product.update({
-      where: { id: productId },
-      data: { stock },
-      select: { id: true, name: true, stock: true, updatedAt: true },
-    });
+    const cleanReason = reason?.trim();
+    if (reason !== undefined && (!cleanReason || cleanReason.length < 3)) {
+      throw new BadRequestException('Stock adjustment reason must contain at least 3 characters.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const existing = await tx.product.findFirst({
+        where: { id: productId, vendorId: vendor.id },
+        select: { id: true, name: true, stock: true },
+      });
+      if (!existing) throw new NotFoundException('Product not found in your store.');
+      const changed = await tx.product.updateMany({
+        where: { id: productId, vendorId: vendor.id, stock: existing.stock },
+        data: { stock },
+      });
+      if (changed.count !== 1) throw new ConflictException('Stock changed in another session. Refresh and try again.');
+      if (stock !== existing.stock) {
+        await tx.productStockAdjustment.create({
+          data: {
+            productId,
+            vendorId: vendor.id,
+            previousStock: existing.stock,
+            newStock: stock,
+            quantityDelta: stock - existing.stock,
+            changedById: ownerId,
+            actorRole: 'VENDOR',
+            reason: cleanReason || 'Seller stock adjustment.',
+          },
+        });
+      }
+      return tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { id: true, name: true, stock: true, updatedAt: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async archiveForVendor(ownerId: string, productId: string) {
