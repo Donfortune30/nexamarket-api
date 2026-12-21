@@ -50,7 +50,7 @@ export class AuthController {
   @Post('admin/email-verification-requests/:userId/issue')
   @Roles(UserRole.ADMIN)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  issueEmailVerificationCode(@Param('userId') userId: string) { return this.emailVerification.issueCode(userId); }
+  issueEmailVerificationCode(@Req() req: { user: { id: string } }, @Param('userId') userId: string) { return this.emailVerification.issueCode(userId, req.user.id); }
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('email-verification/confirm')
