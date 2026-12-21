@@ -96,6 +96,7 @@ test('seller fulfilment cannot overwrite a parent order that becomes terminal be
         updateMany: async () => ({ count: 1 }),
         findMany: async () => [{ status: 'SHIPPED' }],
       },
+      vendorOrderStatusHistory: { create: async () => ({}) },
       order: {
         updateMany: async args => { parentUpdate = args; return { count: 0 }; },
       },
