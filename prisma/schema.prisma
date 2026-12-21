@@ -166,7 +166,6 @@ model Vendor {
   products        Product[]
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
-  operationalCases OrderOperationalCase[]
   statusHistory   VendorStatusHistory[]
   ledgerEntries   VendorLedgerEntry[]
   businessVerification VendorBusinessVerification?
@@ -238,6 +237,7 @@ model Order {
   shippingAddress Json
   items           OrderItem[]
   vendorOrders    VendorOrder[]
+  operationalCases OrderOperationalCase[]
   idempotencyKey  String?     @unique
   paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
