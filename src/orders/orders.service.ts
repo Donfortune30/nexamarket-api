@@ -9,6 +9,7 @@ import { OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, Vendo
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { normalizeShippingState } from '../shipping/shipping-destination';
 
 const orderInclude = {
   items: {
@@ -168,7 +169,7 @@ export class OrdersService {
 
         const shippingDestination = {
           country: { equals: shippingAddress.country, mode: 'insensitive' as const },
-          state: { equals: shippingAddress.state, mode: 'insensitive' as const },
+          state: { equals: normalizeShippingState(shippingAddress.country, shippingAddress.state), mode: 'insensitive' as const },
           isActive: true,
         };
         // A city-specific rate takes precedence; otherwise use the state-wide rate.

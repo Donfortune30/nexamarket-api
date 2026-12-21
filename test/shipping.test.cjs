@@ -7,6 +7,14 @@ const root = path.join(__dirname, '..');
 const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
 const service = fs.readFileSync(path.join(root, 'src/shipping/shipping.service.ts'), 'utf8');
 const orders = fs.readFileSync(path.join(root, 'src/orders/orders.service.ts'), 'utf8');
+const destination = fs.readFileSync(path.join(root, 'src/shipping/shipping-destination.ts'), 'utf8');
+
+test('Nigerian state labels match canonical state-wide shipping rates', () => {
+  assert.match(destination, /normalizeShippingState/);
+  assert.ok(destination.includes('replace(/\\s+state$/i'));
+  assert.match(service, /normalizeShippingState\(country/);
+  assert.match(orders, /normalizeShippingState\(shippingAddress\.country, shippingAddress\.state\)/);
+});
 
 test('shipping rates are configurable and indexed by destination', () => {
   assert.match(schema, /model ShippingRate/);
