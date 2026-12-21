@@ -54,7 +54,7 @@ test('checkout records an inventory reservation in the same transaction as stock
     userId: 'seller-1',
     type: 'LOW_STOCK',
     title: 'Product stock is running low',
-    message: 'Test item has 6 unit(s) remaining after a customer order. Replenish your inventory to avoid missed orders.',
+    message: 'Test item has 5 unit(s) remaining after a customer order. Replenish your inventory to avoid missed orders.',
     href: '/vendor/products',
   }]);
   assert.deepEqual(movementBatch[0], {
