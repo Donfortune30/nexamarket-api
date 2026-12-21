@@ -554,7 +554,6 @@ export class VendorsService {
           legalBusinessName: dto.legalBusinessName.trim(),
           cacRegistrationNumber: dto.cacRegistrationNumber.trim().toUpperCase(),
           businessAddress: dto.businessAddress.trim(),
-          documentPath: path,
           status: BusinessVerificationStatus.PENDING,
           submittedAt: new Date(),
           reviewedAt: null,
