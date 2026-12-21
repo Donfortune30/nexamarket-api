@@ -153,7 +153,7 @@ export class AuthService {
     }
     return this.jwt.signAsync(
       { sub: userId, role },
-      { secret, expiresIn: '15m', issuer: 'nexamarket-api', audience: 'nexamarket-web' },
+      { secret, expiresIn: '7d', issuer: 'nexamarket-api', audience: 'nexamarket-web' },
     );
   }
 }
