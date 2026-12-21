@@ -52,6 +52,16 @@ export class BusinessVerificationStorageService {
     return { path, bucket: BUCKET };
   }
 
+  async exists(path: string) {
+    const { base, key } = this.configuration();
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    const response = await fetch(`${base}/storage/v1/object/info/${BUCKET}/${encoded}`, {
+      headers: { Authorization: `Bearer ${key}`, apikey: key },
+    }).catch(() => null);
+    if (!response) throw new ServiceUnavailableException('Private document storage could not be reached.');
+    return response.ok;
+  }
+
   async signedDownloadUrl(path: string) {
     const { base, key } = this.configuration();
     const encoded = path.split('/').map(encodeURIComponent).join('/');
