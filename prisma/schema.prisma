@@ -105,6 +105,7 @@ model User {
   preferredLanguage String  @default("en")
   preferredCurrency String  @default("NGN")
   emailVerifiedAt DateTime?
+  emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   termsAcceptedAt DateTime?
   termsVersion     String?
@@ -619,6 +620,7 @@ model EmailVerificationToken {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String   @unique
+  attempts  Int      @default(0)
   expiresAt DateTime
   consumedAt DateTime?
   createdAt DateTime @default(now())
@@ -632,7 +634,7 @@ model VendorBusinessVerification {
   legalBusinessName     String   @db.VarChar(160)
   cacRegistrationNumber String   @db.VarChar(40)
   businessAddress       String   @db.VarChar(300)
-  documentPath          String   @db.VarChar(500)
+  documentPath          String?  @db.VarChar(500)
   status                BusinessVerificationStatus @default(PENDING)
   submittedAt           DateTime @default(now())
   reviewedAt            DateTime?
