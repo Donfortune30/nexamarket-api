@@ -11,7 +11,7 @@ const destination = fs.readFileSync(path.join(root, 'src/shipping/shipping-desti
 
 test('Nigerian state labels match canonical state-wide shipping rates', () => {
   assert.match(destination, /normalizeShippingState/);
-  assert.match(destination, /\\\\s\+state\$/i);
+  assert.ok(destination.includes('replace(/\\s+state$/i'));
   assert.match(service, /normalizeShippingState\(country/);
   assert.match(orders, /normalizeShippingState\(shippingAddress\.country, shippingAddress\.state\)/);
 });
