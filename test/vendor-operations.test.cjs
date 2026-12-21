@@ -169,7 +169,7 @@ test('admin approval and rejection notify seller with outcome and review guidanc
       notification: { create: async args => { notification = args.data; } },
     };
     const prisma = {
-      vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING' }) },
+      vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'PENDING', owner: { emailVerifiedAt: new Date() }, businessVerification: { status: 'VERIFIED' } }) },
       $transaction: async callback => callback(tx),
     };
     const result = await new VendorsService(prisma).review('admin-1', 'vendor-1', {
