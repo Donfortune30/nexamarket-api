@@ -3,9 +3,10 @@ import { CategoriesController } from './categories.controller';
 import { ProductsController } from './products.controller';
 import { VendorProductsController } from './vendor-products.controller';
 import { ProductsService } from './products.service';
+import { CategoriesService } from './categories.service';
 
 @Module({
   controllers: [ProductsController, VendorProductsController, CategoriesController],
-  providers: [ProductsService],
+  providers: [ProductsService, CategoriesService],
 })
 export class ProductsModule {}
