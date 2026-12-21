@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomInt } from 'node:crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -48,20 +48,32 @@ export class EmailVerificationService {
     return { code, email: user.email, expiresInSeconds: 600, message: 'Send this code to the seller using the marketplace mailbox. It is shown only once.' };
   }
 
-  async confirm(code: string) {
+  async confirm(userId: string, code: string) {
     if (!/^\d{6}$/.test(code)) throw new BadRequestException('The verification code is invalid or has expired.');
-    const tokenHash = this.digest(code);
-    const record = await this.prisma.emailVerificationToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, consumedAt: true, attempts: true } });
     const now = new Date();
-    if (!record || record.consumedAt || record.expiresAt <= now || record.attempts >= 5) throw new BadRequestException('The verification code is invalid or has expired.');
-    await this.prisma.$transaction(async tx => {
-      const attempt = await tx.emailVerificationToken.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } }, data: { attempts: { increment: 1 } } });
-      if (attempt.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
-      const consumed = await tx.emailVerificationToken.updateMany({ where: { id: record.id, tokenHash, consumedAt: null, expiresAt: { gt: now }, attempts: { lte: 5 } }, data: { consumedAt: now } });
-      if (consumed.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
-      await tx.user.updateMany({ where: { id: record.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
-      await tx.emailVerificationToken.deleteMany({ where: { userId: record.userId, id: { not: record.id } } });
+    const record = await this.prisma.emailVerificationToken.findFirst({
+      where: { userId, consumedAt: null, expiresAt: { gt: now } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, tokenHash: true, attempts: true, expiresAt: true },
     });
+    if (!record || record.attempts >= 5) throw new BadRequestException('The verification code is invalid or has expired.');
+    const attempt = await this.prisma.emailVerificationToken.updateMany({
+      where: { id: record.id, userId, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (attempt.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
+    const expected = Buffer.from(record.tokenHash, 'hex');
+    const supplied = Buffer.from(this.digest(code), 'hex');
+    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+      throw new BadRequestException('The verification code is invalid or has expired.');
+    }
+    const consumed = await this.prisma.emailVerificationToken.updateMany({
+      where: { id: record.id, userId, consumedAt: null, expiresAt: { gt: now }, attempts: { lte: 5 } },
+      data: { consumedAt: now },
+    });
+    if (consumed.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
+    await this.prisma.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+    await this.prisma.emailVerificationToken.deleteMany({ where: { userId, id: { not: record.id } } });
     return { message: 'Your email address has been verified successfully.' };
   }
 }
