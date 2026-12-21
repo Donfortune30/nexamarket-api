@@ -41,7 +41,7 @@ test('admin issues a one-time hashed code and seller consumes it once', async ()
   };
   const config = { get: () => 'x'.repeat(40) };
   const service = new EmailVerificationService(prisma, config);
-  const issued = await service.issueCode('user-1');
+  const issued = await service.issueCode('user-1', 'admin-1');
   assert.match(issued.code, /^\d{6}$/);
   assert.equal(stored.tokenHash.length, 64);
   assert.notEqual(stored.tokenHash, issued.code);
@@ -64,5 +64,5 @@ test('email verification rejects malformed and expired codes', async () => {
 test('admin cannot issue a code without a seller request', async () => {
   const prisma = { user: { findUnique: async () => null } };
   const service = new EmailVerificationService(prisma, { get: () => 'x'.repeat(40) });
-  await assert.rejects(service.issueCode('missing'), error => error instanceof NotFoundException);
+  await assert.rejects(service.issueCode('missing', 'admin-1'), error => error instanceof NotFoundException);
 });
