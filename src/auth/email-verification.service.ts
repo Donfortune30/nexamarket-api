@@ -70,7 +70,6 @@ export class EmailVerificationService {
     });
     if (consumed.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
     await this.prisma.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
-    await this.prisma.emailVerificationToken.deleteMany({ where: { userId, id: { not: record.id } } });
     return { message: 'Your email address has been verified successfully.' };
   }
 }
