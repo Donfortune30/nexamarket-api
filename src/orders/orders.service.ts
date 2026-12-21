@@ -487,7 +487,7 @@ export class OrdersService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.order.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: limit, include: {
         customer: { select: { firstName: true, lastName: true, email: true } },
-        payment: { select: { status: true, provider: true } },
+        payment: { select: { id: true, status: true, provider: true, amount: true, currency: true, verifiedAt: true } },
         vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } } } },
       } }),
       this.prisma.order.count({ where }),
