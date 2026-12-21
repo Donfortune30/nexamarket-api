@@ -7,7 +7,10 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
@@ -16,6 +19,8 @@ import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
 import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
 import { ResubmitVendorApplicationDto } from './dto/resubmit-vendor-application.dto';
+import { SubmitBusinessVerificationDto } from './dto/submit-business-verification.dto';
+import { ReviewBusinessVerificationDto } from './dto/review-business-verification.dto';
 import { VendorsService } from './vendors.service';
 
 @Controller('vendors')
@@ -34,6 +39,28 @@ export class VendorsController {
     return this.vendors.resubmitRejectedApplication(req.user.id, dto);
   }
 
+  @Get('business-verification')
+  @Roles(UserRole.CUSTOMER, UserRole.VENDOR)
+  getBusinessVerification(@Req() req: { user: { id: string } }) {
+    return this.vendors.getBusinessVerification(req.user.id);
+  }
+
+  @Post('business-verification/document')
+  @Roles(UserRole.CUSTOMER, UserRole.VENDOR)
+  @UseInterceptors(FileInterceptor('document', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  uploadBusinessDocument(
+    @Req() req: { user: { id: string } },
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; size: number },
+  ) {
+    return this.vendors.uploadBusinessDocument(req.user.id, file);
+  }
+
+  @Post('business-verification')
+  @Roles(UserRole.CUSTOMER, UserRole.VENDOR)
+  submitBusinessVerification(@Req() req: { user: { id: string } }, @Body() dto: SubmitBusinessVerificationDto) {
+    return this.vendors.submitBusinessVerification(req.user.id, dto);
+  }
+
   @Get('dashboard')
   @Roles(UserRole.VENDOR)
   getDashboard(@Req() req: { user: { id: string } }) {
@@ -49,6 +76,24 @@ export class VendorsController {
   @Roles(UserRole.ADMIN)
   listApplications(@Query() query: Record<string, string | undefined>) {
     return this.vendors.listApplications(query);
+  }
+
+  @Get('admin/business-verifications')
+  @Roles(UserRole.ADMIN)
+  listBusinessVerifications(@Query() query: Record<string, string | undefined>) {
+    return this.vendors.listBusinessVerifications(query);
+  }
+
+  @Get('admin/business-verifications/:id/document')
+  @Roles(UserRole.ADMIN)
+  getBusinessDocument(@Param('id') id: string) {
+    return this.vendors.getBusinessDocumentUrl(id);
+  }
+
+  @Patch('admin/business-verifications/:id/review')
+  @Roles(UserRole.ADMIN)
+  reviewBusinessVerification(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body() dto: ReviewBusinessVerificationDto) {
+    return this.vendors.reviewBusinessVerification(req.user.id, id, dto);
   }
 
   @Patch('admin/:id/profile')
