@@ -34,7 +34,8 @@ test('email verification stores only a hash and consumes a valid token once', as
       create: async args => { stored = args.data; return stored; },
       findUnique: async () => ({ id: 'token-1', userId: 'user-1', expiresAt: new Date(Date.now() + 60_000), consumedAt: null }),
     },
-    $transaction: async callback => callback({
+    $transaction: async operation => {
+      const tx = {
       emailVerificationToken: {
         updateMany: async args => {
           assert.equal(args.where.consumedAt, null);
@@ -44,7 +45,9 @@ test('email verification stores only a hash and consumes a valid token once', as
         deleteMany: async () => ({ count: 0 }),
       },
       user: { updateMany: async () => { userVerified++; return { count: 1 }; } },
-    }),
+      };
+      return Array.isArray(operation) ? Promise.all(operation) : operation(tx);
+    },
   };
   const config = { get: key => ({ RESEND_API_KEY: 'test-key', EMAIL_FROM: 'NexaMarket <verify@example.com>', WEB_ORIGIN: 'https://nexamarket-web.onrender.com' })[key] };
   try {
