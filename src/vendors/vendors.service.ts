@@ -527,13 +527,6 @@ export class VendorsService {
 
   async submitBusinessVerification(userId: string, dto: SubmitBusinessVerificationDto) {
     const vendor = await this.verifiedApplicant(userId);
-    const path = dto.documentPath.trim();
-    if (!path.startsWith(`${vendor.id}/`) || path.includes('..') || path.includes('\\') || path.startsWith('/')) {
-      throw new BadRequestException('The uploaded business document reference is invalid.');
-    }
-    if (!this.businessStorage || !(await this.businessStorage.exists(path))) {
-      throw new BadRequestException('Upload the CAC document before submitting business verification.');
-    }
     const existing = await this.prisma.vendorBusinessVerification.findUnique({
       where: { vendorId: vendor.id }, select: { id: true, status: true },
     });
@@ -548,7 +541,6 @@ export class VendorsService {
           legalBusinessName: dto.legalBusinessName.trim(),
           cacRegistrationNumber: dto.cacRegistrationNumber.trim().toUpperCase(),
           businessAddress: dto.businessAddress.trim(),
-          documentPath: path,
           status: BusinessVerificationStatus.PENDING,
           submittedAt: new Date(),
           history: { create: {
@@ -586,7 +578,7 @@ export class VendorsService {
           userId,
           type: 'BUSINESS_VERIFICATION_SUBMITTED',
           title: 'Business verification submitted',
-          message: 'Your CAC business details and private document have been submitted for manual review.',
+          message: 'Your CAC registration details have been submitted for manual review.',
           href: '/vendor',
         },
       });
@@ -622,15 +614,6 @@ export class VendorsService {
     return { items, total, page, limit, pages: Math.ceil(total / limit) };
   }
 
-  async getBusinessDocumentUrl(verificationId: string) {
-    if (!this.businessStorage) throw new ForbiddenException('Private document storage is unavailable.');
-    const record = await this.prisma.vendorBusinessVerification.findUnique({
-      where: { id: verificationId }, select: { documentPath: true },
-    });
-    if (!record) throw new NotFoundException('Business verification record not found.');
-    return { url: await this.businessStorage.signedDownloadUrl(record.documentPath), expiresInSeconds: 300 };
-  }
-
   async reviewBusinessVerification(adminId: string, verificationId: string, dto: ReviewBusinessVerificationDto) {
     const current = await this.prisma.vendorBusinessVerification.findUnique({
       where: { id: verificationId }, select: { id: true, status: true, vendorId: true, vendor: { select: { ownerId: true } } },
@@ -659,7 +642,7 @@ export class VendorsService {
           type: `BUSINESS_VERIFICATION_${nextStatus}`,
           title: nextStatus === BusinessVerificationStatus.VERIFIED ? 'Business verification approved' : nextStatus === BusinessVerificationStatus.NEEDS_CORRECTION ? 'Business details need correction' : 'Business verification rejected',
           message: nextStatus === BusinessVerificationStatus.VERIFIED
-            ? 'Your CAC business evidence has been verified. Your seller application can now proceed to its final review.'
+            ? 'Your CAC business details have been checked against official records. Your seller application can now proceed to its final review.'
             : note || 'Please review your business verification and contact marketplace support if you need assistance.',
           href: '/vendor',
         },
