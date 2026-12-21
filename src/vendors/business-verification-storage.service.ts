@@ -34,6 +34,8 @@ export class BusinessVerificationStorageService {
 
     const { base, key } = this.configuration();
     const path = `${vendorId}/${randomUUID()}.${signature.extension}`;
+    const body = new Uint8Array(file.buffer.byteLength);
+    body.set(file.buffer);
     const response = await fetch(`${base}/storage/v1/object/${BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`, {
       method: 'POST',
       headers: {
@@ -42,7 +44,7 @@ export class BusinessVerificationStorageService {
         'Content-Type': file.mimetype,
         'x-upsert': 'false',
       },
-      body: file.buffer,
+      body: body.buffer,
     }).catch(() => null);
     if (!response?.ok) {
       throw new ServiceUnavailableException('The private document could not be stored. Please try again.');
