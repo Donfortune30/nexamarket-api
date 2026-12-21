@@ -28,7 +28,8 @@ test('admin issues a one-time hashed code and seller consumes it once', async ()
     emailVerificationToken: {
       deleteMany: async () => ({ count: 0 }),
       create: async args => { stored = args.data; },
-      findUnique: async () => ({ id: 'token-1', userId: 'user-1', expiresAt: new Date(Date.now() + 60_000), consumedAt: null, attempts: 0 }),
+      findFirst: async () => ({ id: 'token-1', userId: 'user-1', tokenHash: stored.tokenHash, expiresAt: new Date(Date.now() + 60_000), consumedAt: null, attempts: 0 }),
+      updateMany: async () => ({ count: 1 }),
       updateMany: async () => ({ count: 1 }),
     },
     $transaction: async operation => {
@@ -46,14 +47,14 @@ test('admin issues a one-time hashed code and seller consumes it once', async ()
   assert.equal(stored.tokenHash.length, 64);
   assert.notEqual(stored.tokenHash, issued.code);
   assert.equal(stored.attempts, 0);
-  await service.confirm(issued.code);
+  await service.confirm('user-1', issued.code);
   assert.equal(verified, 1);
 });
 
 test('email verification rejects malformed and expired codes', async () => {
   const prisma = {
     emailVerificationToken: {
-      findUnique: async () => ({ id: 'token-1', userId: 'user-1', expiresAt: new Date(Date.now() - 1000), consumedAt: null, attempts: 0 }),
+      findFirst: async () => ({ id: 'token-1', userId: 'user-1', tokenHash: 'a'.repeat(64), expiresAt: new Date(Date.now() - 1000), consumedAt: null, attempts: 0 }),
     },
   };
   const service = new EmailVerificationService(prisma, { get: () => 'x'.repeat(40) });
