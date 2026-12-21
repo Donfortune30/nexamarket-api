@@ -4,8 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
+import { BusinessVerificationStatus, OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -13,6 +14,9 @@ import { ReviewVendorDto } from './dto/review-vendor.dto';
 import { ManageVendorStatusDto } from './dto/manage-vendor-status.dto';
 import { UpdateVendorProfileDto } from './dto/update-vendor-profile.dto';
 import { ResubmitVendorApplicationDto } from './dto/resubmit-vendor-application.dto';
+import { SubmitBusinessVerificationDto } from './dto/submit-business-verification.dto';
+import { ReviewBusinessVerificationDto } from './dto/review-business-verification.dto';
+import { BusinessVerificationStorageService } from './business-verification-storage.service';
 
 const vendorOwnerSelect = {
   id: true,
@@ -24,7 +28,10 @@ const vendorOwnerSelect = {
 
 @Injectable()
 export class VendorsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly businessStorage?: BusinessVerificationStorageService,
+  ) {}
 
   async apply(userId: string, dto: ApplyVendorDto) {
     const existing = await this.prisma.vendor.findUnique({ where: { ownerId: userId } });
@@ -487,10 +494,182 @@ export class VendorsService {
     };
   }
 
+
+  async getBusinessVerification(userId: string) {
+    const vendor = await this.prisma.vendor.findUnique({
+      where: { ownerId: userId },
+      select: { id: true, businessVerification: true },
+    });
+    if (!vendor) throw new NotFoundException('Vendor application not found.');
+    return vendor.businessVerification ?? { status: 'NOT_SUBMITTED' };
+  }
+
+  private async verifiedApplicant(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId }, select: { emailVerifiedAt: true, isActive: true },
+    });
+    if (!user?.isActive) throw new ForbiddenException('An active account is required.');
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException('Verify your account email before submitting business documents.');
+    }
+    const vendor = await this.prisma.vendor.findUnique({
+      where: { ownerId: userId }, select: { id: true },
+    });
+    if (!vendor) throw new NotFoundException('Vendor application not found.');
+    return vendor;
+  }
+
+  async uploadBusinessDocument(userId: string, file: { buffer: Buffer; mimetype: string; size: number }) {
+    const vendor = await this.verifiedApplicant(userId);
+    if (!this.businessStorage) throw new ForbiddenException('Private document storage is unavailable.');
+    return this.businessStorage.upload(vendor.id, file);
+  }
+
+  async submitBusinessVerification(userId: string, dto: SubmitBusinessVerificationDto) {
+    const vendor = await this.verifiedApplicant(userId);
+    const path = dto.documentPath.trim();
+    if (!path.startsWith(`${vendor.id}/`) || path.includes('..') || path.includes('\\\\') || path.startsWith('/')) {
+      throw new BadRequestException('The uploaded business document reference is invalid.');
+    }
+    const existing = await this.prisma.vendorBusinessVerification.findUnique({
+      where: { vendorId: vendor.id }, select: { id: true, status: true },
+    });
+    if (existing?.status === BusinessVerificationStatus.VERIFIED) {
+      throw new ConflictException('This business has already been verified.');
+    }
+    const saved = await this.prisma.$transaction(async tx => {
+      const record = await tx.vendorBusinessVerification.upsert({
+        where: { vendorId: vendor.id },
+        create: {
+          vendorId: vendor.id,
+          legalBusinessName: dto.legalBusinessName.trim(),
+          cacRegistrationNumber: dto.cacRegistrationNumber.trim().toUpperCase(),
+          businessAddress: dto.businessAddress.trim(),
+          documentPath: path,
+          status: BusinessVerificationStatus.PENDING,
+          submittedAt: new Date(),
+          history: { create: {
+            fromStatus: null,
+            toStatus: BusinessVerificationStatus.PENDING,
+            note: 'CAC business verification submitted by seller',
+            changedById: userId,
+          } },
+        },
+        update: {
+          legalBusinessName: dto.legalBusinessName.trim(),
+          cacRegistrationNumber: dto.cacRegistrationNumber.trim().toUpperCase(),
+          businessAddress: dto.businessAddress.trim(),
+          documentPath: path,
+          status: BusinessVerificationStatus.PENDING,
+          submittedAt: new Date(),
+          reviewedAt: null,
+          reviewedById: null,
+          reviewNote: null,
+        },
+      });
+      if (existing) {
+        await tx.vendorBusinessVerificationHistory.create({
+          data: {
+            verificationId: record.id,
+            fromStatus: existing.status,
+            toStatus: BusinessVerificationStatus.PENDING,
+            note: 'Seller resubmitted corrected CAC business evidence',
+            changedById: userId,
+          },
+        });
+      }
+      await tx.notification.create({
+        data: {
+          userId,
+          type: 'BUSINESS_VERIFICATION_SUBMITTED',
+          title: 'Business verification submitted',
+          message: 'Your CAC business details and private document have been submitted for manual review.',
+          href: '/vendor',
+        },
+      });
+      return record;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return { message: 'Your business verification has been submitted for manual review.', verification: saved };
+  }
+
+  async listBusinessVerifications(query: Record<string, string | undefined>) {
+    const where: Prisma.VendorBusinessVerificationWhereInput = {};
+    const status = query.status?.trim();
+    if (status && status !== 'ALL') {
+      if (!Object.values(BusinessVerificationStatus).includes(status as BusinessVerificationStatus)) {
+        throw new BadRequestException('Invalid business verification status.');
+      }
+      where.status = status as BusinessVerificationStatus;
+    }
+    const pageValue = Number(query.page ?? 1);
+    const limitValue = Number(query.limit ?? 25);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 100) : 25;
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.vendorBusinessVerification.findMany({
+        where, orderBy: { submittedAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+        select: {
+          id: true, legalBusinessName: true, cacRegistrationNumber: true, businessAddress: true,
+          status: true, submittedAt: true, reviewedAt: true, reviewNote: true,
+          vendor: { select: { id: true, name: true, status: true, contactEmail: true, owner: { select: { id: true, email: true, firstName: true, lastName: true, emailVerifiedAt: true } } } },
+        },
+      }),
+      this.prisma.vendorBusinessVerification.count({ where }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async getBusinessDocumentUrl(verificationId: string) {
+    if (!this.businessStorage) throw new ForbiddenException('Private document storage is unavailable.');
+    const record = await this.prisma.vendorBusinessVerification.findUnique({
+      where: { id: verificationId }, select: { documentPath: true },
+    });
+    if (!record) throw new NotFoundException('Business verification record not found.');
+    return { url: await this.businessStorage.signedDownloadUrl(record.documentPath), expiresInSeconds: 300 };
+  }
+
+  async reviewBusinessVerification(adminId: string, verificationId: string, dto: ReviewBusinessVerificationDto) {
+    const current = await this.prisma.vendorBusinessVerification.findUnique({
+      where: { id: verificationId }, select: { id: true, status: true, vendorId: true, vendor: { select: { ownerId: true } } },
+    });
+    if (!current) throw new NotFoundException('Business verification record not found.');
+    if (current.status !== BusinessVerificationStatus.PENDING && current.status !== BusinessVerificationStatus.NEEDS_CORRECTION) {
+      throw new ConflictException('Only pending or correction-requested business records can be reviewed.');
+    }
+    const nextStatus = dto.status as BusinessVerificationStatus;
+    const note = dto.reviewNote?.trim() || null;
+    const updated = await this.prisma.$transaction(async tx => {
+      const changed = await tx.vendorBusinessVerification.updateMany({
+        where: { id: verificationId, status: current.status },
+        data: { status: nextStatus, reviewNote: note, reviewedAt: new Date(), reviewedById: adminId },
+      });
+      if (changed.count !== 1) throw new ConflictException('This business verification changed. Refresh and try again.');
+      await tx.vendorBusinessVerificationHistory.create({
+        data: { verificationId, fromStatus: current.status, toStatus: nextStatus, note, changedById: adminId },
+      });
+      await tx.notification.create({
+        data: {
+          userId: current.vendor.ownerId,
+          type: `BUSINESS_VERIFICATION_${nextStatus}`,
+          title: nextStatus === BusinessVerificationStatus.VERIFIED ? 'Business verification approved' : nextStatus === BusinessVerificationStatus.NEEDS_CORRECTION ? 'Business details need correction' : 'Business verification rejected',
+          message: nextStatus === BusinessVerificationStatus.VERIFIED
+            ? 'Your CAC business evidence has been verified. Your seller application can now proceed to its final review.'
+            : note || 'Please review your business verification and contact marketplace support if you need assistance.',
+          href: '/vendor',
+        },
+      });
+      return tx.vendorBusinessVerification.findUniqueOrThrow({
+        where: { id: verificationId },
+        select: { id: true, status: true, reviewNote: true, reviewedAt: true, reviewedById: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return { message: 'Business verification review saved.', verification: updated };
+  }
+
   async review(adminId: string, vendorId: string, dto: ReviewVendorDto) {
     const current = await this.prisma.vendor.findUnique({
       where: { id: vendorId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, owner: { select: { emailVerifiedAt: true } }, businessVerification: { select: { status: true } } },
     });
     if (!current) throw new NotFoundException('Vendor application not found.');
     if (current.status !== VendorStatus.PENDING) {
@@ -498,6 +677,12 @@ export class VendorsService {
     }
 
     const nextStatus = dto.status as VendorStatus;
+    if (nextStatus === VendorStatus.APPROVED && !current.owner?.emailVerifiedAt) {
+      throw new ConflictException('The seller must verify their email address before approval.');
+    }
+    if (nextStatus === VendorStatus.APPROVED && current.businessVerification?.status !== BusinessVerificationStatus.VERIFIED) {
+      throw new ConflictException('CAC business verification must be completed before seller approval.');
+    }
     const vendor = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.vendor.updateMany({
         where: { id: vendorId, status: VendorStatus.PENDING },
