@@ -111,3 +111,42 @@ test('vendor cannot use application resubmission to edit a pending application',
   );
   assert.equal(writes, 0);
 });
+
+
+test('admin vendor applications search across store and owner fields with bounded pagination', async () => {
+  let findArgs;
+  let countArgs;
+  const prisma = {
+    vendor: {
+      findMany: async args => { findArgs = args; return []; },
+      count: async args => { countArgs = args; return 61; },
+    },
+    $transaction: async operations => Promise.all(operations),
+  };
+  const result = await new VendorsService(prisma).listApplications({
+    status: 'PENDING', q: '  shop@example.com  ', page: '3', limit: '200',
+  });
+  assert.equal(findArgs.skip, 200);
+  assert.equal(findArgs.take, 100);
+  assert.equal(result.page, 3);
+  assert.equal(result.limit, 100);
+  assert.equal(result.total, 61);
+  assert.equal(result.pages, 1);
+  assert.deepEqual(countArgs.where, findArgs.where);
+  assert.equal(findArgs.where.status, 'PENDING');
+  assert.equal(findArgs.where.OR.length, 7);
+  assert.deepEqual(findArgs.where.OR[4], {
+    owner: { is: { email: { contains: 'shop@example.com', mode: 'insensitive' } } },
+  });
+});
+
+test('admin vendor applications reject invalid status filters', async () => {
+  const prisma = {
+    vendor: { findMany: async () => { throw new Error('Query should not run'); }, count: async () => 0 },
+    $transaction: async operations => Promise.all(operations),
+  };
+  await assert.rejects(
+    new VendorsService(prisma).listApplications({ status: 'UNKNOWN' }),
+    error => error.status === 400,
+  );
+});

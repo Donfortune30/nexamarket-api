@@ -47,8 +47,8 @@ export class VendorsController {
 
   @Get('admin/applications')
   @Roles(UserRole.ADMIN)
-  listApplications(@Query('status') status?: string) {
-    return this.vendors.listApplications(status);
+  listApplications(@Query() query: Record<string, string | undefined>) {
+    return this.vendors.listApplications(query);
   }
 
   @Patch('admin/:id/profile')
