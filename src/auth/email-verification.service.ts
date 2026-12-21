@@ -1,99 +1,67 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class EmailVerificationService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly config: ConfigService,
-  ) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+
+  private digest(code: string) {
+    const secret = this.config.get<string>('JWT_SECRET');
+    if (!secret || secret.length < 32) throw new ConflictException('Verification service is unavailable.');
+    return createHmac('sha256', secret).update(code).digest('hex');
+  }
 
   async request(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, email: true, firstName: true, emailVerifiedAt: true, isActive: true },
-    });
-    if (!user || !user.isActive) throw new BadRequestException('Account is unavailable.');
-    if (user.emailVerifiedAt) return { message: 'This email address is already verified.' };
-
-    const apiKey = this.config.get<string>('RESEND_API_KEY');
-    const from = this.config.get<string>('EMAIL_FROM');
-    const webOrigin = this.config.get<string>('WEB_ORIGIN');
-    if (!apiKey || !from || !webOrigin) {
-      throw new ServiceUnavailableException('Email verification delivery is not configured yet. Please try again later.');
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, emailVerifiedAt: true, isActive: true, emailVerificationRequestedAt: true } });
+    if (!user?.isActive) throw new BadRequestException('Account is unavailable.');
+    if (user.emailVerifiedAt) return { message: 'This email address is already verified.', verified: true };
+    const now = new Date();
+    if (user.emailVerificationRequestedAt && now.getTime() - user.emailVerificationRequestedAt.getTime() < 5 * 60 * 1000) {
+      return { message: 'Your request is already in the administrator queue. Please allow the team to contact you.', queued: true };
     }
+    await this.prisma.user.update({ where: { id: userId }, data: { emailVerificationRequestedAt: now } });
+    return { message: 'Your request has been sent to the NexaMarket administrator. The administrator will send a one-time code to your registered email address.', queued: true };
+  }
 
-    const token = randomBytes(32).toString('base64url');
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+  async listRequests() {
+    const users = await this.prisma.user.findMany({
+      where: { emailVerifiedAt: null, emailVerificationRequestedAt: { not: null }, isActive: true },
+      orderBy: { emailVerificationRequestedAt: 'asc' },
+      take: 100,
+      select: { id: true, email: true, firstName: true, lastName: true, emailVerificationRequestedAt: true },
+    });
+    return { items: users };
+  }
+
+  async issueCode(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true, emailVerificationRequestedAt: true, isActive: true } });
+    if (!user?.isActive || !user.emailVerificationRequestedAt) throw new NotFoundException('No pending email verification request was found.');
+    if (user.emailVerifiedAt) throw new ConflictException('This email address is already verified.');
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const now = new Date();
     await this.prisma.$transaction([
       this.prisma.emailVerificationToken.deleteMany({ where: { userId, consumedAt: null } }),
-      this.prisma.emailVerificationToken.create({
-        data: { userId, tokenHash, expiresAt },
-      }),
+      this.prisma.emailVerificationToken.create({ data: { userId, tokenHash: this.digest(code), expiresAt: new Date(now.getTime() + 10 * 60 * 1000), attempts: 0 } }),
     ]);
-
-    const verifyUrl = new URL('/verify-email', webOrigin);
-    verifyUrl.searchParams.set('token', token);
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [user.email],
-        subject: 'Verify your NexaMarket email address',
-        html: `<p>Hello ${this.escapeHtml(user.firstName)},</p><p>Confirm your email address to continue seller onboarding.</p><p><a href="${verifyUrl.toString()}">Verify email address</a></p><p>This single-use link expires in 30 minutes. If you did not request it, ignore this message.</p>`,
-      }),
-    }).catch(() => null);
-
-    if (!response?.ok) {
-      await this.prisma.emailVerificationToken.deleteMany({ where: { tokenHash, consumedAt: null } });
-      throw new ServiceUnavailableException('The verification email could not be delivered. Please try again later.');
-    }
-    return { message: 'A verification link has been sent to your email address. It expires in 30 minutes.' };
+    return { code, email: user.email, expiresInSeconds: 600, message: 'Send this code to the seller using the marketplace mailbox. It is shown only once.' };
   }
 
-  async confirm(token: string) {
-    if (typeof token !== 'string' || token.length < 32 || token.length > 200) {
-      throw new BadRequestException('The verification link is invalid or has expired.');
-    }
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const record = await this.prisma.emailVerificationToken.findUnique({
-      where: { tokenHash },
-      select: { id: true, userId: true, expiresAt: true, consumedAt: true },
-    });
+  async confirm(code: string) {
+    if (!/^\d{6}$/.test(code)) throw new BadRequestException('The verification code is invalid or has expired.');
+    const tokenHash = this.digest(code);
+    const record = await this.prisma.emailVerificationToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, consumedAt: true, attempts: true } });
     const now = new Date();
-    if (!record || record.consumedAt || record.expiresAt <= now) {
-      throw new BadRequestException('The verification link is invalid or has expired.');
-    }
-
+    if (!record || record.consumedAt || record.expiresAt <= now || record.attempts >= 5) throw new BadRequestException('The verification code is invalid or has expired.');
     await this.prisma.$transaction(async tx => {
-      const consumed = await tx.emailVerificationToken.updateMany({
-        where: { id: record.id, consumedAt: null, expiresAt: { gt: now } },
-        data: { consumedAt: now },
-      });
-      if (consumed.count !== 1) {
-        throw new BadRequestException('The verification link is invalid or has expired.');
-      }
-      await tx.user.updateMany({
-        where: { id: record.userId, emailVerifiedAt: null },
-        data: { emailVerifiedAt: now },
-      });
-      await tx.emailVerificationToken.deleteMany({
-        where: { userId: record.userId, id: { not: record.id } },
-      });
+      const attempt = await tx.emailVerificationToken.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } }, data: { attempts: { increment: 1 } } });
+      if (attempt.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
+      const consumed = await tx.emailVerificationToken.updateMany({ where: { id: record.id, tokenHash, consumedAt: null, expiresAt: { gt: now }, attempts: { lte: 5 } }, data: { consumedAt: now } });
+      if (consumed.count !== 1) throw new BadRequestException('The verification code is invalid or has expired.');
+      await tx.user.updateMany({ where: { id: record.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+      await tx.emailVerificationToken.deleteMany({ where: { userId: record.userId, id: { not: record.id } } });
     });
     return { message: 'Your email address has been verified successfully.' };
-  }
-
-  private escapeHtml(value: string) {
-    return value.replace(/[&<>"']/g, character => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    })[character] ?? character);
   }
 }
