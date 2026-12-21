@@ -46,6 +46,28 @@ enum OrderStatus {
   CANCELLED
   REFUNDED
 }
+enum OrderOperationalCaseType {
+  DELIVERY_EXCEPTION
+  CUSTOMER_DISPUTE
+  SELLER_ISSUE
+  CANCELLATION_REVIEW
+  OTHER
+}
+
+enum OrderOperationalCaseStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum OrderOperationalCasePriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
 enum VendorOrderStatus {
   PENDING
   PROCESSING
@@ -215,6 +237,7 @@ model Order {
   shippingAddress Json
   items           OrderItem[]
   vendorOrders    VendorOrder[]
+  operationalCases OrderOperationalCase[]
   idempotencyKey  String?     @unique
   paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
@@ -222,6 +245,39 @@ model Order {
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   @@index([customerId, createdAt])
+}
+
+model OrderOperationalCase {
+  id          String                       @id @default(cuid())
+  orderId     String
+  order       Order                        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  caseType    OrderOperationalCaseType
+  status      OrderOperationalCaseStatus   @default(OPEN)
+  priority    OrderOperationalCasePriority @default(NORMAL)
+  summary     String                       @db.VarChar(1000)
+  resolution  String?                      @db.VarChar(2000)
+  createdById String
+  updatedById String
+  history     OrderOperationalCaseHistory[]
+  createdAt   DateTime                     @default(now())
+  updatedAt   DateTime                     @updatedAt
+  @@index([orderId, status, createdAt])
+  @@index([status, priority, createdAt])
+}
+
+model OrderOperationalCaseHistory {
+  id          String                       @id @default(cuid())
+  caseId      String
+  operationalCase OrderOperationalCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  fromStatus  OrderOperationalCaseStatus?
+  toStatus    OrderOperationalCaseStatus
+  fromPriority OrderOperationalCasePriority?
+  toPriority  OrderOperationalCasePriority
+  note        String?                      @db.VarChar(2000)
+  changedById String
+  createdAt   DateTime                     @default(now())
+  @@index([caseId, createdAt])
+  @@index([changedById, createdAt])
 }
 
 model OrderItem {

@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
+import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -36,6 +36,102 @@ const orderInclude = {
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async listAdminOrderCases(orderId: string) {
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: { id: true } });
+    if (!order) throw new NotFoundException('Order not found.');
+    return this.prisma.orderOperationalCase.findMany({
+      where: { orderId },
+      orderBy: { createdAt: 'desc' },
+      include: { history: { orderBy: { createdAt: 'asc' } } },
+    });
+  }
+
+  async createAdminOrderCase(adminId: string, orderId: string, dto: {
+    caseType: OrderOperationalCaseType;
+    priority?: OrderOperationalCasePriority;
+    summary: string;
+  }) {
+    const summary = dto.summary.trim();
+    if (summary.length < 8) throw new BadRequestException('Case summary must contain at least 8 characters.');
+    return this.prisma.$transaction(async tx => {
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: { id: true } });
+      if (!order) throw new NotFoundException('Order not found.');
+      const priority = dto.priority ?? OrderOperationalCasePriority.NORMAL;
+      const created = await tx.orderOperationalCase.create({
+        data: {
+          orderId,
+          caseType: dto.caseType,
+          priority,
+          summary,
+          createdById: adminId,
+          updatedById: adminId,
+        },
+      });
+      await tx.orderOperationalCaseHistory.create({
+        data: {
+          caseId: created.id,
+          fromStatus: null,
+          toStatus: OrderOperationalCaseStatus.OPEN,
+          fromPriority: null,
+          toPriority: priority,
+          note: 'Operational case opened.',
+          changedById: adminId,
+        },
+      });
+      return tx.orderOperationalCase.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async updateAdminOrderCase(adminId: string, caseId: string, dto: {
+    status?: OrderOperationalCaseStatus;
+    priority?: OrderOperationalCasePriority;
+    note?: string;
+    resolution?: string;
+  }) {
+    return this.prisma.$transaction(async tx => {
+      const current = await tx.orderOperationalCase.findUnique({ where: { id: caseId } });
+      if (!current) throw new NotFoundException('Operational case not found.');
+      const nextStatus = dto.status ?? current.status;
+      const nextPriority = dto.priority ?? current.priority;
+      const note = dto.note?.trim();
+      const resolution = dto.resolution?.trim();
+      if (dto.note !== undefined && (!note || note.length < 3)) throw new BadRequestException('Internal note must contain at least 3 characters.');
+      if ((nextStatus === OrderOperationalCaseStatus.RESOLVED || nextStatus === OrderOperationalCaseStatus.CLOSED)
+        && !(resolution || current.resolution)) {
+        throw new BadRequestException('A resolution summary is required before resolving or closing a case.');
+      }
+      if (resolution && resolution.length < 8) throw new BadRequestException('Resolution summary must contain at least 8 characters.');
+      const changed = await tx.orderOperationalCase.updateMany({
+        where: { id: caseId, status: current.status, priority: current.priority },
+        data: {
+          status: nextStatus,
+          priority: nextPriority,
+          ...(resolution ? { resolution } : {}),
+          updatedById: adminId,
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException('This case changed. Refresh and try again.');
+      await tx.orderOperationalCaseHistory.create({
+        data: {
+          caseId,
+          fromStatus: current.status,
+          toStatus: nextStatus,
+          fromPriority: current.priority,
+          toPriority: nextPriority,
+          note: note || resolution || (current.status !== nextStatus ? `Status changed to ${nextStatus}.` : current.priority !== nextPriority ? `Priority changed to ${nextPriority}.` : 'Case updated.'),
+          changedById: adminId,
+        },
+      });
+      return tx.orderOperationalCase.findUniqueOrThrow({
+        where: { id: caseId },
+        include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
 
   async create(customerId: string, idempotencyKey: string, dto: CreateOrderDto) {
     const scopedKey = `${customerId}:${idempotencyKey}`;
@@ -524,6 +620,7 @@ export class OrdersService {
         customer: { select: { firstName: true, lastName: true, email: true } },
         payment: { select: { id: true, status: true, provider: true, amount: true, currency: true, verifiedAt: true } },
         vendorOrders: { orderBy: { createdAt: 'asc' }, include: { vendor: { select: { id: true, name: true } }, items: { include: { product: { select: { id: true, name: true } } } }, statusHistory: { orderBy: { createdAt: 'asc' } } } },
+        operationalCases: { orderBy: { createdAt: 'desc' }, include: { history: { orderBy: { createdAt: 'asc' } } } },
       } }),
       this.prisma.order.count({ where }),
     ]);
