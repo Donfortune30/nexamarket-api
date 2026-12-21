@@ -19,7 +19,14 @@ enum UserRole {
   VENDOR
   ADMIN
 }
-enum BusinessVerificationStatus {\n  PENDING\n  NEEDS_CORRECTION\n  VERIFIED\n  REJECTED\n}\n\nenum VendorStatus {
+enum BusinessVerificationStatus {
+  PENDING
+  NEEDS_CORRECTION
+  VERIFIED
+  REJECTED
+}
+
+enum VendorStatus {
   PENDING
   APPROVED
   SUSPENDED
@@ -97,7 +104,8 @@ model User {
   isActive        Boolean  @default(true)
   preferredLanguage String  @default("en")
   preferredCurrency String  @default("NGN")
-  emailVerifiedAt DateTime?\n  emailVerificationTokens EmailVerificationToken[]
+  emailVerifiedAt DateTime?
+  emailVerificationTokens EmailVerificationToken[]
   termsAcceptedAt DateTime?
   termsVersion     String?
   privacyAcceptedAt DateTime?
@@ -136,7 +144,8 @@ model Vendor {
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
   statusHistory   VendorStatusHistory[]
-  ledgerEntries   VendorLedgerEntry[]\n  businessVerification VendorBusinessVerification?
+  ledgerEntries   VendorLedgerEntry[]
+  businessVerification VendorBusinessVerification?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   @@index([status, createdAt])
