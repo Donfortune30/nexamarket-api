@@ -144,7 +144,10 @@ export class AuthService {
       throw new ConflictException('Choose a new password different from your current password.');
     }
     const passwordHash = await hash(dto.newPassword, 12);
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash, authVersion: { increment: 1 } } });
+    await this.prisma.$transaction(async tx => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, authVersion: { increment: 1 } } });
+      await tx.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
     return { message: 'Administrator password updated successfully.' };
   }
 
