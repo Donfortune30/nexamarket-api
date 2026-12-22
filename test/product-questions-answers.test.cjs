@@ -11,6 +11,7 @@ test('product questions have independent public visibility and seller ownership'
   assert.match(schema, /model ProductQuestion/);
   assert.match(schema, /vendorId\s+String/);
   assert.match(migration, /ProductQuestion_vendorId_fkey/);
+  assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
 });
 
 test('product Q&A routes separate public, seller and admin permissions', () => {
