@@ -23,7 +23,7 @@ export class OrdersController {
   @Patch('vendor/:id/status')
   @Roles(UserRole.VENDOR)
   updateVendorStatus(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() dto: UpdateVendorOrderStatusDto) {
-    return this.orders.updateVendorStatus(request.user.id, id, dto.status);
+    return this.orders.updateVendorStatus(request.user.id, id, dto.status, dto);
   }
 
   @Get('admin')
