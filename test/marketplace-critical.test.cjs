@@ -647,7 +647,7 @@ test('customer review upsert marks verified purchases only after delivery', asyn
   let saved;
   let purchaseQuery;
   const prisma = {
-    product: { findFirst: async () => ({ id: 'product-1' }) },
+    product: { findFirst: async () => ({ id: 'product-1', vendor: { ownerId: 'seller-1' } }) },
     user: { findFirst: async () => ({ id: 'customer-1' }) },
     orderItem: { findFirst: async args => { purchaseQuery = args; return { id: 'delivered-line' }; } },
     productReview: { upsert: async args => { saved = args; return { id: 'review-1', verifiedPurchase: args.create.verifiedPurchase }; } },
