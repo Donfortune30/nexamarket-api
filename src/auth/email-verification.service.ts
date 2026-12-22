@@ -15,7 +15,10 @@ export class EmailVerificationService {
 
   private async sendVerificationEmail(to: string, code: string) {
     const from = this.config.get<string>('EMAIL_FROM');
-    const fromName = this.config.get<string>('EMAIL_FROM_NAME') || 'NexaMarket';
+    const configuredFromName = this.config.get<string>('EMAIL_FROM_NAME');
+    const senderMatch = from?.match(/^(.*?)<([^<>]+)>$/);
+    const fromName = configuredFromName || senderMatch?.[1].trim().replace(/^['\"]|['\"]$/g, '') || 'NexaMarket';
+    const fromEmail = senderMatch ? senderMatch[2].trim() : from?.trim();
     const subject = 'Verify your NexaMarket email address';
     const text = 'Your NexaMarket verification code is ' + code + '. It expires in 10 minutes. If you did not request this code, you can ignore this email.';
     const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#172033"><h2>Verify your NexaMarket email</h2><p>Use this one-time code to verify your registered email address:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f2f5f9;border-radius:12px;text-align:center">' + code + '</div><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p></div>';
@@ -34,7 +37,7 @@ export class EmailVerificationService {
         },
         body: JSON.stringify({
           Messages: [{
-            From: { Email: from, Name: fromName },
+            From: { Email: fromEmail, Name: fromName },
             To: [{ Email: to }],
             Subject: subject,
             TextPart: text,
