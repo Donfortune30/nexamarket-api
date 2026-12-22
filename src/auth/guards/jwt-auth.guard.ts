@@ -22,7 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     const [scheme, token] = (request.headers.authorization ?? '').split(' ');
     if (scheme !== 'Bearer' || !token) throw new UnauthorizedException('Authentication required.');
 
-    let payload: { sub?: string; ver?: number };
+    let payload: { sub?: string; ver?: number; sid?: string };
     try {
       payload = await this.jwt.verifyAsync(token, {
         issuer: 'nexamarket-api',
@@ -31,7 +31,7 @@ export class JwtAuthGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException('Session is invalid or expired.');
     }
-    if (typeof payload.sub !== 'string' || !payload.sub) {
+    if (typeof payload.sub !== 'string' || !payload.sub || typeof payload.sid !== 'string' || !payload.sid) {
       throw new UnauthorizedException('Session is invalid or expired.');
     }
 
@@ -48,7 +48,9 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Account is unavailable.');
     }
 
-    request.user = { id: account.id, role: account.role };
+    const session = await this.prisma.authSession.findFirst({ where: { id: payload.sid, userId: account.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } });
+    if (!session) throw new UnauthorizedException('Session is invalid or expired.');
+    request.user = { id: account.id, role: account.role, sid: session.id };
     return true;
   }
 }
