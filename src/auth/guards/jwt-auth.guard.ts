@@ -44,7 +44,7 @@ export class JwtAuthGuard implements CanActivate {
       where: { id: payload.sub },
       select: { id: true, role: true, isActive: true, authVersion: true },
     });
-    if (!account || !account.isActive || (payload.ver ?? 0) !== account.authVersion) {
+    if (!account || !account.isActive || (payload.ver ?? 0) !== (account.authVersion ?? 0)) {
       throw new UnauthorizedException('Account is unavailable.');
     }
 
