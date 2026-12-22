@@ -25,7 +25,8 @@ test('password changes invalidate all older access tokens', () => {
   const auth = fs.readFileSync(path.join(root, 'src/auth/auth.service.ts'), 'utf8');
   const guard = fs.readFileSync(path.join(root, 'src/auth/guards/jwt-auth.guard.ts'), 'utf8');
   assert.match(auth, /authVersion: \{ increment: 1 \}/);
-  assert.match(auth, /ver: authVersion/);
+  const sessions = fs.readFileSync(path.join(root, 'src/auth/auth-session.service.ts'), 'utf8');
+  assert.match(sessions, /ver: authVersion/);
   assert.match(guard, /payload\.ver \?\? 0/);
   assert.match(guard, /account\.authVersion/);
 });
