@@ -77,7 +77,7 @@ export class CartService {
     const cart = await this.prisma.cart.findUnique({ where: { userId }, select: { id: true } });
     if (!cart) throw new NotFoundException('Cart item was not found.');
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
       select: { stock: true },
     });
     if (!product) throw new NotFoundException('This product is no longer available.');
