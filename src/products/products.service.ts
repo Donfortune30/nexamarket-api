@@ -384,7 +384,7 @@ export class ProductsService {
         productId,
         order: {
           customerId: userId,
-          status: 'DELIVERED',
+          status: { notIn: ['CANCELLED', 'REFUNDED'] },
           payment: {
             is: {
               OR: [
@@ -396,7 +396,7 @@ export class ProductsService {
         },
         OR: [
           { vendorOrder: { status: 'DELIVERED' } },
-          { vendorOrderId: null },
+          { vendorOrderId: null, order: { status: 'DELIVERED' } },
         ],
       },
       select: { id: true },
