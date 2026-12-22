@@ -436,7 +436,26 @@ export class OrdersService {
     return { items: safeItems, total: safeItems.length };
   }
 
-  async updateVendorStatus(userId: string, vendorOrderId: string, nextStatus: VendorOrderStatus) {
+  async updateVendorStatus(
+    userId: string,
+    vendorOrderId: string,
+    nextStatus: VendorOrderStatus,
+    shipment?: { carrierName?: string; trackingNumber?: string; trackingUrl?: string; estimatedDeliveryAt?: string },
+  ) {
+    const hasShipmentDetails = Boolean(shipment?.carrierName?.trim() || shipment?.trackingNumber?.trim() || shipment?.trackingUrl?.trim() || shipment?.estimatedDeliveryAt);
+    if (nextStatus !== VendorOrderStatus.SHIPPED && hasShipmentDetails) {
+      throw new BadRequestException('Shipment details can only be supplied when marking an order as shipped.');
+    }
+    const carrierName = shipment?.carrierName?.trim() || null;
+    const trackingNumber = shipment?.trackingNumber?.trim() || null;
+    const trackingUrl = shipment?.trackingUrl?.trim() || null;
+    if (trackingUrl && !/^https:\/\//i.test(trackingUrl)) {
+      throw new BadRequestException('Tracking links must use HTTPS.');
+    }
+    const estimatedDeliveryAt = shipment?.estimatedDeliveryAt ? new Date(shipment.estimatedDeliveryAt) : null;
+    if (estimatedDeliveryAt && Number.isNaN(estimatedDeliveryAt.getTime())) {
+      throw new BadRequestException('Estimated delivery date is invalid.');
+    }
     const vendor = await this.prisma.vendor.findFirst({ where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true } });
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
@@ -474,7 +493,17 @@ export class OrdersService {
           vendor: { is: { ownerId: userId, status: VendorStatus.APPROVED } },
           order: { is: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } } },
         },
-        data: { status: nextStatus },
+        data: {
+          status: nextStatus,
+          ...(nextStatus === VendorOrderStatus.SHIPPED ? {
+            carrierName,
+            trackingNumber,
+            trackingUrl,
+            estimatedDeliveryAt,
+            shippedAt: new Date(),
+          } : {}),
+          ...(nextStatus === VendorOrderStatus.DELIVERED ? { deliveredAt: new Date() } : {}),
+        },
       });
       if (changed.count !== 1) throw new ConflictException('This fulfilment status changed. Refresh and try again.');
       await tx.vendorOrderStatusHistory.create({
@@ -484,6 +513,13 @@ export class OrdersService {
           toStatus: nextStatus,
           actorRole: 'VENDOR',
           changedById: userId,
+          ...(nextStatus === VendorOrderStatus.SHIPPED && hasShipmentDetails ? {
+            note: [
+              carrierName ? `Carrier: ${carrierName}` : null,
+              trackingNumber ? 'Tracking reference provided.' : null,
+              estimatedDeliveryAt ? `Estimated delivery: ${estimatedDeliveryAt.toISOString().slice(0, 10)}` : null,
+            ].filter(Boolean).join(' '),
+          } : {}),
         },
       });
       const groups = await tx.vendorOrder.findMany({ where: { orderId: current.orderId }, select: { status: true } });
@@ -517,7 +553,7 @@ export class OrdersService {
           userId: current.order.customerId,
           type: 'ORDER_STATUS',
           title: copy.title,
-          message: `${copy.message} Order ${current.order.orderNumber}.`,
+          message: `${copy.message} Order ${current.order.orderNumber}.${nextStatus === VendorOrderStatus.SHIPPED && (carrierName || trackingNumber || estimatedDeliveryAt) ? ` ${[carrierName ? `Carrier: ${carrierName}` : null, trackingNumber ? `Tracking number: ${trackingNumber}` : null, estimatedDeliveryAt ? `Estimated delivery: ${estimatedDeliveryAt.toLocaleDateString('en-NG')}` : null].filter(Boolean).join('. ')}.` : ''}`,
           href: `/orders/${current.order.id}`,
         },
       });
