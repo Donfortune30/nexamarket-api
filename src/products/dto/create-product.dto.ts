@@ -37,6 +37,9 @@ export class CreateProductDto {
   @IsOptional() @IsIn(['DRAFT', 'ACTIVE'])
   status?: 'DRAFT' | 'ACTIVE';
 
+  @IsOptional() @IsIn(['STANDARD', 'NEW_ARRIVAL', 'SPECIAL_OFFER'])
+  displaySection?: 'STANDARD' | 'NEW_ARRIVAL' | 'SPECIAL_OFFER';
+
   @IsOptional() @IsDateString()
   publishAt?: string;
 
