@@ -120,9 +120,50 @@ export class PaymentsService {
     });
   }
 
+  private async postSettlementLedgerEntries(
+    tx: Prisma.TransactionClient,
+    payment: { id: string; orderId: string },
+    order: { id: string; orderNumber: string; vendorOrders?: Array<{ id: string; vendorId: string; subtotal: Prisma.Decimal | number | string }> },
+  ) {
+    if (!tx.storeSettings?.findUnique || !tx.vendorLedgerEntry?.createMany) return;
+    const settings = await tx.storeSettings.findUnique({
+      where: { id: 'default' },
+      select: { platformCommissionPercent: true },
+    });
+    if (settings?.platformCommissionPercent == null || !order.vendorOrders?.length) return;
+
+    const commissionRate = Number(settings.platformCommissionPercent);
+    if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+      throw new ConflictException('Marketplace commission policy is invalid. Seller ledger entries were not posted.');
+    }
+
+    const entries: Prisma.VendorLedgerEntryCreateManyInput[] = [];
+    for (const group of order.vendorOrders) {
+      const grossKobo = Math.round(Number(group.subtotal) * 100);
+      if (!Number.isSafeInteger(grossKobo) || grossKobo < 0) {
+        throw new ConflictException('A seller order subtotal is invalid. Seller ledger entries were not posted.');
+      }
+      const commissionKobo = Math.round(grossKobo * commissionRate / 100);
+      const sellerCreditKobo = grossKobo - commissionKobo;
+      if (sellerCreditKobo > 0) entries.push({
+        vendorId: group.vendorId, orderId: payment.orderId, vendorOrderId: group.id, paymentId: payment.id,
+        entryType: 'SELLER_CREDIT', amount: sellerCreditKobo / 100, currency: 'NGN',
+        sourceKey: `settlement:${payment.id}:${group.id}:seller-credit`,
+        description: `Seller earnings for ${order.orderNumber} after ${commissionRate}% marketplace commission.`,
+      });
+      if (commissionKobo > 0) entries.push({
+        vendorId: group.vendorId, orderId: payment.orderId, vendorOrderId: group.id, paymentId: payment.id,
+        entryType: 'MARKETPLACE_COMMISSION', amount: commissionKobo / 100, currency: 'NGN',
+        sourceKey: `settlement:${payment.id}:${group.id}:commission`,
+        description: `Marketplace commission at ${commissionRate}% on product subtotal; delivery excluded.`,
+      });
+    }
+    if (entries.length) await tx.vendorLedgerEntry.createMany({ data: entries, skipDuplicates: true });
+  }
+
   async confirmManualPayment(adminId: string, paymentId: string) {
     return this.prisma.$transaction(async tx => {
-      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: { include: { vendorOrders: { select: { status: true } } } } } });
+      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, status: true, subtotal: true } } } } } });
       if (!payment || (payment.provider !== PaymentMethod.BANK_TRANSFER && payment.provider !== PaymentMethod.CASH_ON_DELIVERY)) {
         throw new NotFoundException('Manual payment record not found.');
       }
@@ -160,6 +201,7 @@ export class PaymentsService {
         });
         if (orderChanged.count !== 1) throw new ConflictException('The order is no longer awaiting payment. Manual settlement was not applied.');
       }
+      await this.postSettlementLedgerEntries(tx, payment, payment.order);
       await tx.notification.create({ data: {
         userId: payment.order.customerId, type: 'PAYMENT_SUCCESS',
         title: 'Payment confirmed', message: `Payment for order ${payment.order.orderNumber} has been confirmed.`,
@@ -246,7 +288,7 @@ export class PaymentsService {
     return this.prisma.$transaction(async tx => {
       const refund = await tx.refundRequest.findUnique({
         where: { id: refundId },
-        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
+        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, vendorId: true, subtotal: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
       });
       if (!refund) throw new NotFoundException('Refund request not found.');
       const vendorOrders = refund.payment.order.vendorOrders || [];
@@ -284,6 +326,42 @@ export class PaymentsService {
           data: { status: PaymentStatus.REFUNDED },
         });
         if (paymentChanged.count !== 1) throw new ConflictException('The payment is no longer in a refundable settled state.');
+
+        if (tx.vendorLedgerEntry?.findMany && tx.vendorLedgerEntry?.createMany) {
+          const originalLedgerEntries = await tx.vendorLedgerEntry.findMany({
+            where: {
+              orderId: refund.payment.orderId,
+              entryType: { in: ['SELLER_CREDIT', 'MARKETPLACE_COMMISSION'] },
+            },
+            select: { vendorId: true, vendorOrderId: true, amount: true },
+          });
+          const reversedByVendorOrder = new Map<string, { vendorId: string; amountKobo: number }>();
+          for (const entry of originalLedgerEntries) {
+            if (!entry.vendorOrderId) continue;
+            const current = reversedByVendorOrder.get(entry.vendorOrderId) ?? { vendorId: entry.vendorId, amountKobo: 0 };
+            current.amountKobo += Math.round(Number(entry.amount) * 100);
+            reversedByVendorOrder.set(entry.vendorOrderId, current);
+          }
+          if (reversedByVendorOrder.size) {
+            await tx.vendorLedgerEntry.createMany({
+              data: [...reversedByVendorOrder.entries()].map(([vendorOrderId, entry]) => ({
+                vendorId: entry.vendorId,
+                orderId: refund.payment.orderId,
+                vendorOrderId,
+                paymentId: refund.paymentId,
+                entryType: 'REFUND_REVERSAL' as const,
+                amount: entry.amountKobo / 100,
+                currency: refund.currency,
+                sourceKey: `refund-reversal:${refund.id}:${vendorOrderId}`,
+                createdById: adminId,
+                description: `Reversal of seller earnings and commission for refunded order ${refund.payment.order.orderNumber}.`,
+              })),
+              skipDuplicates: true,
+            });
+          }
+  
+  
+        }
 
         // Stop any seller groups that have not started, and return their
         // reserved inventory. Never refund while items are being prepared or
@@ -356,7 +434,7 @@ export class PaymentsService {
       metadata?: { orderId?: string; orderNumber?: string; paymentId?: string };
     }>(`/transaction/verify/${encodeURIComponent(reference)}`);
     if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false };
-    const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference }, include: { order: true } });
+    const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } } });
     if (!payment) return { accepted: false };
     const expectedKobo = Math.round(Number(payment.amount) * 100);
     if (
@@ -390,6 +468,8 @@ export class PaymentsService {
           data: { status: OrderStatus.PAID },
         });
       }
+
+      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order);
 
       await tx.notification.create({ data: {
         userId: payment.order.customerId,
