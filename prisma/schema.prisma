@@ -172,6 +172,7 @@ model Vendor {
   products        Product[]
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
+  supportTickets  SupportTicket[] @relation("SupportTicketVendor")
   statusHistory   VendorStatusHistory[]
   ledgerEntries   VendorLedgerEntry[]
   businessVerification VendorBusinessVerification?
@@ -361,6 +362,7 @@ model VendorOrder {
   items     OrderItem[]
   statusHistory VendorOrderStatusHistory[]
   ledgerEntries VendorLedgerEntry[]
+  supportTicket SupportTicket?
   carrierName String?          @db.VarChar(80)
   trackingNumber String?       @db.VarChar(100)
   trackingUrl String?          @db.VarChar(500)
@@ -546,6 +548,10 @@ model SupportTicket {
   subject     String
   status      SupportTicketStatus @default(OPEN)
   messages    SupportMessage[]
+  vendorId    String?
+  vendor      Vendor?             @relation("SupportTicketVendor", fields: [vendorId], references: [id], onDelete: SetNull)
+  vendorOrderId String?           @unique
+  vendorOrder VendorOrder?        @relation(fields: [vendorOrderId], references: [id], onDelete: SetNull)
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
   @@index([userId, createdAt])

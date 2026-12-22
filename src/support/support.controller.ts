@@ -22,6 +22,18 @@ export class SupportController {
     return this.support.customerReply(req.user.id, id, dto);
   }
 
+  @Get('vendor/tickets')
+  @Roles(UserRole.VENDOR)
+  vendorList(@Req() req: { user: { id: string } }) {
+    return this.support.listVendor(req.user.id);
+  }
+
+  @Post('vendor/tickets/:id/reply')
+  @Roles(UserRole.VENDOR)
+  vendorReply(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body() dto: ReplySupportTicketDto) {
+    return this.support.vendorReply(req.user.id, id, dto);
+  }
+
   @Get('admin/tickets')
   @Roles(UserRole.ADMIN)
   adminList(@Query('status') status?: string, @Query('q') query?: string, @Query('page') page?: string) {
