@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
+import { Prisma, ProductDisplaySection, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -46,6 +46,12 @@ export class ProductsService {
     }
     if (query.category) {
       where.category = { slug: query.category };
+    }
+    if (query.displaySection) {
+      if (!Object.values(ProductDisplaySection).includes(query.displaySection as ProductDisplaySection)) {
+        throw new BadRequestException('Invalid product display section.');
+      }
+      where.displaySection = query.displaySection as ProductDisplaySection;
     }
 
     let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' };
@@ -155,6 +161,7 @@ export class ProductsService {
           images: dto.images ?? [],
           // Approved sellers control publication; drafts remain optional.
           status: dto.status === 'DRAFT' ? ProductStatus.DRAFT : ProductStatus.ACTIVE,
+          displaySection: dto.displaySection ?? ProductDisplaySection.STANDARD,
           publishAt,
           promotionPrice,
           promotionStartsAt,
@@ -235,6 +242,7 @@ export class ProductsService {
           ...(dto.price != null ? { price: dto.price } : {}),
           ...(dto.stock != null ? { stock: dto.stock } : {}),
           ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+          ...(dto.displaySection !== undefined ? { displaySection: dto.displaySection } : {}),
           ...(dto.publishAt !== undefined ? { publishAt: dto.publishAt ? new Date(dto.publishAt) : null } : {}),
           ...(dto.promotionPrice !== undefined || dto.price !== undefined ? { promotionPrice: nextPromotionPrice } : {}),
           ...(dto.promotionStartsAt !== undefined || dto.promotionPrice === null ? { promotionStartsAt: dto.promotionPrice === null ? null : nextPromotionStartsAt } : {}),
