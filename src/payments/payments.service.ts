@@ -91,7 +91,7 @@ export class PaymentsService {
       if (current?.status === PaymentStatus.SUCCESS) throw new ConflictException('This order has already been paid.');
       throw new ConflictException('Payment status changed while checkout was starting. Refresh the order before continuing.');
     }
-    return { authorizationUrl: result.authorization_url, reference, provider: 'PAYSTACK' };
+    return { accessCode: result.access_code, reference };
   }
 
 
