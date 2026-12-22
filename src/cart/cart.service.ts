@@ -30,8 +30,8 @@ export class CartService {
         .map(item => ({
           productId: item.productId,
           quantity: item.quantity,
-          unitPrice: item.product.promotionPrice !== null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= new Date()) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > new Date()) ? item.product.promotionPrice : item.product.price,
-          lineTotal: (item.product.promotionPrice !== null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= new Date()) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > new Date()) ? item.product.promotionPrice : item.product.price).mul(item.quantity),
+          unitPrice: item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= new Date()) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > new Date()) ? item.product.promotionPrice : item.product.price,
+          lineTotal: (item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= new Date()) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > new Date()) ? item.product.promotionPrice : item.product.price).mul(item.quantity),
           product: item.product,
           availableStock: item.product.stock,
           unavailable: item.product.stock < item.quantity,
