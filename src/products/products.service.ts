@@ -340,7 +340,7 @@ export class ProductsService {
     if (!product) throw new NotFoundException('Product not found.');
     const [items, summary] = await this.prisma.$transaction([
       this.prisma.productReview.findMany({
-        where: { productId, status: ReviewStatus.APPROVED },
+        where: { productId, status: ReviewStatus.APPROVED, verifiedPurchase: true },
         orderBy: { createdAt: 'desc' },
         take: 50,
         select: {
@@ -349,7 +349,7 @@ export class ProductsService {
         },
       }),
       this.prisma.productReview.aggregate({
-        where: { productId, status: ReviewStatus.APPROVED },
+        where: { productId, status: ReviewStatus.APPROVED, verifiedPurchase: true },
         _avg: { rating: true },
         _count: { _all: true },
       }),
