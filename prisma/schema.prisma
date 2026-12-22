@@ -361,6 +361,12 @@ model VendorOrder {
   items     OrderItem[]
   statusHistory VendorOrderStatusHistory[]
   ledgerEntries VendorLedgerEntry[]
+  carrierName String?          @db.VarChar(80)
+  trackingNumber String?       @db.VarChar(100)
+  trackingUrl String?          @db.VarChar(500)
+  estimatedDeliveryAt DateTime?
+  shippedAt DateTime?
+  deliveredAt DateTime?
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
   @@unique([orderId, vendorId])
