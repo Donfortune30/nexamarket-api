@@ -51,7 +51,7 @@ export class AuthService {
       id: user.id, email: user.email, firstName: user.firstName,
       lastName: user.lastName, role: user.role,
     };
-    return { user: safeUser, accessToken: await this.issueToken(user.id, user.role) };
+    return { user: safeUser, accessToken: await this.issueToken(user.id, user.role, user.authVersion) };
   }
 
   async bootstrapFirstAdmin(userId: string, suppliedSecret: string | undefined) {
@@ -142,17 +142,17 @@ export class AuthService {
       throw new ConflictException('Choose a new password different from your current password.');
     }
     const passwordHash = await hash(dto.newPassword, 12);
-    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash, authVersion: { increment: 1 } } });
     return { message: 'Administrator password updated successfully.' };
   }
 
-  private issueToken(userId: string, role: UserRole) {
+  private issueToken(userId: string, role: UserRole, authVersion = 0) {
     const secret = this.config.get<string>('JWT_SECRET');
     if (!secret || secret.length < 32) {
       throw new Error('JWT_SECRET must be configured with at least 32 characters.');
     }
     return this.jwt.signAsync(
-      { sub: userId, role },
+      { sub: userId, role, ver: authVersion },
       { secret, expiresIn: '7d', issuer: 'nexamarket-api', audience: 'nexamarket-web' },
     );
   }

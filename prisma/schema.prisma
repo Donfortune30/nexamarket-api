@@ -132,6 +132,7 @@ model User {
   email           String   @unique
   phone           String?  @unique
   passwordHash    String
+  authVersion     Int      @default(0)
   firstName       String
   lastName        String
   role            UserRole @default(CUSTOMER)
@@ -141,6 +142,7 @@ model User {
   emailVerifiedAt DateTime?
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
   termsAcceptedAt DateTime?
   termsVersion     String?
   privacyAcceptedAt DateTime?
@@ -774,6 +776,18 @@ model EmailVerificationToken {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String   @unique
   issuedById String?
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  consumedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
   attempts  Int      @default(0)
   expiresAt DateTime
   consumedAt DateTime?
