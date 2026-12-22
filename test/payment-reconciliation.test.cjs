@@ -151,7 +151,8 @@ test('Paystack initialization reserves a reference only while its order remains 
   global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
     authorization_url: 'https://checkout.example.test', access_code: 'access', reference: 'NXM-TEST',
   } }) });
-  await new PaymentsService(prisma).initialize('buyer-1', 'order-1');
+  const result = await new PaymentsService(prisma).initialize('buyer-1', 'order-1');
+  assert.deepEqual(result, { accessCode: 'access', reference: 'NXM-TEST' });
   assert.deepEqual(reservation.where.order.is, { customerId: 'buyer-1', status: 'PENDING' });
 });
 
