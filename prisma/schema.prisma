@@ -37,6 +37,12 @@ enum ProductStatus {
   ACTIVE
   ARCHIVED
 }
+
+enum ProductDisplaySection {
+  STANDARD
+  NEW_ARRIVAL
+  SPECIAL_OFFER
+}
 enum OrderStatus {
   PENDING
   PAID
@@ -210,6 +216,7 @@ model Product {
   currency    String        @default("NGN")
   stock       Int           @default(0)
   status      ProductStatus @default(DRAFT)
+  displaySection ProductDisplaySection @default(STANDARD)
   publishAt   DateTime?
   promotionPrice Decimal? @db.Decimal(14, 2)
   promotionStartsAt DateTime?
@@ -228,6 +235,7 @@ model Product {
   stockMovements   InventoryStockMovement[]
   @@unique([vendorId, slug])
   @@index([status, categoryId])
+  @@index([displaySection, status, publishAt])
 }
 
 model InventoryStockMovement {
