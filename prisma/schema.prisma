@@ -363,6 +363,7 @@ model VendorOrder {
   items     OrderItem[]
   statusHistory VendorOrderStatusHistory[]
   ledgerEntries VendorLedgerEntry[]
+  supportTicket SupportTicket?
   carrierName String?          @db.VarChar(80)
   trackingNumber String?       @db.VarChar(100)
   trackingUrl String?          @db.VarChar(500)
