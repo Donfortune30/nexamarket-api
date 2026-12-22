@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, IsUrl, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, IsUrl, IsNumber, Min, Max, MaxLength, MinLength } from 'class-validator';
 
 export class UpdateStoreSettingsDto {
   @IsString() @MinLength(2) @MaxLength(100) storeName!: string;
@@ -12,4 +12,5 @@ export class UpdateStoreSettingsDto {
   @IsOptional() @IsString() @MaxLength(120) bankAccountName?: string | null;
   @IsOptional() @IsString() @MaxLength(20) bankAccountNumber?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) bankTransferInstructions?: string | null;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100) platformCommissionPercent?: number | null;
 }
