@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, UserRole } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
+import { AuthSessionService } from './auth-session.service';
 import { compare, hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
@@ -14,6 +15,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly sessions: AuthSessionService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -38,10 +40,10 @@ export class AuthService {
       },
       select: { id: true, email: true, firstName: true, lastName: true, role: true, createdAt: true },
     });
-    return { user, accessToken: await this.issueToken(user.id, user.role) };
+    return { user, ...await this.sessions.create(user.id, user.role, 0) };
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, metadata: { userAgent?: string; ipAddress?: string } = {}) {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive || !(await compare(dto.password, user.passwordHash))) {
@@ -51,7 +53,7 @@ export class AuthService {
       id: user.id, email: user.email, firstName: user.firstName,
       lastName: user.lastName, role: user.role,
     };
-    return { user: safeUser, accessToken: await this.issueToken(user.id, user.role, user.authVersion) };
+    return { user: safeUser, ...await this.sessions.create(user.id, user.role, user.authVersion, metadata) };
   }
 
   async bootstrapFirstAdmin(userId: string, suppliedSecret: string | undefined) {
@@ -146,14 +148,4 @@ export class AuthService {
     return { message: 'Administrator password updated successfully.' };
   }
 
-  private issueToken(userId: string, role: UserRole, authVersion = 0) {
-    const secret = this.config.get<string>('JWT_SECRET');
-    if (!secret || secret.length < 32) {
-      throw new Error('JWT_SECRET must be configured with at least 32 characters.');
-    }
-    return this.jwt.signAsync(
-      { sub: userId, role, ver: authVersion },
-      { secret, expiresIn: '7d', issuer: 'nexamarket-api', audience: 'nexamarket-web' },
-    );
-  }
 }
