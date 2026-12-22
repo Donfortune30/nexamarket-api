@@ -116,6 +116,12 @@ enum ReviewStatus {
   HIDDEN
 }
 
+enum ProductQuestionStatus {
+  OPEN
+  ANSWERED
+  HIDDEN
+}
+
 enum NewsletterStatus {
   SUBSCRIBED
   UNSUBSCRIBED
@@ -145,6 +151,8 @@ model User {
   orders          Order[]
   wishlistItems   WishlistItem[]
   productReviews  ProductReview[]
+  productQuestions ProductQuestion[] @relation("ProductQuestionCustomer")
+  productAnswers ProductQuestion[] @relation("ProductQuestionAnswerer")
   cart            Cart?
   addresses       CustomerAddress[]
   notifications   Notification[]
@@ -173,6 +181,7 @@ model Vendor {
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
   supportTickets  SupportTicket[] @relation("SupportTicketVendor")
+  productQuestions ProductQuestion[]
   statusHistory   VendorStatusHistory[]
   ledgerEntries   VendorLedgerEntry[]
   businessVerification VendorBusinessVerification?
@@ -228,6 +237,7 @@ model Product {
   orderItems  OrderItem[]
   wishlistItems WishlistItem[]
   reviews       ProductReview[]
+  questions     ProductQuestion[]
   cartItems     CartItem[]
   moderationHistory ProductModerationHistory[]
   featuredPlacements FeaturedPlacement[]
@@ -497,6 +507,30 @@ model ProductReview {
   @@index([productId, createdAt])
   @@index([userId, createdAt])
   @@index([status, createdAt])
+}
+
+model ProductQuestion {
+  id           String               @id @default(cuid())
+  productId    String
+  product      Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     User                 @relation("ProductQuestionCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  vendorId     String
+  vendor       Vendor               @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  question     String               @db.VarChar(2000)
+  answer       String?              @db.VarChar(2000)
+  status       ProductQuestionStatus @default(OPEN)
+  answeredById String?
+  answeredBy   User?                @relation("ProductQuestionAnswerer", fields: [answeredById], references: [id], onDelete: SetNull)
+  answeredAt   DateTime?
+  moderatedAt  DateTime?
+  moderatedById String?
+  moderationNote String?            @db.VarChar(1000)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  @@index([productId, status, createdAt])
+  @@index([vendorId, status, updatedAt])
+  @@index([customerId, createdAt])
 }
 
 model ProductReviewModerationHistory {
