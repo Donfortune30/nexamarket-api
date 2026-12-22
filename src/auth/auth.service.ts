@@ -7,6 +7,7 @@ import { compare, hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { AuthAuditService } from './auth-audit.service';
 
 @Injectable()
 export class AuthService {
@@ -14,6 +15,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly audit: AuthAuditService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -45,8 +47,10 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive || !(await compare(dto.password, user.passwordHash))) {
+      await this.audit.record(user?.id ?? null, 'LOGIN_FAILED', false);
       throw new UnauthorizedException('Email or password is incorrect.');
     }
+    await this.audit.record(user.id, 'LOGIN_SUCCEEDED', true);
     const safeUser = {
       id: user.id, email: user.email, firstName: user.firstName,
       lastName: user.lastName, role: user.role,
@@ -143,6 +147,7 @@ export class AuthService {
     }
     const passwordHash = await hash(dto.newPassword, 12);
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash, authVersion: { increment: 1 } } });
+    await this.audit.record(userId, 'PASSWORD_CHANGED', true);
     return { message: 'Administrator password updated successfully.' };
   }
 
