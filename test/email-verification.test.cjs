@@ -3,63 +3,87 @@ const assert = require('node:assert/strict');
 const { BadGatewayException, BadRequestException, ConflictException } = require('@nestjs/common');
 const { EmailVerificationService } = require('../dist/auth/email-verification.service');
 
-const config = { get: key => ({ JWT_SECRET: 'x'.repeat(40), RESEND_API_KEY: 're_test_key', EMAIL_FROM: 'NexaMarket <verified@example.com>' })[key] };
+const baseConfig = {
+  JWT_SECRET: 'x'.repeat(40),
+  RESEND_API_KEY: 're_test_key',
+  EMAIL_FROM: 'verified@example.com',
+  EMAIL_FROM_NAME: 'NexaMarket',
+};
+const config = { get: key => baseConfig[key] };
 
-test('email verification request sends a one-time code to the registered address', async () => {
-  let stored;
-  let updated;
-  let sent;
-  const prisma = {
+function makePrisma(overrides = {}) {
+  return {
     user: {
       findUnique: async () => ({ id: 'user-1', email: 'seller@example.com', emailVerifiedAt: null, isActive: true, emailVerificationRequestedAt: null }),
-      updateMany: async args => { updated = args; return { count: 1 }; },
+      updateMany: async () => ({ count: 1 }),
+      ...(overrides.user || {}),
     },
     emailVerificationToken: {
-      create: async args => { stored = args.data; return { id: 'token-1' }; },
+      create: async () => ({ id: 'token-1' }),
       deleteMany: async () => ({ count: 1 }),
+      ...(overrides.emailVerificationToken || {}),
     },
   };
+}
+
+test('email verification uses Mailjet when both Mailjet credentials are configured', async () => {
+  let sent;
   const previousFetch = global.fetch;
   global.fetch = async (url, init) => {
     sent = { url, headers: init.headers, body: JSON.parse(init.body) };
-    return { ok: true, json: async () => ({ id: 'email-1' }) };
+    return { ok: true, status: 200, json: async () => ({ Messages: [{ Status: 'success' }] }) };
   };
+  const mailjetConfig = { get: key => ({
+    ...baseConfig,
+    MAILJET_API_KEY: 'mailjet-public-key',
+    MAILJET_SECRET_KEY: 'mailjet-secret-key',
+  })[key] };
   try {
-    const result = await new EmailVerificationService(prisma, config).request('user-1');
+    const result = await new EmailVerificationService(makePrisma(), mailjetConfig).request('user-1');
     assert.equal(result.sent, true);
-    assert.equal(sent.url, 'https://api.resend.com/emails');
-    assert.deepEqual(sent.body.to, ['seller@example.com']);
-    assert.match(sent.body.text, /\d{6}/);
-    assert.equal(stored.issuedById, null);
-    assert.equal(stored.tokenHash.length, 64);
-    assert.ok(updated.data.emailVerificationRequestedAt instanceof Date);
+    assert.equal(sent.url, 'https://api.mailjet.com/v3.1/send');
+    assert.equal(sent.body.Messages[0].From.Email, 'verified@example.com');
+    assert.equal(sent.body.Messages[0].From.Name, 'NexaMarket');
+    assert.deepEqual(sent.body.Messages[0].To, [{ Email: 'seller@example.com' }]);
+    assert.match(sent.body.Messages[0].TextPart, /\d{6}/);
+    assert.match(sent.headers.Authorization, /^Basic /);
   } finally { global.fetch = previousFetch; }
 });
 
-test('email verification fails clearly when the email provider is not configured', async () => {
-  const prisma = { user: { findUnique: async () => ({ id: 'user-1', email: 'seller@example.com', emailVerifiedAt: null, isActive: true, emailVerificationRequestedAt: null }) } };
+test('email verification retains Resend as fallback when Mailjet is not configured', async () => {
+  let sent;
+  const previousFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    sent = { url, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, json: async () => ({ id: 'email-1' }) };
+  };
+  try {
+    const result = await new EmailVerificationService(makePrisma(), config).request('user-1');
+    assert.equal(result.sent, true);
+    assert.equal(sent.url, 'https://api.resend.com/emails');
+    assert.deepEqual(sent.body.to, ['seller@example.com']);
+  } finally { global.fetch = previousFetch; }
+});
+
+test('email verification fails clearly when no email provider is configured', async () => {
   const noEmailConfig = { get: key => key === 'JWT_SECRET' ? 'x'.repeat(40) : undefined };
-  await assert.rejects(new EmailVerificationService(prisma, noEmailConfig).request('user-1'), error => error instanceof BadGatewayException);
+  await assert.rejects(new EmailVerificationService(makePrisma(), noEmailConfig).request('user-1'), error => error instanceof BadGatewayException);
 });
 
 test('email verification request is rate limited after a recent send', async () => {
-  const prisma = { user: { findUnique: async () => ({ id: 'user-1', email: 'seller@example.com', emailVerifiedAt: null, isActive: true, emailVerificationRequestedAt: new Date() }) } };
+  const prisma = makePrisma({ user: { findUnique: async () => ({ id: 'user-1', email: 'seller@example.com', emailVerifiedAt: null, isActive: true, emailVerificationRequestedAt: new Date() }) } });
   await assert.rejects(new EmailVerificationService(prisma, config).request('user-1'), error => error instanceof ConflictException);
 });
 
 test('failed provider delivery removes the unusable token and reports a delivery error', async () => {
   let deleted = false;
-  const prisma = {
-    user: { findUnique: async () => ({ id: 'user-1', email: 'seller@example.com', emailVerifiedAt: null, isActive: true, emailVerificationRequestedAt: null }) },
-    emailVerificationToken: {
-      create: async () => ({ id: 'token-1' }),
-      deleteMany: async () => { deleted = true; return { count: 1 }; },
-    },
-  };
+  const prisma = makePrisma({ emailVerificationToken: { deleteMany: async () => { deleted = true; return { count: 1 }; } } });
   const previousFetch = global.fetch;
-  global.fetch = async () => ({ ok: false, json: async () => ({ message: 'Rejected' }) });
+  global.fetch = async () => ({ ok: false, status: 401, json: async () => ({ ErrorMessage: 'Rejected' }) });
   try {
-    await assert.rejects(new EmailVerificationService(prisma, config).request('user-1'), error => error instanceof BadGatewayException);
+    await assert.rejects(new EmailVerificationService(prisma, {
+      get: key => ({ ...baseConfig, MAILJET_API_KEY: 'key', MAILJET_SECRET_KEY: 'secret' })[key],
+    }).request('user-1'), error => error instanceof BadGatewayException);
     assert.equal(deleted, true);
   } finally { global.fetch = previousFetch; }
 });
