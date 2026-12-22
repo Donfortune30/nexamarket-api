@@ -22,8 +22,8 @@ export class ProductsController {
 
   @Patch('admin/:id')
   @Roles(UserRole.ADMIN)
-  updateAdminProduct(@Param('id') id: string, @Body() dto: UpdateProductDto) {
-    return this.products.updateForAdmin(id, dto);
+  updateAdminProduct(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: UpdateProductDto) {
+    return this.products.updateForAdmin(request.user.id, id, dto);
   }
 
   @Get('admin/reviews')

@@ -414,29 +414,49 @@ export class ProductsService {
     const status = dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : ProductStatus.DRAFT;
     return this.prisma.$transaction(async tx => {
       const created = await tx.product.create({ data: { vendorId: vendor.id, name: dto.name.trim(), slug, description: dto.description?.trim() || null, categoryId: dto.categoryId || null, price: dto.price, stock: dto.stock, images: dto.images ?? [], status }, select: { id: true } });
+      if (dto.stock > 0) {
+        await tx.productStockAdjustment.create({ data: {
+          productId: created.id, vendorId: vendor.id, previousStock: 0, newStock: dto.stock,
+          quantityDelta: dto.stock, changedById: adminId, actorRole: 'ADMIN',
+          reason: 'Initial stock entered when product was created by administrator.',
+        }});
+      }
       if (status === ProductStatus.ACTIVE) await tx.productModerationHistory.create({ data: { productId: created.id, fromStatus: ProductStatus.DRAFT, toStatus: ProductStatus.ACTIVE, note: 'Product published at creation by administrator', changedById: adminId } });
       return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: productRelations });
     });
   }
 
-  async updateForAdmin(productId: string, dto: UpdateProductDto) {
-    const existing = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true, status: true } });
+  async updateForAdmin(adminId: string, productId: string, dto: UpdateProductDto) {
+    const existing = await this.prisma.product.findUnique({
+      where: { id: productId },
+      select: { id: true, status: true, vendorId: true, stock: true },
+    });
     if (!existing) throw new NotFoundException('Product listing not found.');
     if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
     await this.validateCategory(dto.categoryId);
     this.validateAdminImages(dto.images);
-    return this.prisma.product.update({
-      where: { id: productId },
-      data: {
-        ...(dto.name != null ? { name: dto.name.trim() } : {}),
-        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
-        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
-        ...(dto.price != null ? { price: dto.price } : {}),
-        ...(dto.stock != null ? { stock: dto.stock } : {}),
-        ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
-      },
-      include: productRelations,
-    });
+    return this.prisma.$transaction(async tx => {
+      const changed = await tx.product.updateMany({
+        where: { id: productId, ...(dto.stock != null ? { stock: existing.stock } : {}) },
+        data: {
+          ...(dto.name != null ? { name: dto.name.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
+          ...(dto.price != null ? { price: dto.price } : {}),
+          ...(dto.stock != null ? { stock: dto.stock } : {}),
+          ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
+      if (dto.stock != null && dto.stock !== existing.stock) {
+        await tx.productStockAdjustment.create({ data: {
+          productId, vendorId: existing.vendorId, previousStock: existing.stock, newStock: dto.stock,
+          quantityDelta: dto.stock - existing.stock, changedById: adminId, actorRole: 'ADMIN',
+          reason: 'Administrator product stock adjustment.',
+        }});
+      }
+      return tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
   async listAdminModeration(query: Record<string, string | undefined>) {
     const pageValue = Number(query.page ?? 1);
