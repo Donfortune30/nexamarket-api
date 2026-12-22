@@ -649,6 +649,7 @@ model StoreSettings {
   bankAccountName String?
   bankAccountNumber String?
   bankTransferInstructions String? @db.VarChar(1000)
+  platformCommissionPercent Decimal? @db.Decimal(5, 2)
   updatedById    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
