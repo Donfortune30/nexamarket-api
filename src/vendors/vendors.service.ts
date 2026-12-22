@@ -245,7 +245,7 @@ export class VendorsService {
         amount: Number(item._sum.amount ?? 0),
         count: item._count._all,
       })),
-      note: 'This is an immutable entry register, not a payable balance or payout instruction. No seller credits or commissions are posted until marketplace settlement rules are approved.',
+      note: 'This is an immutable allocation register, not a payout instruction. Seller credits and commission are recorded only when an administrator has configured the commission policy and payment is confirmed. Delivery eligibility and actual bank payouts are separate controls.',
     };
   }
 
