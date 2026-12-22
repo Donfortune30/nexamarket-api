@@ -151,7 +151,6 @@ model User {
   statusHistory   CustomerStatusHistory[]
   supportTickets  SupportTicket[]
   supportMessages SupportMessage[]
-  sellerSupportTickets SupportTicket[] @relation("SupportTicketVendor")
 }
 
 model Vendor {
@@ -173,7 +172,7 @@ model Vendor {
   products        Product[]
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
-  supportTickets  SupportTicket[]
+  supportTickets  SupportTicket[] @relation("SupportTicketVendor")
   statusHistory   VendorStatusHistory[]
   ledgerEntries   VendorLedgerEntry[]
   businessVerification VendorBusinessVerification?
