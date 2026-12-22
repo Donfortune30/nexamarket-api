@@ -15,10 +15,11 @@ import { ConfirmEmailVerificationDto } from './dto/confirm-email-verification.dt
 import { PasswordResetService } from './password-reset.service';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { ConfirmPasswordResetDto } from './dto/confirm-password-reset.dto';
+import { AuthSessionService } from './auth-session.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService) {}
+  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService, private readonly sessions: AuthSessionService) {}
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -29,7 +30,30 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto) { return this.auth.login(dto); }
+  login(@Body() dto: LoginDto, @Req() req: any) { return this.auth.login(dto, { userAgent: req.headers['user-agent'], ipAddress: req.ip }); }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  refresh(@Body('refreshToken') refreshToken: string, @Req() req: any) {
+    return this.sessions.refresh(refreshToken, { userAgent: req.headers['user-agent'], ipAddress: req.ip });
+  }
+
+  @Get('sessions')
+  listSessions(@Req() req: { user: { id: string } }) {
+    return this.sessions.list(req.user.id);
+  }
+
+  @Post('sessions/revoke-others')
+  revokeOtherSessions(@Req() req: { user: { id: string; sid: string } }) {
+    return this.sessions.revokeAll(req.user.id, req.user.sid);
+  }
+
+  @Post('logout')
+  logout(@Req() req: { user: { id: string; sid: string } }) {
+    return this.sessions.revoke(req.user.sid, req.user.id);
+  }
 
   @Public()
   @Throttle({ default: { limit: 3, ttl: 60_000 } })

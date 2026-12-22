@@ -103,6 +103,7 @@ export class PasswordResetService {
         data: { passwordHash, authVersion: { increment: 1 } },
       });
       if (updated.count !== 1) throw new BadRequestException('This password reset link is invalid or expired.');
+      await tx.authSession.updateMany({ where: { userId: record.userId, revokedAt: null }, data: { revokedAt: now } });
       await tx.passwordResetToken.updateMany({
         where: { userId: record.userId, id: { not: record.id }, consumedAt: null },
         data: { consumedAt: now },

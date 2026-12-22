@@ -126,7 +126,7 @@ test('registration normalizes email and creates a customer account', async () =>
       },
     },
   };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   const result = await service.register({ email: '  BUYER@EXAMPLE.COM ', firstName: ' Ada ', lastName: ' Buyer ', password: 'Strong!Password123', acceptTerms: true, acceptPrivacy: true });
   assert.equal(created.email, 'buyer@example.com');
   assert.equal(created.firstName, 'Ada');
@@ -146,7 +146,7 @@ test('registration refuses to create an account without both legal acceptances',
     findUnique: async () => null,
     create: async () => { createCalled = true; throw new Error('must not create'); },
   } };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   await assert.rejects(
     service.register({ email: 'buyer@example.com', firstName: 'Ada', lastName: 'Buyer', password: 'Strong!Password123', acceptTerms: true, acceptPrivacy: false }),
     error => error instanceof ForbiddenException,
@@ -160,7 +160,7 @@ test('login rejects an incorrect password without disclosing account details', a
     id: 'customer-1', email: 'buyer@example.com', firstName: 'Ada', lastName: 'Buyer',
     role: 'CUSTOMER', isActive: true, passwordHash,
   }) } };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   await assert.rejects(
     service.login({ email: 'buyer@example.com', password: 'Wrong!Password123' }),
     error => error instanceof UnauthorizedException && error.message.includes('Email or password is incorrect'),
@@ -173,7 +173,7 @@ test('login issues a token only after verifying the password and active account'
     id: 'customer-1', email: 'buyer@example.com', firstName: 'Ada', lastName: 'Buyer',
     role: 'CUSTOMER', isActive: true, passwordHash,
   }) } };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   const result = await service.login({ email: 'BUYER@example.com', password: 'Correct!Password123' });
   assert.equal(result.accessToken, 'signed-access-token');
   assert.equal(result.user.id, 'customer-1');
@@ -341,18 +341,19 @@ test('JWT guard rejects missing bearer credentials and attaches verified identit
   const guard = new JwtAuthGuard({
     verifyAsync: async token => {
       assert.equal(token, 'valid-token');
-      return { sub: 'customer-1', role: UserRole.CUSTOMER };
+      return { sub: 'customer-1', role: UserRole.CUSTOMER, sid: 'session-1', ver: 0 };
     },
   }, reflector, {
     user: { findUnique: async ({ where }) => ({
       id: where.id, role: UserRole.CUSTOMER, isActive: true,
     }) },
+    authSession: { findFirst: async () => ({ id: 'session-1' }) },
   });
   await assert.rejects(guard.canActivate(executionContext(undefined)),
     error => error instanceof UnauthorizedException);
   const context = executionContext(undefined, 'Bearer valid-token');
   assert.equal(await guard.canActivate(context), true);
-  assert.deepEqual(context.request.user, { id: 'customer-1', role: UserRole.CUSTOMER });
+  assert.deepEqual(context.request.user, { id: 'customer-1', role: UserRole.CUSTOMER, sid: 'session-1' });
 });
 
 test('public product catalogue is restricted to active products from approved vendors', async () => {
@@ -575,7 +576,7 @@ test('customer profile returns saved shopping preferences without exposing crede
       },
     },
   };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   const profile = await service.getProfile('customer-1');
   assert.equal(lookup.where.id, 'customer-1');
   assert.equal(profile.preferredLanguage, 'yo');
@@ -596,7 +597,7 @@ test('customer can update only their own supported shopping preferences', async 
       },
     },
   };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   const result = await service.updatePreferences('customer-1', { language: 'fr', currency: 'EUR' });
   assert.deepEqual(update.where, { id: 'customer-1' });
   assert.deepEqual(update.data, { preferredLanguage: 'fr', preferredCurrency: 'EUR' });
@@ -616,7 +617,7 @@ test('empty preference updates do not write to the database', async () => {
       }),
     },
   };
-  const service = new AuthService(prisma, jwt, config);
+  const service = new AuthService(prisma, jwt, config, { create: async () => ({ accessToken: 'signed-access-token', refreshToken: 'signed-refresh-token' }) });
   const result = await service.updatePreferences('customer-1', {});
   assert.equal(writes, 0);
   assert.equal(result.preferredLanguage, 'en');

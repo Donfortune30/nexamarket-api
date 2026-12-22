@@ -13,8 +13,8 @@ function contextFor(request) {
 
 function guardFor(account) {
   const request = { headers: { authorization: 'Bearer valid-token' } };
-  const prisma = { user: { findUnique: async () => account } };
-  const jwt = { verifyAsync: async () => ({ sub: 'user-1', role: 'ADMIN' }) };
+  const prisma = { user: { findUnique: async () => account }, authSession: { findFirst: async () => ({ id: 'session-1' }) } };
+  const jwt = { verifyAsync: async () => ({ sub: 'user-1', role: 'ADMIN', sid: 'session-1', ver: 0 }) };
   const reflector = { getAllAndOverride: () => false };
   return { guard: new JwtAuthGuard(jwt, reflector, prisma), request };
 }
@@ -22,7 +22,7 @@ function guardFor(account) {
 test('authenticated request uses the current database role, not a stale JWT role', async () => {
   const { guard, request } = guardFor({ id: 'user-1', role: 'CUSTOMER', isActive: true });
   assert.equal(await guard.canActivate(contextFor(request)), true);
-  assert.deepEqual(request.user, { id: 'user-1', role: 'CUSTOMER' });
+  assert.deepEqual(request.user, { id: 'user-1', role: 'CUSTOMER', sid: 'session-1' });
 });
 
 test('disabled accounts are rejected immediately even when their JWT remains valid', async () => {
@@ -43,7 +43,7 @@ test('public routes do not require a token or database lookup', async () => {
   const guard = new JwtAuthGuard(
     { verifyAsync: async () => { throw new Error('should not run'); } },
     { getAllAndOverride: () => true },
-    { user: { findUnique: async () => { lookups++; return null; } } },
+    { user: { findUnique: async () => { lookups++; return null; } }, authSession: { findFirst: async () => null } },
   );
   assert.equal(await guard.canActivate(contextFor(request)), true);
   assert.equal(lookups, 0);
@@ -53,9 +53,9 @@ test('temporary account database failures are not misreported as invalid credent
   const failure = new Error('database unavailable');
   const request = { headers: { authorization: 'Bearer valid-token' } };
   const guard = new JwtAuthGuard(
-    { verifyAsync: async () => ({ sub: 'user-1', role: 'ADMIN' }) },
+    { verifyAsync: async () => ({ sub: 'user-1', role: 'ADMIN', sid: 'session-1', ver: 0 }) },
     { getAllAndOverride: () => false },
-    { user: { findUnique: async () => { throw failure; } } },
+    { user: { findUnique: async () => { throw failure; } }, authSession: { findFirst: async () => null } },
   );
   await assert.rejects(guard.canActivate(contextFor(request)), error => error === failure);
 });
