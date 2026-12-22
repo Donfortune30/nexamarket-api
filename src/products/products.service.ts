@@ -365,37 +365,59 @@ export class ProductsService {
   async saveReview(userId: string, productId: string, dto: { rating: number; title?: string; comment?: string }) {
     const product = await this.prisma.product.findFirst({
       where: { id: productId, status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
-      select: { id: true },
+      select: { id: true, vendor: { select: { ownerId: true } } },
     });
     if (!product) throw new NotFoundException('Product not found.');
-    const [user, purchase] = await Promise.all([
-      this.prisma.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true } }),
-      this.prisma.orderItem.findFirst({
-        where: {
-          productId,
-          order: { customerId: userId },
-          OR: [
-            { order: { status: 'DELIVERED' } },
-            { vendorOrder: { status: 'DELIVERED' } },
-          ],
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, isActive: true, role: 'CUSTOMER' },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('Active customer account was not found.');
+    if (product.vendor.ownerId === userId) {
+      throw new ForbiddenException('Sellers cannot review their own products.');
+    }
+
+    // A review is eligible only after this customer has received this exact product.
+    // Successful online payments and delivered cash-on-delivery orders are both valid.
+    const purchase = await this.prisma.orderItem.findFirst({
+      where: {
+        productId,
+        order: {
+          customerId: userId,
+          status: 'DELIVERED',
+          payment: {
+            is: {
+              OR: [
+                { status: 'SUCCESS' },
+                { provider: 'CASH_ON_DELIVERY', status: 'PENDING' },
+              ],
+            },
+          },
         },
-        select: { id: true },
-      }),
-    ]);
-    if (!user) throw new NotFoundException('Customer account was not found or is inactive.');
+        OR: [
+          { vendorOrder: { status: 'DELIVERED' } },
+          { vendorOrderId: null },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!purchase) {
+      throw new ForbiddenException('You can review this product after your order has been delivered.');
+    }
+
     return this.prisma.productReview.upsert({
       where: { productId_userId: { productId, userId } },
       create: {
         productId, userId, rating: dto.rating,
         title: dto.title?.trim() || null,
         comment: dto.comment?.trim() || null,
-        verifiedPurchase: Boolean(purchase),
+        verifiedPurchase: true,
       },
       update: {
         rating: dto.rating,
         title: dto.title?.trim() || null,
         comment: dto.comment?.trim() || null,
-        verifiedPurchase: Boolean(purchase),
+        verifiedPurchase: true,
       },
       select: {
         id: true, productId: true, rating: true, title: true, comment: true,
