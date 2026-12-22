@@ -246,7 +246,7 @@ export class PaymentsService {
     return this.prisma.$transaction(async tx => {
       const refund = await tx.refundRequest.findUnique({
         where: { id: refundId },
-        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true } } } } } } } } },
+        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
       });
       if (!refund) throw new NotFoundException('Refund request not found.');
       const vendorOrders = refund.payment.order.vendorOrders || [];
@@ -295,10 +295,32 @@ export class PaymentsService {
           });
           if (groupChanged.count !== 1) throw new ConflictException('Seller fulfilment changed while the refund was being completed. Refresh and reconcile the order.');
           for (const item of group.items) {
-            await tx.product.update({
+            const released = await tx.product.update({
               where: { id: item.productId },
               data: { stock: { increment: item.quantity } },
+              select: { stock: true, vendorId: true },
             });
+            await tx.inventoryStockMovement.create({
+              data: {
+                productId: item.productId,
+                vendorId: released.vendorId,
+                orderId: refund.payment.orderId,
+                movementType: 'RESERVATION_RELEASED',
+                quantityDelta: item.quantity,
+                stockBefore: released.stock - item.quantity,
+                stockAfter: released.stock,
+                actorId: adminId,
+                actorRole: 'ADMIN',
+                reason: 'Inventory reservation released after refund completion.',
+                sourceKey: `refund-release:${refund.id}:${item.productId}`,
+              },
+            });
+            if (item.flashSaleItemId) {
+              await tx.flashSaleItem.updateMany({
+                where: { id: item.flashSaleItemId, soldQuantity: { gte: item.quantity } },
+                data: { soldQuantity: { decrement: item.quantity } },
+              });
+            }
           }
         }
 
