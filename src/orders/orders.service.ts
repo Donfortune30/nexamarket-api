@@ -223,7 +223,7 @@ export class OrdersService {
           });
           if (!saleItem || saleItem.salePrice.gte(item.product.price) ||
               saleItem.quantityLimit - saleItem.soldQuantity < item.quantity) continue;
-          const sellerPromotionLive = item.product.promotionPrice !== null &&
+          const sellerPromotionLive = item.product.promotionPrice != null &&
             (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) &&
             (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime);
           if (sellerPromotionLive && item.product.promotionPrice && item.product.promotionPrice.lte(saleItem.salePrice)) continue;
@@ -265,7 +265,7 @@ export class OrdersService {
         const vendorGroups = new Map<string, { subtotal: Prisma.Decimal; items: typeof cart.items }>();
         let subtotal = new Prisma.Decimal(0);
         for (const item of cart.items) {
-          const sellerPromotionLive = item.product.promotionPrice !== null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime);
+          const sellerPromotionLive = item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime);
           const sellerPromotionPrice = sellerPromotionLive ? item.product.promotionPrice : null;
           const unitPrice = flashSaleReservations.get(item.productId)?.price ?? sellerPromotionPrice ?? item.product.price;
           const lineTotal = unitPrice.mul(item.quantity);
@@ -375,8 +375,8 @@ export class OrdersService {
               vendorId,
               productId: item.productId,
               quantity: item.quantity,
-              unitPrice: flashSaleReservations.get(item.productId)?.price ?? ((item.product.promotionPrice !== null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime)) ? item.product.promotionPrice : item.product.price),
-              lineTotal: (flashSaleReservations.get(item.productId)?.price ?? ((item.product.promotionPrice !== null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime)) ? item.product.promotionPrice : item.product.price)).mul(item.quantity),
+              unitPrice: flashSaleReservations.get(item.productId)?.price ?? ((item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime)) ? item.product.promotionPrice : item.product.price),
+              lineTotal: (flashSaleReservations.get(item.productId)?.price ?? ((item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime)) ? item.product.promotionPrice : item.product.price)).mul(item.quantity),
               flashSaleItemId: flashSaleReservations.get(item.productId)?.id ?? null,
             })),
           });
