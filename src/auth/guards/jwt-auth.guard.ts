@@ -22,7 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     const [scheme, token] = (request.headers.authorization ?? '').split(' ');
     if (scheme !== 'Bearer' || !token) throw new UnauthorizedException('Authentication required.');
 
-    let payload: { sub?: string };
+    let payload: { sub?: string; ver?: number };
     try {
       payload = await this.jwt.verifyAsync(token, {
         issuer: 'nexamarket-api',
@@ -42,9 +42,9 @@ export class JwtAuthGuard implements CanActivate {
     // but do not silently turn a temporary database outage into a logout.
     const account = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, isActive: true, authVersion: true },
     });
-    if (!account || !account.isActive) {
+    if (!account || !account.isActive || (payload.ver ?? 0) !== account.authVersion) {
       throw new UnauthorizedException('Account is unavailable.');
     }
 
