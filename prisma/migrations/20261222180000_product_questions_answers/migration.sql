@@ -30,3 +30,6 @@ ALTER TABLE "ProductQuestion" ADD CONSTRAINT "ProductQuestion_vendorId_fkey"
   FOREIGN KEY ("vendorId") REFERENCES "Vendor"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "ProductQuestion" ADD CONSTRAINT "ProductQuestion_answeredById_fkey"
   FOREIGN KEY ("answeredById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Public clients cannot bypass the NestJS API's publication and ownership rules.
+ALTER TABLE public."ProductQuestion" ENABLE ROW LEVEL SECURITY;
