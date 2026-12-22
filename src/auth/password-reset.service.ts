@@ -30,24 +30,26 @@ export class PasswordResetService {
     const fromName = this.config.get<string>('EMAIL_FROM_NAME') || senderMatch?.[1].trim().replace(/^['"]|['"]$/g, '') || 'NexaMarket';
     const fromEmail = senderMatch ? senderMatch[2].trim() : from.trim();
     if (key && secret) {
-      const response = await fetch('https://api.mailjet.com/v3.1/send', {
-        method: 'POST',
-        headers: { Authorization: 'Basic ' + Buffer.from(key + ':' + secret).toString('base64'), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ Messages: [{ From: { Email: fromEmail, Name: fromName }, To: [{ Email: to }], Subject: subject, TextPart: text, HTMLPart: html }] }),
-      });
-      const result = await response.json().catch(() => ({})) as { Messages?: Array<{ Status?: string }> };
-      if (!response.ok || result.Messages?.[0]?.Status !== 'success') throw new Error('Mail provider rejected password reset email.');
-      return;
+      try {
+        const response = await fetch('https://api.mailjet.com/v3.1/send', {
+          method: 'POST',
+          headers: { Authorization: 'Basic ' + Buffer.from(key + ':' + secret).toString('base64'), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ Messages: [{ From: { Email: fromEmail, Name: fromName }, To: [{ Email: to }], Subject: subject, TextPart: text, HTMLPart: html }] }),
+        });
+        const result = await response.json().catch(() => ({})) as { Messages?: Array<{ Status?: string }> };
+        if (response.ok && result.Messages?.[0]?.Status === 'success') return;
+      } catch {
+        // Continue to the configured secondary provider.
+      }
     }
     if (resend) {
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST', headers: { Authorization: 'Bearer ' + resend, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from, to: [to], subject, text, html }),
       });
-      if (!response.ok) throw new Error('Mail provider rejected password reset email.');
-      return;
+      if (response.ok) return;
     }
-    throw new Error('No email provider is configured.');
+    throw new Error('No configured email provider accepted the password reset email.');
   }
 
   async request(emailValue: string) {
