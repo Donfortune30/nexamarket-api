@@ -200,7 +200,7 @@ export class OrdersService {
         }
 
         for (const item of cart.items) {
-          if (item.product.status !== ProductStatus.ACTIVE || item.product.vendor.status !== VendorStatus.APPROVED) {
+          if (item.product.status !== ProductStatus.ACTIVE || item.product.vendor.status !== VendorStatus.APPROVED || (item.product.publishAt && item.product.publishAt > new Date())) {
             throw new ConflictException(`${item.product.name} is no longer available. Refresh your cart and try again.`);
           }
           if (item.quantity > item.product.stock) {
@@ -223,6 +223,10 @@ export class OrdersService {
           });
           if (!saleItem || saleItem.salePrice.gte(item.product.price) ||
               saleItem.quantityLimit - saleItem.soldQuantity < item.quantity) continue;
+          const sellerPromotionLive = item.product.promotionPrice != null &&
+            (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) &&
+            (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime);
+          if (sellerPromotionLive && item.product.promotionPrice && item.product.promotionPrice.lte(saleItem.salePrice)) continue;
           const reservedSale = await tx.flashSaleItem.updateMany({
             where: {
               id: saleItem.id,
@@ -242,7 +246,7 @@ export class OrdersService {
         const stockReservations = new Map<string, { before: number; after: number; vendorId: string; vendorOwnerId: string; productName: string; quantity: number }>();
         for (const item of cart.items) {
           const reserved = await tx.product.updateMany({
-            where: { id: item.productId, status: ProductStatus.ACTIVE, stock: { gte: item.quantity } },
+            where: { id: item.productId, status: ProductStatus.ACTIVE, stock: { gte: item.quantity }, OR: [{ publishAt: null }, { publishAt: { lte: checkoutTime } }] },
             data: { stock: { decrement: item.quantity } },
           });
           if (reserved.count !== 1) {
@@ -261,7 +265,9 @@ export class OrdersService {
         const vendorGroups = new Map<string, { subtotal: Prisma.Decimal; items: typeof cart.items }>();
         let subtotal = new Prisma.Decimal(0);
         for (const item of cart.items) {
-          const unitPrice = flashSaleReservations.get(item.productId)?.price ?? item.product.price;
+          const sellerPromotionLive = item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime);
+          const sellerPromotionPrice = sellerPromotionLive ? item.product.promotionPrice : null;
+          const unitPrice = flashSaleReservations.get(item.productId)?.price ?? sellerPromotionPrice ?? item.product.price;
           const lineTotal = unitPrice.mul(item.quantity);
           subtotal = subtotal.add(lineTotal);
           const group = vendorGroups.get(item.product.vendorId) ?? {
@@ -369,8 +375,8 @@ export class OrdersService {
               vendorId,
               productId: item.productId,
               quantity: item.quantity,
-              unitPrice: flashSaleReservations.get(item.productId)?.price ?? item.product.price,
-              lineTotal: (flashSaleReservations.get(item.productId)?.price ?? item.product.price).mul(item.quantity),
+              unitPrice: flashSaleReservations.get(item.productId)?.price ?? ((item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime)) ? item.product.promotionPrice : item.product.price),
+              lineTotal: (flashSaleReservations.get(item.productId)?.price ?? ((item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= checkoutTime) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > checkoutTime)) ? item.product.promotionPrice : item.product.price)).mul(item.quantity),
               flashSaleItemId: flashSaleReservations.get(item.productId)?.id ?? null,
             })),
           });

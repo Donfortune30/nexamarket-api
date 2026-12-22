@@ -26,12 +26,12 @@ export class CartService {
     });
     return {
       items: cart.items
-        .filter(item => item.product.status === ProductStatus.ACTIVE && item.product.vendor.status === VendorStatus.APPROVED)
+        .filter(item => item.product.status === ProductStatus.ACTIVE && item.product.vendor.status === VendorStatus.APPROVED && (!item.product.publishAt || item.product.publishAt <= new Date()))
         .map(item => ({
           productId: item.productId,
           quantity: item.quantity,
-          unitPrice: item.product.price,
-          lineTotal: item.product.price.mul(item.quantity),
+          unitPrice: item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= new Date()) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > new Date()) ? item.product.promotionPrice : item.product.price,
+          lineTotal: (item.product.promotionPrice != null && (!item.product.promotionStartsAt || item.product.promotionStartsAt <= new Date()) && (!item.product.promotionEndsAt || item.product.promotionEndsAt > new Date()) ? item.product.promotionPrice : item.product.price).mul(item.quantity),
           product: item.product,
           availableStock: item.product.stock,
           unavailable: item.product.stock < item.quantity,
@@ -43,7 +43,7 @@ export class CartService {
     try {
       await this.prisma.$transaction(async tx => {
         const product = await tx.product.findFirst({
-          where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+          where: { id: productId, status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
           select: { id: true, stock: true },
         });
         if (!product) throw new NotFoundException('This product is no longer available.');

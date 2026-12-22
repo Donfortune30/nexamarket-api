@@ -34,6 +34,7 @@ export class ProductsService {
     const where: Prisma.ProductWhereInput = {
       status: ProductStatus.ACTIVE,
       vendor: { status: VendorStatus.APPROVED },
+      AND: [{ OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }] }],
     };
     const term = query.q?.trim().slice(0, 100);
     if (term) {
@@ -73,6 +74,7 @@ export class ProductsService {
         id,
         status: ProductStatus.ACTIVE,
         vendor: { status: VendorStatus.APPROVED },
+        OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
       },
       include: productRelations,
     });
@@ -123,6 +125,13 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     await this.validateCategory(dto.categoryId);
     this.validateAdminImages(dto.images);
+    const publishAt = dto.publishAt ? new Date(dto.publishAt) : null;
+    const promotionPrice = dto.promotionPrice ?? null;
+    const promotionStartsAt = dto.promotionStartsAt ? new Date(dto.promotionStartsAt) : null;
+    const promotionEndsAt = dto.promotionEndsAt ? new Date(dto.promotionEndsAt) : null;
+    if (promotionPrice !== null && promotionPrice >= dto.price) throw new BadRequestException('Promotion price must be lower than the regular product price.');
+    if ((promotionStartsAt && !promotionPrice) || (promotionEndsAt && !promotionPrice)) throw new BadRequestException('Set a promotion price before configuring its dates.');
+    if (promotionStartsAt && promotionEndsAt && promotionEndsAt <= promotionStartsAt) throw new BadRequestException('Promotion end must be after its start.');
     const baseSlug = dto.name
       .trim()
       .toLowerCase()
@@ -146,6 +155,10 @@ export class ProductsService {
           images: dto.images ?? [],
           // Approved sellers control publication; drafts remain optional.
           status: dto.status === 'DRAFT' ? ProductStatus.DRAFT : ProductStatus.ACTIVE,
+          publishAt,
+          promotionPrice,
+          promotionStartsAt,
+          promotionEndsAt,
         },
         include: productRelations,
       });
@@ -195,11 +208,18 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, vendorId: vendor.id },
-      select: { id: true, status: true, stock: true },
+      select: { id: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
     await this.validateCategory(dto.categoryId);
     this.validateAdminImages(dto.images);
+    const nextPrice = dto.price ?? Number(existing.price);
+    const nextPromotionPrice = dto.promotionPrice !== undefined ? dto.promotionPrice : existing.promotionPrice;
+    const nextPromotionStartsAt = dto.promotionStartsAt !== undefined ? (dto.promotionStartsAt ? new Date(dto.promotionStartsAt) : null) : existing.promotionStartsAt;
+    const nextPromotionEndsAt = dto.promotionEndsAt !== undefined ? (dto.promotionEndsAt ? new Date(dto.promotionEndsAt) : null) : existing.promotionEndsAt;
+    if (nextPromotionPrice !== null && Number(nextPromotionPrice) >= nextPrice) throw new BadRequestException('Promotion price must be lower than the regular product price.');
+    if ((nextPromotionStartsAt || nextPromotionEndsAt) && nextPromotionPrice === null) throw new BadRequestException('A promotion price is required when promotion dates are set.');
+    if (nextPromotionStartsAt && nextPromotionEndsAt && nextPromotionEndsAt <= nextPromotionStartsAt) throw new BadRequestException('Promotion end must be after its start.');
     if (dto.status === 'ACTIVE' && existing.status === ProductStatus.ARCHIVED) {
       throw new ForbiddenException('A listing removed by marketplace administration cannot be republished by the seller. Contact marketplace support.');
     }
@@ -215,6 +235,10 @@ export class ProductsService {
           ...(dto.price != null ? { price: dto.price } : {}),
           ...(dto.stock != null ? { stock: dto.stock } : {}),
           ...(dto.images !== undefined ? { images: dto.images ?? [] } : {}),
+          ...(dto.publishAt !== undefined ? { publishAt: dto.publishAt ? new Date(dto.publishAt) : null } : {}),
+          ...(dto.promotionPrice !== undefined || dto.price !== undefined ? { promotionPrice: nextPromotionPrice } : {}),
+          ...(dto.promotionStartsAt !== undefined || dto.promotionPrice === null ? { promotionStartsAt: dto.promotionPrice === null ? null : nextPromotionStartsAt } : {}),
+          ...(dto.promotionEndsAt !== undefined || dto.promotionPrice === null ? { promotionEndsAt: dto.promotionPrice === null ? null : nextPromotionEndsAt } : {}),
           status: nextStatus,
         },
       });

@@ -360,6 +360,7 @@ export class VendorsService {
       ];
     }
 
+    const now = new Date();
     const [items, total] = await this.prisma.$transaction([
       this.prisma.vendor.findMany({
         where,
@@ -373,7 +374,7 @@ export class VendorsService {
           description: true,
           businessType: true,
           createdAt: true,
-          _count: { select: { products: { where: { status: ProductStatus.ACTIVE } } } },
+          _count: { select: { products: { where: { status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: now } }] } } } },
         },
       }),
       this.prisma.vendor.count({ where }),
@@ -382,6 +383,7 @@ export class VendorsService {
   }
 
   async getPublicStore(slug: string) {
+    const now = new Date();
     const store = await this.prisma.vendor.findFirst({
       where: { slug, status: VendorStatus.APPROVED },
       select: {
@@ -392,7 +394,7 @@ export class VendorsService {
         businessType: true,
         createdAt: true,
         products: {
-          where: { status: ProductStatus.ACTIVE },
+          where: { status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
           orderBy: { createdAt: 'desc' },
           take: 50,
           include: {

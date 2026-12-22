@@ -19,7 +19,7 @@ export class MerchandisingService {
 
   private async eligibleProduct(productId: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
       select: { id: true, name: true, price: true, stock: true, currency: true },
     });
     if (!product) throw new BadRequestException('Choose an active product from an approved seller.');
@@ -29,7 +29,7 @@ export class MerchandisingService {
   async listFeatured() {
     const now = new Date();
     return this.prisma.featuredPlacement.findMany({
-      where: { isActive: true, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }], product: { status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } } },
+      where: { isActive: true, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }], product: { status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: now } }], vendor: { status: VendorStatus.APPROVED } } },
       orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
       take: 24,
       include: { product: { include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } } } },
@@ -44,7 +44,7 @@ export class MerchandisingService {
       take: 20,
       include: {
         items: {
-          where: { product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, vendor: { status: VendorStatus.APPROVED } } },
+          where: { product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, OR: [{ publishAt: null }, { publishAt: { lte: now } }], vendor: { status: VendorStatus.APPROVED } } },
           include: { product: { include: { vendor: { select: { name: true, slug: true } }, category: { select: { name: true, slug: true } } } } },
         },
       },
@@ -76,6 +76,7 @@ export class MerchandisingService {
     const categoryIds = [...new Set(purchaseLines.map(line => line.product.categoryId).filter((id): id is string => Boolean(id)))];
     const available = {
       status: ProductStatus.ACTIVE,
+      OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
       stock: { gt: 0 },
       vendor: { status: VendorStatus.APPROVED },
       ...(purchasedIds.length ? { id: { notIn: purchasedIds } } : {}),
@@ -92,7 +93,7 @@ export class MerchandisingService {
         by: ['productId'],
         where: {
           order: { customerId: { not: customerId }, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } },
-          product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, vendor: { status: VendorStatus.APPROVED } },
+          product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
           ...(purchasedIds.length ? { productId: { notIn: purchasedIds } } : {}),
         },
         _sum: { quantity: true },
