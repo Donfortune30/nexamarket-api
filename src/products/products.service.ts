@@ -326,7 +326,7 @@ export class ProductsService {
 
   async listPublicReviews(productId: string) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
       select: { id: true },
     });
     if (!product) throw new NotFoundException('Product not found.');
@@ -356,7 +356,7 @@ export class ProductsService {
 
   async saveReview(userId: string, productId: string, dto: { rating: number; title?: string; comment?: string }) {
     const product = await this.prisma.product.findFirst({
-      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED } },
+      where: { id: productId, status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
       select: { id: true },
     });
     if (!product) throw new NotFoundException('Product not found.');
