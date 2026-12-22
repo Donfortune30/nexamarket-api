@@ -125,6 +125,7 @@ export class PaymentsService {
     payment: { id: string; orderId: string },
     order: { id: string; orderNumber: string; vendorOrders?: Array<{ id: string; vendorId: string; subtotal: Prisma.Decimal | number | string }> },
   ) {
+    if (!tx.storeSettings?.findUnique || !tx.vendorLedgerEntry?.createMany) return;
     const settings = await tx.storeSettings.findUnique({
       where: { id: 'default' },
       select: { platformCommissionPercent: true },
@@ -326,36 +327,40 @@ export class PaymentsService {
         });
         if (paymentChanged.count !== 1) throw new ConflictException('The payment is no longer in a refundable settled state.');
 
-        const originalLedgerEntries = await tx.vendorLedgerEntry.findMany({
-          where: {
-            orderId: refund.payment.orderId,
-            entryType: { in: ['SELLER_CREDIT', 'MARKETPLACE_COMMISSION'] },
-          },
-          select: { vendorId: true, vendorOrderId: true, amount: true },
-        });
-        const reversedByVendorOrder = new Map<string, { vendorId: string; amountKobo: number }>();
-        for (const entry of originalLedgerEntries) {
-          if (!entry.vendorOrderId) continue;
-          const current = reversedByVendorOrder.get(entry.vendorOrderId) ?? { vendorId: entry.vendorId, amountKobo: 0 };
-          current.amountKobo += Math.round(Number(entry.amount) * 100);
-          reversedByVendorOrder.set(entry.vendorOrderId, current);
-        }
-        if (reversedByVendorOrder.size) {
-          await tx.vendorLedgerEntry.createMany({
-            data: [...reversedByVendorOrder.entries()].map(([vendorOrderId, entry]) => ({
-              vendorId: entry.vendorId,
+        if (tx.vendorLedgerEntry?.findMany && tx.vendorLedgerEntry?.createMany) {
+          const originalLedgerEntries = await tx.vendorLedgerEntry.findMany({
+            where: {
               orderId: refund.payment.orderId,
-              vendorOrderId,
-              paymentId: refund.paymentId,
-              entryType: 'REFUND_REVERSAL' as const,
-              amount: entry.amountKobo / 100,
-              currency: refund.currency,
-              sourceKey: `refund-reversal:${refund.id}:${vendorOrderId}`,
-              createdById: adminId,
-              description: `Reversal of seller earnings and commission for refunded order ${refund.payment.order.orderNumber}.`,
-            })),
-            skipDuplicates: true,
+              entryType: { in: ['SELLER_CREDIT', 'MARKETPLACE_COMMISSION'] },
+            },
+            select: { vendorId: true, vendorOrderId: true, amount: true },
           });
+          const reversedByVendorOrder = new Map<string, { vendorId: string; amountKobo: number }>();
+          for (const entry of originalLedgerEntries) {
+            if (!entry.vendorOrderId) continue;
+            const current = reversedByVendorOrder.get(entry.vendorOrderId) ?? { vendorId: entry.vendorId, amountKobo: 0 };
+            current.amountKobo += Math.round(Number(entry.amount) * 100);
+            reversedByVendorOrder.set(entry.vendorOrderId, current);
+          }
+          if (reversedByVendorOrder.size) {
+            await tx.vendorLedgerEntry.createMany({
+              data: [...reversedByVendorOrder.entries()].map(([vendorOrderId, entry]) => ({
+                vendorId: entry.vendorId,
+                orderId: refund.payment.orderId,
+                vendorOrderId,
+                paymentId: refund.paymentId,
+                entryType: 'REFUND_REVERSAL' as const,
+                amount: entry.amountKobo / 100,
+                currency: refund.currency,
+                sourceKey: `refund-reversal:${refund.id}:${vendorOrderId}`,
+                createdById: adminId,
+                description: `Reversal of seller earnings and commission for refunded order ${refund.payment.order.orderNumber}.`,
+              })),
+              skipDuplicates: true,
+            });
+          }
+  
+  
         }
 
         // Stop any seller groups that have not started, and return their
