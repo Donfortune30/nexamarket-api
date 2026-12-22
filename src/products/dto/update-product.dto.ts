@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsIn,
   IsInt,
   IsNumber,
@@ -35,4 +36,16 @@ export class UpdateProductDto {
 
   @IsOptional() @IsIn(['DRAFT', 'ACTIVE'])
   status?: 'DRAFT' | 'ACTIVE';
+
+  @IsOptional() @IsDateString()
+  publishAt?: string;
+
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(999999999999.99)
+  promotionPrice?: number | null;
+
+  @IsOptional() @IsDateString()
+  promotionStartsAt?: string | null;
+
+  @IsOptional() @IsDateString()
+  promotionEndsAt?: string | null;
 }
