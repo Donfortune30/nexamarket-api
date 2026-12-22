@@ -627,7 +627,7 @@ const { ProductsService: ReviewProductsService } = require('../dist/products/pro
 test('public product reviews return aggregate rating and omit reviewer personal data', async () => {
   const txCalls = [];
   const prisma = {
-    product: { findFirst: async () => ({ id: 'product-1' }) },
+    product: { findFirst: async () => ({ id: 'product-1', vendor: { ownerId: 'seller-1' } }) },
     productReview: {
       findMany: async args => { txCalls.push(args); return [{ id: 'review-1', rating: 5, user: { firstName: 'Ada' } }]; },
       aggregate: async () => ({ _avg: { rating: 4.5 }, _count: { _all: 2 } }),
@@ -647,7 +647,7 @@ test('customer review upsert marks verified purchases only after delivery', asyn
   let saved;
   let purchaseQuery;
   const prisma = {
-    product: { findFirst: async () => ({ id: 'product-1' }) },
+    product: { findFirst: async () => ({ id: 'product-1', vendor: { ownerId: 'seller-1' } }) },
     user: { findFirst: async () => ({ id: 'customer-1' }) },
     orderItem: { findFirst: async args => { purchaseQuery = args; return { id: 'delivered-line' }; } },
     productReview: { upsert: async args => { saved = args; return { id: 'review-1', verifiedPurchase: args.create.verifiedPurchase }; } },

@@ -14,7 +14,9 @@ test('public reviews and ratings include approved reviews only', async () => {
   };
   await new ProductsService(prisma).listPublicReviews('p1');
   assert.equal(calls[0].where.status,'APPROVED');
+  assert.equal(calls[0].where.verifiedPurchase,true);
   assert.equal(calls[1].where.status,'APPROVED');
+  assert.equal(calls[1].where.verifiedPurchase,true);
 });
 
 test('admin review moderation is paginated and searchable', async () => {
