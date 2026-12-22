@@ -15,4 +15,4 @@ NestJS + PostgreSQL + Prisma API.
 - POST /api/v1/auth/login — returns a 15-minute bearer access token.
 - GET /api/v1/auth/me — requires a valid bearer token.
 
-Admin accounts are not self-registered. Vendor approval is a separate workflow. Passwords use bcrypt hashing. Tokens validate issuer and audience. Email verification, password reset, refresh-token rotation/revocation, MFA, login throttling, audit logging and integration tests remain before production readiness. Do not use real customer data until those controls are complete.
+Admin accounts are not self-registered. Vendor approval is a separate workflow. Passwords use bcrypt hashing. Tokens validate issuer and audience. Email verification and one-time password recovery are implemented. Password reset links are HMAC-hashed in storage, expire after 30 minutes, are single-use and rate-limited, and revoke older access tokens. Login and recovery endpoints have request throttling. Refresh-token rotation, MFA, durable authentication audit logging and broader integration tests remain before production readiness. Do not use real customer data until those controls are complete.
