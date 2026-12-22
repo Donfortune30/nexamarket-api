@@ -12,10 +12,13 @@ import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { ChangeAdminPasswordDto } from './dto/change-admin-password.dto';
 import { EmailVerificationService } from './email-verification.service';
 import { ConfirmEmailVerificationDto } from './dto/confirm-email-verification.dto';
+import { PasswordResetService } from './password-reset.service';
+import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
+import { ConfirmPasswordResetDto } from './dto/confirm-password-reset.dto';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService) {}
+  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService) {}
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -27,6 +30,21 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto) { return this.auth.login(dto); }
+
+  @Public()
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('password-reset/request')
+  requestPasswordReset(@Body() dto: RequestPasswordResetDto) {
+    return this.passwordReset.request(dto.email);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('password-reset/confirm')
+  @HttpCode(HttpStatus.OK)
+  confirmPasswordReset(@Body() dto: ConfirmPasswordResetDto) {
+    return this.passwordReset.confirm(dto.token, dto.password);
+  }
 
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @Post('bootstrap-admin')
