@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProductDisplaySection, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
+import { Prisma, ProductDisplaySection, ProductQuestionStatus, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -635,6 +635,143 @@ export class ProductsService {
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return { message: nextStatus === ReviewStatus.HIDDEN ? 'Review hidden from public view.' : 'Review restored to public view.', review };
+  }
+
+
+  private validateQuestionContent(value: string) {
+    if (value.length > 2000) throw new BadRequestException('Questions and answers must be 2,000 characters or fewer.');
+    const privateContact = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}|(?:https?:\\/\\/|www\\.)\\S+|(?:\\+?\\d[\\d\\s().-]{7,}\\d))/i;
+    if (privateContact.test(value)) throw new BadRequestException('Do not include phone numbers, email addresses, or external links. Keep product questions on NexaMarket.');
+  }
+
+  async listPublicQuestions(productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED }, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }] },
+      select: { id: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    const items = await this.prisma.productQuestion.findMany({
+      where: { productId, status: ProductQuestionStatus.ANSWERED, answer: { not: null } },
+      orderBy: { answeredAt: 'desc' }, take: 40,
+      select: { id: true, question: true, answer: true, createdAt: true, answeredAt: true, customer: { select: { firstName: true } }, vendor: { select: { name: true } } },
+    });
+    return { items, total: items.length };
+  }
+
+  async createProductQuestion(customerId: string, productId: string, questionValue: string) {
+    const question = questionValue.trim();
+    if (!question) throw new BadRequestException('A product question is required.');
+    this.validateQuestionContent(question);
+    const [product, customer] = await Promise.all([
+      this.prisma.product.findFirst({
+        where: { id: productId, status: ProductStatus.ACTIVE, vendor: { status: VendorStatus.APPROVED }, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }] },
+        select: { id: true, vendorId: true, name: true, vendor: { select: { ownerId: true } } },
+      }),
+      this.prisma.user.findFirst({ where: { id: customerId, role: 'CUSTOMER', isActive: true }, select: { id: true } }),
+    ]);
+    if (!product) throw new NotFoundException('Product not found.');
+    if (!customer) throw new ForbiddenException('An active customer account is required to ask a product question.');
+    if (product.vendor.ownerId === customerId) throw new ForbiddenException('Sellers cannot ask questions on their own products.');
+    const recent = await this.prisma.productQuestion.count({ where: { customerId, productId, createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } });
+    if (recent >= 5) throw new ConflictException('You have reached the question limit for this product. Try again later.');
+    const item = await this.prisma.productQuestion.create({
+      data: { productId, customerId, vendorId: product.vendorId, question },
+      select: { id: true, question: true, status: true, createdAt: true, product: { select: { id: true, name: true } }, vendor: { select: { name: true } } },
+    });
+    await this.prisma.notification.create({ data: {
+      userId: product.vendor.ownerId, type: 'PRODUCT_QUESTION', title: 'A shopper asked about your product',
+      message: 'A shopper has a new question about "' + product.name + '". Reply from your seller workspace.',
+      href: '/vendor/questions',
+    }});
+    return { message: 'Your question has been sent to the seller.', item };
+  }
+
+  async listVendorQuestions(ownerId: string, query: Record<string, string | undefined>) {
+    const vendor = await this.approvedVendor(ownerId);
+    const status = query.status && query.status !== 'ALL' ? query.status : undefined;
+    if (status && !Object.values(ProductQuestionStatus).includes(status as ProductQuestionStatus)) throw new BadRequestException('Invalid question status.');
+    const pageValue = Number(query.page ?? 1);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = 25;
+    const where: Prisma.ProductQuestionWhereInput = { vendorId: vendor.id, ...(status ? { status: status as ProductQuestionStatus } : {}) };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.productQuestion.findMany({
+        where, orderBy: { updatedAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+        include: { product: { select: { id: true, name: true, images: true } }, customer: { select: { id: true, firstName: true, lastName: true } } },
+      }),
+      this.prisma.productQuestion.count({ where }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async answerProductQuestion(ownerId: string, questionId: string, answerValue: string) {
+    const answer = answerValue.trim();
+    if (!answer) throw new BadRequestException('An answer is required.');
+    this.validateQuestionContent(answer);
+    const vendor = await this.approvedVendor(ownerId);
+    const current = await this.prisma.productQuestion.findFirst({
+      where: { id: questionId, vendorId: vendor.id },
+      select: { id: true, status: true, customerId: true, product: { select: { name: true } } },
+    });
+    if (!current) throw new NotFoundException('Product question not found.');
+    if (current.status === ProductQuestionStatus.HIDDEN) throw new ConflictException('This question is hidden by marketplace moderation.');
+    if (current.status === ProductQuestionStatus.ANSWERED) throw new ConflictException('This question has already been answered.');
+    const changed = await this.prisma.productQuestion.updateMany({
+      where: { id: questionId, vendorId: vendor.id, status: ProductQuestionStatus.OPEN },
+      data: { answer, status: ProductQuestionStatus.ANSWERED, answeredById: ownerId, answeredAt: new Date(), moderatedAt: null, moderatedById: null, moderationNote: null },
+    });
+    if (changed.count !== 1) throw new ConflictException('This question changed while you were replying. Refresh and try again.');
+    const item = await this.prisma.productQuestion.findUniqueOrThrow({
+      where: { id: questionId }, include: { product: { select: { id: true, name: true } }, vendor: { select: { name: true } }, customer: { select: { firstName: true } } },
+    });
+    await this.prisma.notification.create({ data: {
+      userId: current.customerId, type: 'PRODUCT_QUESTION_ANSWER', title: 'A seller answered your product question',
+      message: 'The seller has answered your question about "' + current.product.name + '".',
+      href: '/products/' + item.product.id,
+    }});
+    return { message: 'Your answer is now visible on the product page.', item };
+  }
+
+  async listAdminQuestions(query: Record<string, string | undefined>) {
+    const status = query.status && query.status !== 'ALL' ? query.status : undefined;
+    if (status && !Object.values(ProductQuestionStatus).includes(status as ProductQuestionStatus)) throw new BadRequestException('Invalid question status.');
+    const pageValue = Number(query.page ?? 1);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
+    const limit = 25;
+    const term = query.q?.trim().slice(0, 100);
+    const where: Prisma.ProductQuestionWhereInput = {
+      ...(status ? { status: status as ProductQuestionStatus } : {}),
+      ...(term ? { OR: [{ question: { contains: term, mode: 'insensitive' } }, { answer: { contains: term, mode: 'insensitive' } }, { product: { name: { contains: term, mode: 'insensitive' } } }] } : {}),
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.productQuestion.findMany({
+        where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+        include: { product: { select: { id: true, name: true } }, vendor: { select: { id: true, name: true } }, customer: { select: { id: true, firstName: true, lastName: true, email: true } } },
+      }),
+      this.prisma.productQuestion.count({ where }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async moderateProductQuestion(adminId: string, questionId: string, dto: { status: 'ANSWERED' | 'HIDDEN'; note?: string }) {
+    const current = await this.prisma.productQuestion.findUnique({
+      where: { id: questionId }, select: { id: true, status: true, customerId: true, answer: true, product: { select: { id: true, name: true } } },
+    });
+    if (!current) throw new NotFoundException('Product question not found.');
+    if (dto.status === 'ANSWERED' && !current.answer) throw new BadRequestException('A question must have a seller answer before it can be made public.');
+    if (current.status === dto.status) throw new ConflictException('This question already has the requested status.');
+    const item = await this.prisma.productQuestion.update({
+      where: { id: questionId },
+      data: { status: dto.status as ProductQuestionStatus, moderatedAt: new Date(), moderatedById: adminId, moderationNote: dto.note?.trim() || null },
+      include: { product: { select: { id: true, name: true } }, vendor: { select: { name: true } }, customer: { select: { firstName: true, lastName: true } } },
+    });
+    await this.prisma.notification.create({ data: {
+      userId: current.customerId, type: dto.status === 'HIDDEN' ? 'PRODUCT_QUESTION_HIDDEN' : 'PRODUCT_QUESTION_RESTORED',
+      title: dto.status === 'HIDDEN' ? 'Your product question was hidden' : 'Your product question is public',
+      message: dto.status === 'HIDDEN' ? 'Your question about "' + current.product.name + '" is no longer public. ' + (dto.note?.trim() || 'Contact marketplace support if you need clarification.') : 'Your question about "' + current.product.name + '" and the seller answer are visible on the product page.',
+      href: '/products/' + current.product.id,
+    }});
+    return { message: dto.status === 'HIDDEN' ? 'Product question hidden from public view.' : 'Product question restored to public view.', item };
   }
 
 }
