@@ -366,10 +366,10 @@ test('public product catalogue is restricted to active products from approved ve
   };
   const service = new ProductsService(prisma);
   const result = await service.listPublic({ limit: '8' });
-  assert.deepEqual(listArgs.where, {
-    status: ProductStatus.ACTIVE,
-    vendor: { status: VendorStatus.APPROVED },
-  });
+  assert.equal(listArgs.where.status, ProductStatus.ACTIVE);
+  assert.deepEqual(listArgs.where.vendor, { status: VendorStatus.APPROVED });
+  assert.equal(listArgs.where.AND[0].OR[0].publishAt, null);
+  assert.ok(listArgs.where.AND[0].OR[1].publishAt.lte instanceof Date);
   assert.equal(result.total, 0);
 });
 
@@ -383,11 +383,11 @@ test('public product detail never returns a draft or unapproved seller product',
   const service = new ProductsService(prisma);
   await assert.rejects(service.getPublicById('hidden-product'),
     error => error instanceof NotFoundException);
-  assert.deepEqual(lookup.where, {
-    id: 'hidden-product',
-    status: ProductStatus.ACTIVE,
-    vendor: { status: VendorStatus.APPROVED },
-  });
+  assert.equal(lookup.where.id, 'hidden-product');
+  assert.equal(lookup.where.status, ProductStatus.ACTIVE);
+  assert.deepEqual(lookup.where.vendor, { status: VendorStatus.APPROVED });
+  assert.equal(lookup.where.OR[0].publishAt, null);
+  assert.ok(lookup.where.OR[1].publishAt.lte instanceof Date);
 });
 
 test('customer order detail is scoped to the authenticated customer', async () => {
