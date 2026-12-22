@@ -640,7 +640,7 @@ export class ProductsService {
 
   private validateQuestionContent(value: string) {
     if (value.length > 2000) throw new BadRequestException('Questions and answers must be 2,000 characters or fewer.');
-    const privateContact = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}|(?:https?:\\/\\/|www\\.)\\S+|(?:\\+?\\d[\\d\\s().-]{7,}\\d))/i;
+    const privateContact = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:https?:\/\/|www\.)\S+|(?:\+?\d[\d\s().-]{7,}\d))/i;
     if (privateContact.test(value)) throw new BadRequestException('Do not include phone numbers, email addresses, or external links. Keep product questions on NexaMarket.');
   }
 
