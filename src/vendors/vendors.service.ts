@@ -393,6 +393,7 @@ export class VendorsService {
         description: true,
         businessType: true,
         createdAt: true,
+        businessVerification: { select: { status: true } },
         products: {
           where: { status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
           orderBy: { createdAt: 'desc' },
@@ -404,7 +405,31 @@ export class VendorsService {
       },
     });
     if (!store) throw new NotFoundException('Store not found.');
-    return store;
+
+    const [reviews, deliveredOrderCount] = await Promise.all([
+      this.prisma.productReview.aggregate({
+        where: {
+          verifiedPurchase: true,
+          status: 'APPROVED',
+          product: { vendorId: store.id },
+        },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+      this.prisma.vendorOrder.count({
+        where: { vendorId: store.id, status: OrderStatus.DELIVERED },
+      }),
+    ]);
+
+    return {
+      ...store,
+      reputation: {
+        averageRating: Number(reviews._avg.rating ?? 0),
+        verifiedReviewCount: reviews._count._all,
+        deliveredOrderCount,
+        businessVerified: store.businessVerification?.status === BusinessVerificationStatus.VERIFIED,
+      },
+    };
   }
 
 
