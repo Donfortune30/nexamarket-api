@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes } from 'node:crypto';
 import { hash } from 'bcryptjs';
@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class PasswordResetService {
+  private readonly logger = new Logger(PasswordResetService.name);
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
 
   private digest(token: string) {
@@ -67,7 +68,8 @@ export class PasswordResetService {
       await this.sendResetEmail(user.email, token);
     } catch {
       await this.prisma.passwordResetToken.deleteMany({ where: { id: record.id, consumedAt: null } });
-      throw new BadGatewayException('NexaMarket could not send the password reset email. Please try again later.');
+      this.logger.warn('Password reset email delivery failed.');
+      return generic;
     }
     return generic;
   }
