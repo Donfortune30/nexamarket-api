@@ -8,6 +8,9 @@ import { Public } from '../auth/decorators/public.decorator';
 import { ProductsService } from './products.service';
 import { SaveProductReviewDto } from './dto/save-product-review.dto';
 import { ModerateReviewDto } from './dto/moderate-review.dto';
+import { CreateProductQuestionDto } from './dto/create-product-question.dto';
+import { AnswerProductQuestionDto } from './dto/answer-product-question.dto';
+import { ModerateProductQuestionDto } from './dto/moderate-product-question.dto';
 
 
 @Controller('products')
@@ -38,6 +41,30 @@ export class ProductsController {
     return this.products.moderateReview(request.user.id, id, dto);
   }
 
+  @Get('admin/questions')
+  @Roles(UserRole.ADMIN)
+  listAdminQuestions(@Query() query: Record<string, string | undefined>) {
+    return this.products.listAdminQuestions(query);
+  }
+
+  @Patch('admin/questions/:id/status')
+  @Roles(UserRole.ADMIN)
+  moderateQuestion(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: ModerateProductQuestionDto) {
+    return this.products.moderateProductQuestion(request.user.id, id, dto);
+  }
+
+  @Get('vendor/questions')
+  @Roles(UserRole.VENDOR)
+  listVendorQuestions(@Req() request: { user: { id: string } }, @Query() query: Record<string, string | undefined>) {
+    return this.products.listVendorQuestions(request.user.id, query);
+  }
+
+  @Post('vendor/questions/:id/answer')
+  @Roles(UserRole.VENDOR)
+  answerQuestion(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: AnswerProductQuestionDto) {
+    return this.products.answerProductQuestion(request.user.id, id, dto.answer);
+  }
+
   @Get('admin/moderation')
   @Roles(UserRole.ADMIN)
   listAdminModeration(@Query() query: Record<string, string | undefined>) {
@@ -54,6 +81,17 @@ export class ProductsController {
   @Public()
   list(@Query() query: Record<string, string | undefined>) {
     return this.products.listPublic(query);
+  }
+
+  @Get(':id/questions')
+  @Public()
+  listQuestions(@Param('id') id: string) {
+    return this.products.listPublicQuestions(id);
+  }
+
+  @Post(':id/questions')
+  createQuestion(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: CreateProductQuestionDto) {
+    return this.products.createProductQuestion(request.user.id, id, dto.question);
   }
 
   @Get(':id/reviews')
