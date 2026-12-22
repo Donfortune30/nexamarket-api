@@ -143,6 +143,7 @@ model User {
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
+  sessions         AuthSession[]
   termsAcceptedAt DateTime?
   termsVersion     String?
   privacyAcceptedAt DateTime?
@@ -781,6 +782,23 @@ model EmailVerificationToken {
   consumedAt DateTime?
   createdAt DateTime @default(now())
   @@index([userId, expiresAt])
+}
+
+model AuthSession {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId    String
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedById String?
+  lastUsedAt  DateTime?
+  userAgent   String?  @db.VarChar(300)
+  ipAddress   String?  @db.VarChar(64)
+  createdAt   DateTime @default(now())
+  @@index([userId, revokedAt, expiresAt])
+  @@index([familyId, revokedAt])
 }
 
 model PasswordResetToken {
