@@ -107,17 +107,19 @@ test('refund completion is blocked while seller fulfilment is processing or in t
   }
 });
 
-test('refund completion cancels unstarted seller groups and restores their reserved stock', async () => {
+test('refund completion restores pending inventory, audits the release, and frees flash-sale allocation', async () => {
   const refund = {
     id: 'refund-pending', paymentId: 'payment-pending', status: 'PROCESSING',
     payment: { orderId: 'order-pending', order: {
       id: 'order-pending', orderNumber: 'NXM-PENDING', customerId: 'buyer-1', status: 'PAID',
-      vendorOrders: [{ id: 'vendor-group-pending', status: 'PENDING', items: [{ productId: 'product-1', quantity: 3 }] }],
+      vendorOrders: [{ id: 'vendor-group-pending', status: 'PENDING', items: [{ productId: 'product-1', quantity: 3, flashSaleItemId: 'flash-item-1' }] }],
     } },
   };
   let vendorWrite;
   let productWrite;
   let orderWrite;
+  let movementWrite;
+  let flashSaleWrite;
   const prisma = { $transaction: async callback => callback({
     refundRequest: {
       findUnique: async () => refund,
@@ -126,7 +128,9 @@ test('refund completion cancels unstarted seller groups and restores their reser
     },
     payment: { updateMany: async () => ({ count: 1 }) },
     vendorOrder: { updateMany: async args => { vendorWrite = args; return { count: 1 }; } },
-    product: { update: async args => { productWrite = args; return {}; } },
+    product: { update: async args => { productWrite = args; return { stock: 10, vendorId: 'vendor-1' }; } },
+    inventoryStockMovement: { create: async args => { movementWrite = args.data; } },
+    flashSaleItem: { updateMany: async args => { flashSaleWrite = args; return { count: 1 }; } },
     order: { updateMany: async args => { orderWrite = args; return { count: 1 }; } },
     notification: { create: async () => ({}) },
   }) };
@@ -136,5 +140,14 @@ test('refund completion cancels unstarted seller groups and restores their reser
   assert.equal(vendorWrite.data.status, 'CANCELLED');
   assert.deepEqual(productWrite.data.stock, { increment: 3 });
   assert.equal(productWrite.where.id, 'product-1');
+  assert.deepEqual(movementWrite, {
+    productId: 'product-1', vendorId: 'vendor-1', orderId: 'order-pending',
+    movementType: 'RESERVATION_RELEASED', quantityDelta: 3, stockBefore: 7, stockAfter: 10,
+    actorId: 'admin-1', actorRole: 'ADMIN',
+    reason: 'Inventory reservation released after refund completion.',
+    sourceKey: 'refund-release:refund-pending:product-1',
+  });
+  assert.deepEqual(flashSaleWrite.where, { id: 'flash-item-1', soldQuantity: { gte: 3 } });
+  assert.deepEqual(flashSaleWrite.data, { soldQuantity: { decrement: 3 } });
   assert.equal(orderWrite.data.status, 'REFUNDED');
 });
