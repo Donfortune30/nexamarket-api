@@ -321,7 +321,6 @@ export class VendorsService {
     const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
     const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 100) : 25;
 
-    const now = new Date();
     const [items, total] = await this.prisma.$transaction([
       this.prisma.vendor.findMany({
         where,
@@ -361,6 +360,7 @@ export class VendorsService {
       ];
     }
 
+    const now = new Date();
     const [items, total] = await this.prisma.$transaction([
       this.prisma.vendor.findMany({
         where,
