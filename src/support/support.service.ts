@@ -10,7 +10,7 @@ export class SupportService {
 
   private validatePrivateMessage(body: string) {
     if (body.length > 4000) throw new BadRequestException('Messages must be 4,000 characters or fewer.');
-    const privateContact = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:https?:\/\/|www\.)\S+|(?:\+?\d[\d\s().-]{7,}\d)/i;
+    const privateContact = /(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:https?:\/\/|www\.)\S+|(?:\+?\d[\d\s().-]{7,}\d))/i;
     if (privateContact.test(body)) throw new BadRequestException('For your security, do not share phone numbers, email addresses, or external links in seller conversations. Use the order conversation instead.');
   }
 
