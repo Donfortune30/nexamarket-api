@@ -25,7 +25,7 @@ CREATE INDEX IF NOT EXISTS admin_mfa_verified_sessions_user_idx ON admin_mfa_ver
 ALTER TABLE admin_mfa_factors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_mfa_recovery_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_mfa_verified_sessions ENABLE ROW LEVEL SECURITY;
-DO $
+DO $mfa$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     EXECUTE 'REVOKE ALL ON admin_mfa_factors, admin_mfa_recovery_codes, admin_mfa_verified_sessions FROM anon';
