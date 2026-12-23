@@ -12,7 +12,7 @@ export class ShippingService {
 
   async quote(country: string, state: string, city?: string) {
     if (!country?.trim() || !state?.trim()) throw new BadRequestException('Country and state are required to check delivery.');
-    const where = { country: { equals: this.clean(country), mode: 'insensitive' as const }, state: { equals: normalizeShippingState(country, this.clean(state)), mode: 'insensitive' as const }, isActive: true };
+    const where = { country: { equals: this.clean(country), mode: 'insensitive' as const }, state: { equals: normalizeShippingState(country, this.clean(state)), mode: 'insensitive' as const }, isActive: true, currency: 'NGN' };
     const cityRate = city?.trim() ? await this.prisma.shippingRate.findFirst({ where: { ...where, city: { equals: this.clean(city), mode: 'insensitive' } }, orderBy: { fee: 'asc' } }) : null;
     const rates = cityRate ? [cityRate] : await this.prisma.shippingRate.findMany({ where: { ...where, city: null }, orderBy: [{ fee: 'asc' }, { methodName: 'asc' }] });
     return { available: rates.length > 0, country: this.clean(country), state: normalizeShippingState(country, this.clean(state)), city: city?.trim() || null, methods: rates.map(rate => ({ id: rate.id, methodName: rate.methodName, fee: rate.fee, currency: rate.currency, minDeliveryDays: rate.minDeliveryDays, maxDeliveryDays: rate.maxDeliveryDays })) };
@@ -51,7 +51,7 @@ export class ShippingService {
   private toData(dto: SaveShippingRateDto) {
     return {
       country: this.clean(dto.country), state: this.clean(dto.state), city: dto.city?.trim() ? this.clean(dto.city) : null,
-      methodName: this.clean(dto.methodName), fee: new Prisma.Decimal(dto.fee), currency: (dto.currency || 'NGN').toUpperCase(),
+      methodName: this.clean(dto.methodName), fee: new Prisma.Decimal(dto.fee), currency: 'NGN',
       minDeliveryDays: dto.minDeliveryDays ?? 1, maxDeliveryDays: dto.maxDeliveryDays ?? 5, isActive: dto.isActive ?? true,
     };
   }
