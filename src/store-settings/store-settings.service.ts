@@ -127,7 +127,7 @@ export class StoreSettingsService {
         label: 'Successful payment settlement ledger',
         status: unreconciledPayments > 0 ? 'blocker' : 'ready',
         detail: unreconciledPayments > 0 ? `${unreconciledPayments} successful payment(s) have no seller-ledger entries.` : 'All successful payments with active seller orders have seller-ledger entries.',
-        action: unreconciledPayments > 0 ? 'Configure the commission policy, then reverify each affected successful payment to safely backfill its idempotent seller-ledger entries.' : null,
+        action: unreconciledPayments > 0 ? 'Configure the commission policy, then use Payment Operations → Successful payments missing seller entries to post the missing idempotent ledger entries.' : null,
       },
       {
         id: 'support-contact',
