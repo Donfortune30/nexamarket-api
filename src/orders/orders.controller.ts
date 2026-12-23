@@ -40,6 +40,12 @@ export class OrdersController {
     return this.orders.listForAdmin({ status, paymentStatus, from, to, query, page, limit });
   }
 
+  @Get('admin/inventory-reconciliation')
+  @Roles(UserRole.ADMIN)
+  getAdminInventoryReconciliation(@Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.orders.getAdminInventoryReconciliation(page, limit);
+  }
+
   @Get('admin/:orderId/cases')
   @Roles(UserRole.ADMIN)
   listAdminOrderCases(@Param('orderId') orderId: string) {
