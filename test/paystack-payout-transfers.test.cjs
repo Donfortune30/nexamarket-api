@@ -23,7 +23,7 @@ test('Paystack transfer completion waits for verified success and reverses rever
   assert.match(service, /if \(status === 'success'\)/);
   assert.match(service, /VendorPayoutStatus\.PAID/);
   assert.match(service, /VendorLedgerEntryType\.PAYOUT_REVERSAL/);
-  assert.match(service, /transfer\.reference !== transfer\.reference/ === false|request\.transferReference !== transfer\.reference/);
+  assert.match(service, /request\\.transferReference !== transfer\\.reference/);
   assert.match(service, /handlePaystackTransferWebhook/);
 });
 
