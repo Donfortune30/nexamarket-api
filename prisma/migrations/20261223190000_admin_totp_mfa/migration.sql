@@ -34,4 +34,4 @@ BEGIN
     EXECUTE 'REVOKE ALL ON admin_mfa_factors, admin_mfa_recovery_codes, admin_mfa_verified_sessions FROM authenticated';
   END IF;
 END
-$;
+$mfa$;
