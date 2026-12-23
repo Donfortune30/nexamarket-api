@@ -188,19 +188,23 @@ test('admin approval and rejection notify seller with outcome and review guidanc
 test('public store reputation uses approved verified-purchase reviews and delivered orders only', async () => {
   let reviewArgs;
   let orderArgs;
+  const productQueries = [];
   const store = {
     id: 'vendor-1',
     name: 'Trusted Store',
     slug: 'trusted-store',
     createdAt: new Date('2025-01-01T00:00:00.000Z'),
     businessVerification: { status: 'VERIFIED' },
-    products: [{ id: 'product-1', name: 'Product' }],
   };
   const prisma = {
     vendor: { findFirst: async args => {
       assert.deepEqual(args.where, { slug: 'trusted-store', status: 'APPROVED' });
       return store;
     } },
+    product: {
+      findMany: async args => { productQueries.push(args); return [{ id: `product-${args.where.displaySection}`, displaySection: args.where.displaySection }]; },
+      count: async args => { assert.equal(args.where.vendorId, 'vendor-1'); return 3; },
+    },
     productReview: { aggregate: async args => {
       reviewArgs = args;
       return { _avg: { rating: 4.5 }, _count: { _all: 8 } };
@@ -215,6 +219,9 @@ test('public store reputation uses approved verified-purchase reviews and delive
   assert.equal(reviewArgs.where.status, 'APPROVED');
   assert.deepEqual(reviewArgs.where.product, { vendorId: 'vendor-1' });
   assert.deepEqual(orderArgs.where, { vendorId: 'vendor-1', status: 'DELIVERED' });
+  assert.deepEqual(productQueries.map(query => query.where.displaySection), ['STANDARD', 'NEW_ARRIVAL', 'SPECIAL_OFFER']);
+  assert.equal(result.activeProductCount, 3);
+  assert.deepEqual(Object.keys(result.productSections), ['STANDARD', 'NEW_ARRIVAL', 'SPECIAL_OFFER']);
   assert.deepEqual(result.reputation, {
     averageRating: 4.5,
     verifiedReviewCount: 8,
@@ -229,6 +236,7 @@ test('public store reputation reports no fabricated rating when verified reviews
       id: 'vendor-2', name: 'New Store', slug: 'new-store',
       businessVerification: { status: 'PENDING' }, products: [],
     }) },
+    product: { findMany: async () => [], count: async () => 0 },
     productReview: { aggregate: async () => ({ _avg: { rating: null }, _count: { _all: 0 } }) },
     vendorOrder: { count: async () => 0 },
   };
