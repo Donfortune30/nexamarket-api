@@ -376,7 +376,7 @@ export class PayoutsService {
           where: { id: request.id },
           select: { transferStatus: true },
         });
-        if (transfer?.transferStatus && ['INITIATING', 'PENDING', 'OTP_REQUIRED', 'UNKNOWN'].includes(transfer.transferStatus)) {
+        if (transfer?.transferStatus && ['INITIATING', 'PENDING', 'OTP_REQUIRED', 'FINALIZING', 'UNKNOWN'].includes(transfer.transferStatus)) {
           throw new ConflictException('A Paystack transfer is active or has an inconclusive status. Verify or reconcile it before cancelling this payout.');
         }
       }
@@ -544,7 +544,7 @@ export class PayoutsService {
     const request = await this.prisma.vendorPayoutRequest.findUnique({ where: { id: requestId } });
     if (!request) throw new NotFoundException('Payout request not found.');
     if (request.status !== VendorPayoutStatus.APPROVED) throw new ConflictException('Only an approved payout can be sent.');
-    if (request.transferStatus === 'PENDING' || request.transferStatus === 'OTP_REQUIRED' || request.transferStatus === 'INITIATING') {
+    if (request.transferStatus === 'PENDING' || request.transferStatus === 'OTP_REQUIRED' || request.transferStatus === 'FINALIZING' || request.transferStatus === 'INITIATING') {
       throw new ConflictException('This payout already has an active Paystack transfer. Verify its status or complete its OTP approval.');
     }
     const balance = await this.calculateBalance(this.prisma, request.vendorId, request.id, PaymentMethod.PAYSTACK);
@@ -556,7 +556,7 @@ export class PayoutsService {
       ? request.transferReference
       : `nexa-payout-${randomBytes(16).toString('hex')}`;
     const reserved = await this.prisma.vendorPayoutRequest.updateMany({
-      where: { id: request.id, status: VendorPayoutStatus.APPROVED, OR: [{ transferStatus: null }, { transferStatus: { notIn: ['INITIATING', 'PENDING', 'OTP_REQUIRED'] } }] },
+      where: { id: request.id, status: VendorPayoutStatus.APPROVED, OR: [{ transferStatus: null }, { transferStatus: { notIn: ['INITIATING', 'PENDING', 'OTP_REQUIRED', 'FINALIZING'] } }] },
       data: { transferReference: reference, transferCode: null, transferStatus: 'INITIATING', transferFailureReason: null, transferInitiatedAt: new Date(), transferUpdatedAt: new Date(), reviewedById: adminId },
     });
     if (reserved.count !== 1) throw new ConflictException('Another administrator has already started this payout.');
@@ -585,11 +585,23 @@ export class PayoutsService {
     if (request.status !== VendorPayoutStatus.APPROVED || request.transferStatus !== 'OTP_REQUIRED' || !request.transferCode || !request.transferReference) {
       throw new ConflictException('This payout is not waiting for Paystack OTP approval.');
     }
-    await this.prisma.vendorPayoutRequest.updateMany({ where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: request.transferReference }, data: { reviewedById: adminId } });
-    const transfer = await this.paystack<{ reference: string; status: string; amount: number; currency: string; transfer_code?: string }>('/transfer/finalize_transfer', {
-      method: 'POST', body: JSON.stringify({ transfer_code: request.transferCode, otp }),
+    const claimed = await this.prisma.vendorPayoutRequest.updateMany({
+      where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: request.transferReference, transferStatus: 'OTP_REQUIRED' },
+      data: { reviewedById: adminId, transferStatus: 'FINALIZING', transferUpdatedAt: new Date() },
     });
-    return this.finishPaystackTransfer(request.id, transfer);
+    if (claimed.count !== 1) throw new ConflictException('Another administrator is already finalizing this transfer. Verify its status before retrying.');
+    try {
+      const transfer = await this.paystack<{ reference: string; status: string; amount: number; currency: string; transfer_code?: string }>('/transfer/finalize_transfer', {
+        method: 'POST', body: JSON.stringify({ transfer_code: request.transferCode, otp }),
+      });
+      return await this.finishPaystackTransfer(request.id, transfer);
+    } catch (error) {
+      await this.prisma.vendorPayoutRequest.updateMany({
+        where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: request.transferReference, transferStatus: 'FINALIZING' },
+        data: { transferStatus: 'UNKNOWN', transferFailureReason: 'OTP finalization response was inconclusive. Verify the same transfer reference before retrying.', transferUpdatedAt: new Date() },
+      });
+      throw error;
+    }
   }
 
   async verifyPaystackTransfer(requestId: string) {
