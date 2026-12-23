@@ -185,3 +185,56 @@ test('admin inventory reconciliation validates pagination and returns empty page
   assert.equal(report.discrepancyCount, 0);
   assert.equal(report.pages, 1);
 });
+
+
+test('checkout idempotency returns the existing customer-scoped order without reserving stock twice', async () => {
+  let transactionCalls = 0;
+  let lookup;
+  const existing = { id: 'order-existing', orderNumber: 'NXM-EXISTING', status: 'PENDING' };
+  const prisma = {
+    order: {
+      findUnique: async args => { lookup = args; return existing; },
+    },
+    $transaction: async () => { transactionCalls++; throw new Error('Existing idempotent checkout must not start a transaction'); },
+  };
+  const result = await new OrdersService(prisma).create('customer-idempotency', 'same-checkout-key', {
+    shippingAddress: address,
+  });
+  assert.equal(result, existing);
+  assert.deepEqual(lookup.where, { idempotencyKey: 'customer-idempotency:same-checkout-key' });
+  assert.equal(transactionCalls, 0);
+});
+
+test('checkout refuses a stock race before creating an order or payment', async () => {
+  const product = {
+    id: 'product-race', name: 'Last unit', vendorId: 'vendor-race', stock: 1,
+    price: new Prisma.Decimal(1500), status: 'ACTIVE',
+    vendor: { id: 'vendor-race', name: 'Seller', ownerId: 'seller-race', status: 'APPROVED' },
+  };
+  let stockReservation;
+  let orderCreated = false;
+  let paymentCreated = false;
+  const tx = {
+    user: { findFirst: async () => ({ id: 'buyer-race' }) },
+    cart: { findUnique: async () => ({ id: 'cart-race', items: [{ productId: product.id, quantity: 1, product }] }) },
+    flashSaleItem: { findFirst: async () => null },
+    product: { updateMany: async args => { stockReservation = args; return { count: 0 }; } },
+    order: { create: async () => { orderCreated = true; return { id: 'unexpected-order' }; } },
+    payment: { create: async () => { paymentCreated = true; } },
+  };
+  const prisma = {
+    order: { findUnique: async () => null },
+    $transaction: async (callback, options) => {
+      assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
+      return callback(tx);
+    },
+  };
+  await assert.rejects(
+    new OrdersService(prisma).create('buyer-race', 'race-key', { shippingAddress: address }),
+    /just sold out/,
+  );
+  assert.deepEqual(stockReservation.where.stock, { gte: 1 });
+  assert.deepEqual(stockReservation.data.stock, { decrement: 1 });
+  assert.equal(orderCreated, false);
+  assert.equal(paymentCreated, false);
+});
