@@ -9,6 +9,7 @@ const service = fs.readFileSync(path.join(root, 'src/shipping/shipping.service.t
 const orders = fs.readFileSync(path.join(root, 'src/orders/orders.service.ts'), 'utf8');
 const destination = fs.readFileSync(path.join(root, 'src/shipping/shipping-destination.ts'), 'utf8');
 const dto = fs.readFileSync(path.join(root, 'src/shipping/dto/save-shipping-rate.dto.ts'), 'utf8');
+const settings = fs.readFileSync(path.join(root, 'src/store-settings/store-settings.service.ts'), 'utf8');
 
 test('Nigerian state labels normalize to the configured canonical state', () => {
   const ts = require('typescript');
@@ -58,5 +59,6 @@ test('delivery fees are restricted to NGN because checkout totals settle in NGN'
   assert.match(service, /isActive: true, currency: 'NGN'/);
   assert.match(service, /currency: 'NGN',/);
   assert.match(orders, /isActive: true,\s*currency: 'NGN'/);
+  assert.match(settings, /shippingRate\.findMany\(\{\s*where: \{ isActive: true, currency: 'NGN' \}/);
   assert.match(orders, /total: subtotal\.add\(shippingRate\.fee\)/);
 });
