@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
+import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, Prisma, ProductDisplaySection, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -447,42 +447,39 @@ export class VendorsService {
     const store = await this.prisma.vendor.findFirst({
       where: { slug, status: VendorStatus.APPROVED },
       select: {
-        id: true,
-        name: true,
-        slug: true,
-        description: true,
-        businessType: true,
-        createdAt: true,
+        id: true, name: true, slug: true, description: true, businessType: true, createdAt: true,
         businessVerification: { select: { status: true } },
-        products: {
-          where: { status: ProductStatus.ACTIVE, OR: [{ publishAt: null }, { publishAt: { lte: now } }] },
-          orderBy: { createdAt: 'desc' },
-          take: 50,
-          include: {
-            category: { select: { id: true, name: true, slug: true } },
-          },
-        },
       },
     });
     if (!store) throw new NotFoundException('Store not found.');
 
-    const [reviews, deliveredOrderCount] = await Promise.all([
+    const visibleProducts: Prisma.ProductWhereInput = {
+      vendorId: store.id,
+      status: ProductStatus.ACTIVE,
+      OR: [{ publishAt: null }, { publishAt: { lte: now } }],
+    };
+    const productSelect = { category: { select: { id: true, name: true, slug: true } } } as const;
+    const [regularProducts, newArrivalProducts, specialOfferProducts, activeProductCount, reviews, deliveredOrderCount] = await Promise.all([
+      this.prisma.product.findMany({ where: { ...visibleProducts, displaySection: ProductDisplaySection.STANDARD }, orderBy: { createdAt: 'desc' }, take: 50, include: productSelect }),
+      this.prisma.product.findMany({ where: { ...visibleProducts, displaySection: ProductDisplaySection.NEW_ARRIVAL }, orderBy: { createdAt: 'desc' }, take: 50, include: productSelect }),
+      this.prisma.product.findMany({ where: { ...visibleProducts, displaySection: ProductDisplaySection.SPECIAL_OFFER }, orderBy: { createdAt: 'desc' }, take: 50, include: productSelect }),
+      this.prisma.product.count({ where: visibleProducts }),
       this.prisma.productReview.aggregate({
-        where: {
-          verifiedPurchase: true,
-          status: 'APPROVED',
-          product: { vendorId: store.id },
-        },
-        _avg: { rating: true },
-        _count: { _all: true },
+        where: { verifiedPurchase: true, status: 'APPROVED', product: { vendorId: store.id } },
+        _avg: { rating: true }, _count: { _all: true },
       }),
-      this.prisma.vendorOrder.count({
-        where: { vendorId: store.id, status: OrderStatus.DELIVERED },
-      }),
+      this.prisma.vendorOrder.count({ where: { vendorId: store.id, status: OrderStatus.DELIVERED } }),
     ]);
 
     return {
       ...store,
+      products: [...regularProducts, ...newArrivalProducts, ...specialOfferProducts],
+      activeProductCount,
+      productSections: {
+        STANDARD: regularProducts,
+        NEW_ARRIVAL: newArrivalProducts,
+        SPECIAL_OFFER: specialOfferProducts,
+      },
       reputation: {
         averageRating: Number(reviews._avg.rating ?? 0),
         verifiedReviewCount: reviews._count._all,
@@ -491,7 +488,6 @@ export class VendorsService {
       },
     };
   }
-
 
   async updateVendorProfile(vendorId: string, dto: UpdateVendorProfileDto) {
     const current = await this.prisma.vendor.findUnique({
