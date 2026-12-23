@@ -18,5 +18,5 @@ test('RFC 6238 SHA-1 six-digit TOTP vector is deterministic', () => {
   assert.equal(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1), '287082');
 });
 test('TOTP codes are exactly six decimal digits', () => {
-  assert.match(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1), /^\\d{6}$/);
+  assert.match(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1), /^\d{6}$/);
 });
