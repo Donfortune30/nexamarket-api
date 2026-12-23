@@ -1,14 +1,15 @@
-import { Controller, Post, Param, Req, Body, Headers, HttpCode, Get, Patch } from '@nestjs/common';
+import { Controller, Post, Param, Req, Body, Headers, HttpCode, Get, Patch, Optional } from '@nestjs/common';
 import { UserRole, RefundStatus } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { PaymentsService } from './payments.service';
+import { PayoutsService } from '../payouts/payouts.service';
 
 type RequestWithUser = { user: { id: string }; rawBody?: Buffer };
 
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly payments: PaymentsService) {}
+  constructor(private readonly payments: PaymentsService, @Optional() private readonly payouts?: PayoutsService) {}
 
   @Post('orders/:orderId/initialize')
   initialize(@Req() req: RequestWithUser, @Param('orderId') orderId: string) {
@@ -65,7 +66,11 @@ export class PaymentsController {
   @Public()
   @Post('paystack/webhook')
   @HttpCode(200)
-  webhook(@Req() req: RequestWithUser, @Body() body: any, @Headers('paystack-signature') modernSignature?: string, @Headers('x-paystack-signature') legacySignature?: string) {
-    return this.payments.handleWebhook(body, req.rawBody, modernSignature, legacySignature);
+  async webhook(@Req() req: RequestWithUser, @Body() body: any, @Headers('paystack-signature') modernSignature?: string, @Headers('x-paystack-signature') legacySignature?: string) {
+    const result = await this.payments.handleWebhook(body, req.rawBody, modernSignature, legacySignature);
+    if (typeof body?.event === 'string' && body.event.startsWith('transfer.') && this.payouts) {
+      await this.payouts.handlePaystackTransferWebhook(body.event, body.data);
+    }
+    return result;
   }
 }
