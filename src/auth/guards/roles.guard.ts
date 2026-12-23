@@ -16,9 +16,6 @@ export class RolesGuard implements CanActivate {
     if (!request.user || !required.includes(request.user.role)) {
       throw new ForbiddenException('You do not have permission to access this resource.');
     }
-    if (request.user.role === UserRole.ADMIN && request.user.mfaVerified !== true) {
-      throw new ForbiddenException('Administrator multi-factor authentication is required.');
-    }
     return true;
   }
 }
