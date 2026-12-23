@@ -93,7 +93,7 @@ test('COD settlement rechecks that every seller is delivered in the conditional 
   let paymentWrite;
   const payment = {
     id: 'payment-cod', orderId: 'order-cod', provider: 'CASH_ON_DELIVERY', status: 'PENDING',
-    order: { id: 'order-cod', orderNumber: 'NXM-COD', customerId: 'buyer-1', status: 'DELIVERED', vendorOrders: [{ status: 'DELIVERED' }] },
+    order: { id: 'order-cod', orderNumber: 'NXM-COD', customerId: 'buyer-1', status: 'DELIVERED', vendorOrders: [{ id: 'vendor-order-2', vendorId: 'vendor-2', subtotal: 2000, status: 'DELIVERED' }] },
   };
   const prisma = { $transaction: async (callback, options) => {
     assert.equal(options.isolationLevel, 'Serializable');
@@ -104,6 +104,8 @@ test('COD settlement rechecks that every seller is delivered in the conditional 
       },
       order: { updateMany: async () => ({ count: 1 }) },
       notification: { create: async () => ({}) },
+      storeSettings: { findUnique: async () => ({ platformCommissionPercent: 5 }) },
+      vendorLedgerEntry: { createMany: async args => ({ count: args.data.length }) },
     });
   } };
   await new PaymentsService(prisma).confirmManualPayment('admin-1', 'payment-cod');
