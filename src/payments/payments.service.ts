@@ -162,7 +162,7 @@ export class PaymentsService {
     if (payment.provider !== PaymentMethod.PAYSTACK || !payment.providerRef) {
       throw new ConflictException('Only Paystack payments with a provider reference can be verified.');
     }
-    if (![PaymentStatus.INITIATED, PaymentStatus.PENDING].includes(payment.status)) {
+    if (payment.status !== PaymentStatus.INITIATED && payment.status !== PaymentStatus.PENDING) {
       throw new ConflictException('Only unresolved Paystack payments can be verified.');
     }
     if (payment.order.status !== OrderStatus.PENDING) {
