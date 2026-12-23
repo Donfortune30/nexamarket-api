@@ -100,6 +100,12 @@ export class VendorsController {
     return this.vendors.getMyLedger(req.user.id, query);
   }
 
+  @Get('admin/financial-summary')
+  @Roles(UserRole.ADMIN)
+  getAdminFinancialSummary() {
+    return this.vendors.getAdminFinancialSummary();
+  }
+
   @Get('admin/ledger')
   @Roles(UserRole.ADMIN)
   listLedgerForAdmin(@Query() query: Record<string, string | undefined>) {
