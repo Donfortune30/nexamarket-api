@@ -153,6 +153,7 @@ model User {
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
+  authAuditEvents AuthAuditEvent[]
   sessions         AuthSession[]
   termsAcceptedAt DateTime?
   termsVersion     String?
@@ -929,4 +930,16 @@ model VendorOrderStatusHistory {
   createdAt     DateTime          @default(now())
   @@index([vendorOrderId, createdAt])
   @@index([changedById, createdAt])
+}
+
+
+model AuthAuditEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  eventType String   @db.VarChar(60)
+  success   Boolean
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([eventType, createdAt])
 }

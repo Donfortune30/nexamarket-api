@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma, UserRole } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
 import { AuthSessionService } from './auth-session.service';
+import { AuthAuditService } from './auth-audit.service';
 import { compare, hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
@@ -16,6 +17,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly sessions: AuthSessionService,
+    private readonly audit: AuthAuditService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -47,8 +49,10 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || !user.isActive || !(await compare(dto.password, user.passwordHash))) {
+      await this.audit.record(user?.id ?? null, 'LOGIN_FAILED', false);
       throw new UnauthorizedException('Email or password is incorrect.');
     }
+    await this.audit.record(user.id, 'LOGIN_SUCCEEDED', true);
     const safeUser = {
       id: user.id, email: user.email, firstName: user.firstName,
       lastName: user.lastName, role: user.role,
@@ -148,6 +152,7 @@ export class AuthService {
       await tx.user.update({ where: { id: userId }, data: { passwordHash, authVersion: { increment: 1 } } });
       await tx.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
     });
+    await this.audit.record(userId, 'PASSWORD_CHANGED', true);
     return { message: 'Administrator password updated successfully.' };
   }
 
