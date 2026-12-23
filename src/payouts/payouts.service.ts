@@ -616,7 +616,7 @@ export class PayoutsService {
     if (!['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event) || typeof transfer?.reference !== 'string') return { ignored: true };
     const request = await this.prisma.vendorPayoutRequest.findUnique({ where: { transferReference: transfer.reference } });
     if (!request) return { ignored: true };
-    if (!Number.isSafeInteger(transfer.amount) || typeof transfer.currency !== 'string' || typeof transfer.status !== 'string') {
+    if (typeof transfer.amount !== 'number' || !Number.isSafeInteger(transfer.amount) || typeof transfer.currency !== 'string' || typeof transfer.status !== 'string') {
       throw new ConflictException('Paystack transfer webhook data is incomplete.');
     }
     return this.finishPaystackTransfer(request.id, {
