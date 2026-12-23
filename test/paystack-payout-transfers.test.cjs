@@ -53,3 +53,11 @@ test('schema and migration persist provider references without storing OTP or fu
   assert.match(migration, /ADD COLUMN "transferCode"/);
   assert.equal(schema.toLowerCase().includes('otp'), false);
 });
+
+
+test('Paystack bank verification and transfers require explicit live mode', () => {
+  const service = read('src/payouts/payouts.service.ts');
+  assert.match(service, /process\.env\.PAYSTACK_MODE \|\| 'test'/);
+  assert.match(service, /mode !== 'live'/);
+  assert.match(service, /matching live secret is explicitly configured/);
+});
