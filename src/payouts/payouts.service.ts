@@ -196,7 +196,7 @@ export class PayoutsService {
       }
     }
 
-    const reservations = await db.vendorPayoutRequest.findMany({
+    const paidOut = await db.vendorLedgerEntry.aggregate({\n      where: { vendorId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },\n      _sum: { amount: true },\n    });\n    const paidOutKobo = Math.round(Number(paidOut._sum.amount ?? 0) * 100);\n    const reservations = await db.vendorPayoutRequest.findMany({
       where: {
         vendorId,
         status: { in: [VendorPayoutStatus.REQUESTED, VendorPayoutStatus.APPROVED] },
@@ -323,7 +323,7 @@ export class PayoutsService {
       take: 200,
       include: {
         vendor: { select: { id: true, name: true, owner: { select: { email: true, firstName: true, lastName: true } } } },
-        histories: { orderBy: { createdAt: 'asc' } },
+        select: { id: true, payoutRequestId: true, fromStatus: true, toStatus: true, note: true, changedById: true, createdAt: true },
       },
     });
   }
