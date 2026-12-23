@@ -47,7 +47,7 @@ export class AuthSessionService {
     }
     if (current.expiresAt <= new Date() || !current.user.isActive) throw new UnauthorizedException('Session is invalid or expired.');
     const nextToken = randomBytes(48).toString('base64url');
-    const verifiedMfa = current.user.role === UserRole.ADMIN ? await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM admin_mfa_verified_sessions WHERE auth_session_id = ${current.id} AND user_id = ${current.userId} AND expires_at > NOW()` : [];
+    const verifiedMfa = current.user.role === UserRole.ADMIN ? await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT auth_session_id AS id FROM admin_mfa_verified_sessions WHERE auth_session_id = ${current.id} AND user_id = ${current.userId} AND expires_at > NOW()` : [];
     const mfaVerified = verifiedMfa.length > 0;
     const next = await this.prisma.$transaction(async tx => {
       const changed = await tx.authSession.updateMany({ where: { id: current.id, revokedAt: null, expiresAt: { gt: new Date() } }, data: { revokedAt: new Date(), lastUsedAt: new Date() } });
