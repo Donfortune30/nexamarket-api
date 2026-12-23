@@ -368,6 +368,15 @@ export class PayoutsService {
       if (request.status !== VendorPayoutStatus.REQUESTED && request.status !== VendorPayoutStatus.APPROVED) {
         throw new ConflictException('Only an unsettled payout request can be cancelled.');
       }
+      if (request.status === VendorPayoutStatus.APPROVED) {
+        const transfer = await tx.vendorPayoutRequest.findUnique({
+          where: { id: request.id },
+          select: { transferStatus: true },
+        });
+        if (transfer?.transferStatus && ['INITIATING', 'PENDING', 'OTP_REQUIRED', 'UNKNOWN'].includes(transfer.transferStatus)) {
+          throw new ConflictException('A Paystack transfer is active or has an inconclusive status. Verify or reconcile it before cancelling this payout.');
+        }
+      }
       const changed = await tx.vendorPayoutRequest.updateMany({
         where: { id: request.id, status: request.status },
         data: { status: VendorPayoutStatus.CANCELLED, reviewedById: adminId, reviewNote: note },
@@ -482,6 +491,9 @@ export class PayoutsService {
       }
 
       if (status === 'failed' || status === 'reversed' || status === 'abandoned' || status === 'rejected' || status === 'blocked') {
+        if (request.status === VendorPayoutStatus.APPROVED && request.transferStatus === status.toUpperCase()) {
+          return { paid: false, duplicate: true, transferStatus: status.toUpperCase(), requestId, reference: transfer.reference };
+        }
         if (request.status === VendorPayoutStatus.PAID) {
           if (status !== 'reversed') return { paid: true, ignored: true, requestId, reference: transfer.reference };
           const originalDebits = await tx.vendorLedgerEntry.findMany({
