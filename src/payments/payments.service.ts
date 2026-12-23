@@ -129,6 +129,63 @@ export class PaymentsService {
     return { submitted: true, paymentStatus: updated.status, transferReference: updated.transferReference };
   }
 
+  async listStalePaystackPaymentsForAdmin() {
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        provider: PaymentMethod.PAYSTACK,
+        status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] },
+        providerRef: { not: null },
+        createdAt: { lt: cutoff },
+        order: { is: { status: OrderStatus.PENDING } },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+      select: {
+        id: true, provider: true, amount: true, currency: true, status: true,
+        createdAt: true,
+        order: { select: { id: true, orderNumber: true, status: true } },
+      },
+    });
+    return { payments };
+  }
+
+  async verifyStalePaystackPaymentForAdmin(adminId: string, paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      select: {
+        id: true, provider: true, providerRef: true, status: true, createdAt: true,
+        order: { select: { status: true } },
+      },
+    });
+    if (!payment) throw new NotFoundException('Payment record not found.');
+    if (payment.provider !== PaymentMethod.PAYSTACK || !payment.providerRef) {
+      throw new ConflictException('Only Paystack payments with a provider reference can be verified.');
+    }
+    if (payment.status !== PaymentStatus.INITIATED && payment.status !== PaymentStatus.PENDING) {
+      throw new ConflictException('Only unresolved Paystack payments can be verified.');
+    }
+    if (payment.order.status !== OrderStatus.PENDING) {
+      throw new ConflictException('Only payments for pending orders can be verified from this workspace.');
+    }
+    if (payment.createdAt.getTime() > Date.now() - 24 * 60 * 60 * 1000) {
+      throw new ConflictException('This payment is not yet eligible for stale-payment verification.');
+    }
+
+    const providerResult = await this.reconcile(payment.providerRef, adminId);
+    const current = await this.prisma.payment.findUnique({
+      where: { id: payment.id },
+      select: { status: true, order: { select: { status: true } } },
+    });
+    if (!current) throw new NotFoundException('Payment record not found after verification.');
+    return {
+      verified: providerResult.accepted === true,
+      providerStatus: providerResult.providerStatus ?? 'unknown',
+      paymentStatus: current.status,
+      orderStatus: current.order.status,
+    };
+  }
+
   async listSettlementReconciliationForAdmin() {
     const [settings, payments] = await Promise.all([
       this.prisma.storeSettings.findUnique({
@@ -529,7 +586,7 @@ export class PaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  private async reconcile(reference: string) {
+  private async reconcile(reference: string, reconciledById?: string) {
     const verified = await this.paystack<{
       reference: string;
       status: string;
@@ -537,7 +594,7 @@ export class PaymentsService {
       currency: string;
       metadata?: { orderId?: string; orderNumber?: string; paymentId?: string };
     }>(`/transaction/verify/${encodeURIComponent(reference)}`);
-    if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false };
+    if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false, providerStatus: verified.status };
     const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } } });
     if (!payment) return { accepted: false };
     const expectedKobo = Math.round(Number(payment.amount) * 100);
@@ -563,7 +620,7 @@ export class PaymentsService {
         if (payment.status === PaymentStatus.SUCCESS &&
             payment.order.status !== OrderStatus.CANCELLED &&
             payment.order.status !== OrderStatus.REFUNDED) {
-          await this.postSettlementLedgerEntries(tx, payment, payment.order);
+          await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
         }
         return;
       }
@@ -583,7 +640,7 @@ export class PaymentsService {
         });
       }
 
-      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order);
+      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
 
       await tx.notification.create({ data: {
         userId: payment.order.customerId,
@@ -608,7 +665,7 @@ export class PaymentsService {
         }
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    return { accepted: true };
+    return { accepted: true, providerStatus: verified.status };
   }
 
   async verifyForCustomer(customerId: string, reference: string) {
