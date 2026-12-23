@@ -22,14 +22,14 @@ test('admin stale Paystack verification calls the existing provider reconciliati
     status: 'PENDING', createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000),
     order: { status: 'PENDING' },
   };
-  const prisma = { payment: { findUnique: async () => ({
-    status: 'SUCCESS', order: { status: 'PAID' },
-  }) } };
+  let reads = 0;
+  const prisma = { payment: { findUnique: async () => {
+    reads++;
+    return reads === 1 ? payment : { status: 'SUCCESS', order: { status: 'PAID' } };
+  } } };
   const service = new PaymentsService(prisma);
-  service.prisma.payment.findUnique = async () => payment;
   let verifiedReference;
   service.reconcile = async reference => { verifiedReference = reference; return { accepted: true, providerStatus: 'success' }; };
-  service.prisma.payment.findUnique = async () => ({ status: 'SUCCESS', order: { status: 'PAID' } });
   const result = await service.verifyStalePaystackPaymentForAdmin('payment-1');
   assert.equal(verifiedReference, 'NXM-reference');
   assert.deepEqual(result, { verified: true, providerStatus: 'success', paymentStatus: 'SUCCESS', orderStatus: 'PAID' });
