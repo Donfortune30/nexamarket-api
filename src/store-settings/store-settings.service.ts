@@ -45,7 +45,7 @@ export class StoreSettingsService {
         },
       }),
       this.prisma.shippingRate.findMany({
-        where: { isActive: true },
+        where: { isActive: true, currency: 'NGN' },
         orderBy: [{ country: 'asc' }, { state: 'asc' }, { city: 'asc' }],
         select: { country: true, state: true, city: true },
       }),
