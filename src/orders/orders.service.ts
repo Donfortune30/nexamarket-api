@@ -283,6 +283,7 @@ export class OrdersService {
           country: { equals: shippingAddress.country, mode: 'insensitive' as const },
           state: { equals: normalizeShippingState(shippingAddress.country, shippingAddress.state), mode: 'insensitive' as const },
           isActive: true,
+          currency: 'NGN',
         };
         // A city-specific rate takes precedence; otherwise use the state-wide rate.
         const shippingRate = await tx.shippingRate.findFirst({
