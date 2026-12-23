@@ -51,6 +51,6 @@ test('schema and migration persist provider references without storing OTP or fu
   assert.match(schema, /PAYOUT_REVERSAL/);
   assert.match(migration, /ADD COLUMN "transferReference"/);
   assert.match(migration, /ADD COLUMN "transferCode"/);
-  assert.doesNotMatch(schema, /\\botp\\b/i);
-  assert.doesNotMatch(read('src/payouts/payouts.service.ts'), /data:\\s*\\{[^}]*\\botp\\s*:/i);
+  assert.equal(schema.toLowerCase().includes('otp'), false);
+  assert.equal(read('src/payouts/payouts.service.ts').includes('otp:'), false);
 });
