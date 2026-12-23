@@ -1,6 +1,6 @@
 ALTER TYPE "VendorLedgerEntryType" ADD VALUE 'SELLER_PAYOUT';
 
-CREATE TYPE "VendorPayoutStatus" AS ENUM ('REQUESTED', 'APPROVED', 'REJECTED', 'PAID');
+CREATE TYPE "VendorPayoutStatus" AS ENUM ('REQUESTED', 'APPROVED', 'REJECTED', 'PAID', 'CANCELLED');
 
 CREATE TABLE "VendorPayoutAccount" (
   "id" TEXT NOT NULL,
