@@ -61,6 +61,17 @@ export class PaymentsService {
       throw new ConflictException('A payment attempt already exists for this order and must be reconciled before another attempt can be started.');
     }
 
+    const commissionPolicy = await this.prisma.storeSettings.findUnique({
+      where: { id: 'default' },
+      select: { platformCommissionPercent: true },
+    });
+    const commissionRate = commissionPolicy?.platformCommissionPercent == null
+      ? Number.NaN
+      : Number(commissionPolicy.platformCommissionPercent);
+    if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+      throw new ConflictException('Paystack checkout is unavailable until the marketplace commission policy is configured.');
+    }
+
     const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
     const reserved = await this.prisma.payment.updateMany({
       where: { orderId, provider: PaymentMethod.PAYSTACK, providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] }, order: { is: { customerId, status: OrderStatus.PENDING } } },
@@ -125,12 +136,17 @@ export class PaymentsService {
     payment: { id: string; orderId: string },
     order: { id: string; orderNumber: string; vendorOrders?: Array<{ id: string; vendorId: string; subtotal: Prisma.Decimal | number | string }> },
   ) {
-    if (!tx.storeSettings?.findUnique || !tx.vendorLedgerEntry?.createMany) return;
+    if (!order.vendorOrders?.length) return;
+    if (!tx.storeSettings?.findUnique || !tx.vendorLedgerEntry?.createMany) {
+      throw new ConflictException('Seller settlement ledger is unavailable. Payment settlement was not completed.');
+    }
     const settings = await tx.storeSettings.findUnique({
       where: { id: 'default' },
       select: { platformCommissionPercent: true },
     });
-    if (settings?.platformCommissionPercent == null || !order.vendorOrders?.length) return;
+    if (settings?.platformCommissionPercent == null) {
+      throw new ConflictException('Marketplace commission policy must be configured before payment settlement can be completed.');
+    }
 
     const commissionRate = Number(settings.platformCommissionPercent);
     if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
@@ -477,7 +493,17 @@ export class PaymentsService {
         where: { id: payment.id, provider: PaymentMethod.PAYSTACK, providerRef: reference, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
       });
-      if (changed.count !== 1) return;
+      if (changed.count !== 1) {
+        // A previously successful payment may predate commission configuration.
+        // Reverification safely backfills its idempotent seller-ledger entries
+        // after the policy is configured, without repeating payment state changes.
+        if (payment.status === PaymentStatus.SUCCESS &&
+            payment.order.status !== OrderStatus.CANCELLED &&
+            payment.order.status !== OrderStatus.REFUNDED) {
+          await this.postSettlementLedgerEntries(tx, payment, payment.order);
+        }
+        return;
+      }
 
       const currentOrder = await tx.order.findUnique({
         where: { id: payment.orderId },
