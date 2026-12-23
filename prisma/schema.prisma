@@ -117,6 +117,7 @@ enum VendorPayoutStatus {
   APPROVED
   REJECTED
   PAID
+  CANCELLED
 }
 
 enum ReviewStatus {
