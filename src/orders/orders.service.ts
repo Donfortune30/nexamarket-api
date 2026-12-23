@@ -763,23 +763,85 @@ export class OrdersService {
     const movements = orderIds.length
       ? await this.prisma.inventoryStockMovement.findMany({
           where: { orderId: { in: orderIds }, movementType: 'STOCK_RESERVED' },
-          select: { orderId: true, productId: true },
+          select: { orderId: true, productId: true, quantityDelta: true },
         })
       : [];
-    const recorded = new Set(movements.map(movement => `${movement.orderId}:${movement.productId}`));
-    const discrepancies = orders.flatMap(order => order.items
-      .filter(item => !recorded.has(`${order.id}:${item.productId}`))
-      .map(item => ({
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        orderStatus: order.status,
-        orderCreatedAt: order.createdAt,
-        productId: item.productId,
-        productName: item.product?.name || 'Deleted product',
-        vendorName: item.vendor?.name || 'Unknown seller',
-        orderedQuantity: item.quantity,
-        issue: 'MISSING_STOCK_RESERVATION_MOVEMENT',
-      })));
+
+    const movementByOrderProduct = new Map<string, { count: number; reservedQuantity: number }>();
+    for (const movement of movements) {
+      const key = `${movement.orderId}:${movement.productId}`;
+      const current = movementByOrderProduct.get(key) ?? { count: 0, reservedQuantity: 0 };
+      current.count += 1;
+      // Reservation deltas are negative. Preserve the sign so an incorrectly
+      // positive movement is reported instead of silently treated as valid.
+      current.reservedQuantity -= movement.quantityDelta;
+      movementByOrderProduct.set(key, current);
+    }
+
+    const expectedByOrderProduct = new Map<string, {
+      order: typeof orders[number];
+      productId: string;
+      quantity: number;
+      productName: string;
+      vendorName: string;
+    }>();
+    for (const order of orders) {
+      for (const item of order.items) {
+        const key = `${order.id}:${item.productId}`;
+        const current = expectedByOrderProduct.get(key);
+        if (current) {
+          current.quantity += item.quantity;
+        } else {
+          expectedByOrderProduct.set(key, {
+            order,
+            productId: item.productId,
+            quantity: item.quantity,
+            productName: item.product?.name || 'Deleted product',
+            vendorName: item.vendor?.name || 'Unknown seller',
+          });
+        }
+      }
+    }
+
+    const discrepancies: Array<{
+      orderId: string;
+      orderNumber: string;
+      orderStatus: OrderStatus;
+      orderCreatedAt: Date;
+      productId: string;
+      productName: string;
+      vendorName: string;
+      orderedQuantity: number;
+      recordedQuantity: number;
+      movementCount: number;
+      issue: string;
+    }> = [];
+
+    for (const [key, expected] of expectedByOrderProduct) {
+      const movement = movementByOrderProduct.get(key) ?? { count: 0, reservedQuantity: 0 };
+      const base = {
+        orderId: expected.order.id,
+        orderNumber: expected.order.orderNumber,
+        orderStatus: expected.order.status,
+        orderCreatedAt: expected.order.createdAt,
+        productId: expected.productId,
+        productName: expected.productName,
+        vendorName: expected.vendorName,
+        orderedQuantity: expected.quantity,
+        recordedQuantity: movement.reservedQuantity,
+        movementCount: movement.count,
+      };
+      if (movement.count === 0) {
+        discrepancies.push({ ...base, issue: 'MISSING_STOCK_RESERVATION_MOVEMENT' });
+        continue;
+      }
+      if (movement.count > 1) {
+        discrepancies.push({ ...base, issue: 'DUPLICATE_STOCK_RESERVATION_MOVEMENTS' });
+      }
+      if (movement.reservedQuantity !== expected.quantity) {
+        discrepancies.push({ ...base, issue: 'STOCK_RESERVATION_QUANTITY_MISMATCH' });
+      }
+    }
 
     return {
       auditedFrom,

@@ -116,13 +116,15 @@ test('unpaid order cancellation records a matching reservation release', async (
 });
 
 
-test('admin inventory reconciliation reports missing movements only for audited orders without changing stock', async () => {
+test('admin inventory reconciliation detects missing, duplicate and quantity-mismatched reservations without changing stock', async () => {
   const auditedOrder = {
     id: 'order-audited', orderNumber: 'NXM-AUDITED', status: 'PENDING',
     createdAt: new Date('2026-12-22T10:00:00.000Z'),
     items: [
       { productId: 'product-recorded', quantity: 2, product: { name: 'Recorded item' }, vendor: { name: 'Seller A' } },
       { productId: 'product-missing', quantity: 1, product: { name: 'Missing item' }, vendor: { name: 'Seller B' } },
+      { productId: 'product-duplicate', quantity: 4, product: { name: 'Duplicate item' }, vendor: { name: 'Seller C' } },
+      { productId: 'product-mismatch', quantity: 2, product: { name: 'Mismatch item' }, vendor: { name: 'Seller D' } },
     ],
   };
   let movementQuery;
@@ -142,7 +144,12 @@ test('admin inventory reconciliation reports missing movements only for audited 
     inventoryStockMovement: {
       findMany: async args => {
         movementQuery = args;
-        return [{ orderId: 'order-audited', productId: 'product-recorded' }];
+        return [
+          { orderId: 'order-audited', productId: 'product-recorded', quantityDelta: -2 },
+          { orderId: 'order-audited', productId: 'product-duplicate', quantityDelta: -2 },
+          { orderId: 'order-audited', productId: 'product-duplicate', quantityDelta: -2 },
+          { orderId: 'order-audited', productId: 'product-mismatch', quantityDelta: -1 },
+        ];
       },
     },
     product: { update: async () => { productWrites += 1; } },
@@ -150,23 +157,30 @@ test('admin inventory reconciliation reports missing movements only for audited 
   const report = await new OrdersService(prisma).getAdminInventoryReconciliation();
   assert.equal(report.readOnly, true);
   assert.equal(report.totalOrders, 1);
-  assert.equal(report.checkedOrderItems, 2);
-  assert.equal(report.discrepancyCount, 1);
-  assert.deepEqual(report.discrepancies[0], {
-    orderId: 'order-audited',
-    orderNumber: 'NXM-AUDITED',
-    orderStatus: 'PENDING',
-    orderCreatedAt: auditedOrder.createdAt,
-    productId: 'product-missing',
-    productName: 'Missing item',
-    vendorName: 'Seller B',
-    orderedQuantity: 1,
-    issue: 'MISSING_STOCK_RESERVATION_MOVEMENT',
-  });
+  assert.equal(report.checkedOrderItems, 4);
+  assert.equal(report.discrepancyCount, 3);
+  assert.deepEqual(report.discrepancies.map(item => item.issue).sort(), [
+    'DUPLICATE_STOCK_RESERVATION_MOVEMENTS',
+    'MISSING_STOCK_RESERVATION_MOVEMENT',
+    'STOCK_RESERVATION_QUANTITY_MISMATCH',
+  ]);
+  const duplicate = report.discrepancies.find(item => item.issue === 'DUPLICATE_STOCK_RESERVATION_MOVEMENTS');
+  assert.equal(duplicate.orderedQuantity, 4);
+  assert.equal(duplicate.recordedQuantity, 4);
+  assert.equal(duplicate.movementCount, 2);
+  const mismatch = report.discrepancies.find(item => item.issue === 'STOCK_RESERVATION_QUANTITY_MISMATCH');
+  assert.equal(mismatch.orderedQuantity, 2);
+  assert.equal(mismatch.recordedQuantity, 1);
+  assert.equal(mismatch.movementCount, 1);
+  const missing = report.discrepancies.find(item => item.issue === 'MISSING_STOCK_RESERVATION_MOVEMENT');
+  assert.equal(missing.orderedQuantity, 1);
+  assert.equal(missing.recordedQuantity, 0);
+  assert.equal(missing.movementCount, 0);
   assert.deepEqual(movementQuery.where, {
     orderId: { in: ['order-audited'] },
     movementType: 'STOCK_RESERVED',
   });
+  assert.deepEqual(movementQuery.select, { orderId: true, productId: true, quantityDelta: true });
   assert.equal(productWrites, 0);
 });
 
