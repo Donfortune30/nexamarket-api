@@ -321,14 +321,30 @@ export class PaymentsService {
       if (changed.count !== 1) throw new ConflictException('Another administrator updated this refund. Refresh and try again.');
 
       if (nextStatus === RefundStatus.COMPLETED) {
-        const previouslyPaidOut = tx.vendorLedgerEntry?.findFirst
-          ? await tx.vendorLedgerEntry.findFirst({
-              where: { orderId: refund.payment.orderId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
-              select: { id: true },
+        const payoutEntries = tx.vendorLedgerEntry?.findMany
+          ? await tx.vendorLedgerEntry.findMany({
+              where: { orderId: refund.payment.orderId, entryType: { in: [VendorLedgerEntryType.SELLER_PAYOUT, VendorLedgerEntryType.PAYOUT_REVERSAL] } },
+              select: { vendorOrderId: true, entryType: true, amount: true },
             })
-          : null;
-        if (previouslyPaidOut) {
+          : [];
+        const netPaidOutByVendorOrder = new Map<string, number>();
+        for (const entry of payoutEntries) {
+          const key = entry.vendorOrderId || 'unallocated';
+          const amount = Math.round(Number(entry.amount) * 100);
+          netPaidOutByVendorOrder.set(key, (netPaidOutByVendorOrder.get(key) || 0) + (entry.entryType === VendorLedgerEntryType.SELLER_PAYOUT ? amount : -amount));
+        }
+        if ([...netPaidOutByVendorOrder.values()].some(amount => amount > 0)) {
           throw new ConflictException('Seller earnings for this order have already been paid out. Reconcile recovery of the seller funds before completing this refund.');
+        }
+        const vendorIds = refund.payment.order.vendorOrders?.map(group => group.vendorId) || [];
+        if (vendorIds.length && tx.vendorPayoutRequest?.findFirst) {
+          const reservedPayout = await tx.vendorPayoutRequest.findFirst({
+            where: { vendorId: { in: vendorIds }, status: 'APPROVED' },
+            select: { id: true },
+          });
+          if (reservedPayout) {
+            throw new ConflictException('A seller payout is approved or being processed for this order’s vendor. Complete or cancel that payout before finalizing the refund.');
+          }
         }
         const paymentChanged = await tx.payment.updateMany({
           where: { id: refund.paymentId, status: PaymentStatus.SUCCESS },

@@ -6,6 +6,7 @@ import { VerifyPayoutAccountDto } from './dto/verify-payout-account.dto';
 import { RequestPayoutDto } from './dto/request-payout.dto';
 import { ReviewPayoutDto } from './dto/review-payout.dto';
 import { MarkPayoutPaidDto } from './dto/mark-payout-paid.dto';
+import { FinalizePayoutTransferDto } from './dto/finalize-payout-transfer.dto';
 
 type AuthRequest = { user: { id: string } };
 
@@ -65,6 +66,24 @@ export class PayoutsController {
   @Roles(UserRole.ADMIN)
   cancel(@Req() req: AuthRequest, @Param('id') id: string, @Body() dto: ReviewPayoutDto) {
     return this.payouts.cancel(req.user.id, id, dto);
+  }
+
+  @Post('admin/payouts/:id/paystack-transfer')
+  @Roles(UserRole.ADMIN)
+  initiatePaystackTransfer(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.payouts.initiatePaystackTransfer(req.user.id, id);
+  }
+
+  @Post('admin/payouts/:id/paystack-transfer/finalize')
+  @Roles(UserRole.ADMIN)
+  finalizePaystackTransfer(@Req() req: AuthRequest, @Param('id') id: string, @Body() dto: FinalizePayoutTransferDto) {
+    return this.payouts.finalizePaystackTransfer(req.user.id, id, dto.otp);
+  }
+
+  @Post('admin/payouts/:id/paystack-transfer/verify')
+  @Roles(UserRole.ADMIN)
+  verifyPaystackTransfer(@Req() req: AuthRequest, @Param('id') id: string) {
+    return this.payouts.verifyPaystackTransfer(id);
   }
 
   @Patch('admin/payouts/:id/paid')
