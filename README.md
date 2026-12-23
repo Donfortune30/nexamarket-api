@@ -15,7 +15,7 @@ NestJS + PostgreSQL + Prisma API.
 - POST /api/v1/auth/login — returns a 15-minute bearer access token.
 - GET /api/v1/auth/me — requires a valid bearer token.
 
-Admin accounts are not self-registered. Vendor approval is a separate workflow. Passwords use bcrypt hashing. Tokens validate issuer and audience. Email verification and one-time password recovery are implemented. Password reset links are HMAC-hashed in storage, expire after 30 minutes, are single-use and rate-limited, and revoke older access tokens. Login and recovery endpoints have request throttling. Refresh-token rotation, session revocation, and server-side session checks are implemented. Administrator MFA and broader integration tests remain before production readiness. Do not enable live-money operations until administrator MFA is implemented and enforced; do not use real customer data until the remaining controls are complete.
+Admin accounts are not self-registered. Vendor approval is a separate workflow. Passwords use bcrypt hashing. Tokens validate issuer and audience. Email verification and one-time password recovery are implemented. Password reset links are HMAC-hashed in storage, expire after 30 minutes, are single-use and rate-limited, and revoke older access tokens. Login and recovery endpoints have request throttling. Refresh-token rotation, session revocation, and server-side session checks are implemented. Administrator MFA is implemented and enforced on authenticated administrator API requests. Production readiness still depends on completing business configuration and controlled payment/refund/payout verification. Do not enable live-money operations until the business has explicitly approved launch.
 
 
 ## Administrator multi-factor authentication
@@ -24,3 +24,11 @@ Administrator sign-in requires a time-based one-time password (TOTP) from an aut
 
 Configure `ADMIN_MFA_ENCRYPTION_KEY` in the API runtime before administrator enrollment. It must be a unique random 32-byte key, represented as 64 hexadecimal characters or base64. Keep it private and back it up securely: losing it makes existing administrator authenticator secrets unreadable. Do not rotate it without a planned MFA re-enrollment procedure. The API migration creates private MFA factor, recovery-code, and verified-session tables; they are not exposed to the Supabase Data API.
 
+
+
+## Paystack mode and safe testing
+
+- `PAYSTACK_MODE` defaults to `test`. The API accepts only an `sk_test_` secret in test mode.
+- Use the Paystack test dashboard and test credentials for sandbox verification. No real funds move in test mode.
+- Live processing requires an explicit `PAYSTACK_MODE=live` setting and a matching `sk_live_` secret. Do not enable live mode until business configuration, administrator MFA enrollment, and launch checks are complete.
+- The API launch-readiness report distinguishes sandbox configuration from live payment readiness. Secret values are never returned by the report.
