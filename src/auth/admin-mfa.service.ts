@@ -55,7 +55,10 @@ export class AdminMfaService {
   }
 
   private totp(secret: string, counter: number): string {
-    const digest = createHmac('sha1', Buffer.from(secret, 'base32')).update(Buffer.from([
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = 0, value = 0; const key: number[] = [];
+    for (const char of secret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { key.push((value >>> (bits - 8)) & 255); bits -= 8; } }
+    const digest = createHmac('sha1', Buffer.from(key)).update(Buffer.from([
       Math.floor(counter / 0x100000000), counter >>> 0,
     ].map(n => n >>> 0).flatMap(n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]))).digest();
     const offset = digest[digest.length - 1] & 0x0f;
