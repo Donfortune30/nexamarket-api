@@ -3,14 +3,18 @@ const assert = require('node:assert/strict');
 const { StoreSettingsService } = require('../dist/store-settings/store-settings.service');
 
 const originalSecret = process.env.PAYSTACK_SECRET_KEY;
+const originalMfaKey = process.env.ADMIN_MFA_ENCRYPTION_KEY;
 test.afterEach(() => {
   if (originalSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
   else process.env.PAYSTACK_SECRET_KEY = originalSecret;
+  if (originalMfaKey === undefined) delete process.env.ADMIN_MFA_ENCRYPTION_KEY;
+  else process.env.ADMIN_MFA_ENCRYPTION_KEY = originalMfaKey;
 });
 
-function prismaFixture(settings) {
+function prismaFixture(settings, mfa = { total_admins: 1n, enrolled_admins: 0n }) {
   return {
     $transaction: async operations => Promise.all(operations),
+    $queryRaw: async () => [mfa],
     storeSettings: { findUnique: async () => settings },
     vendor: { count: async ({ where }) => where.status === 'APPROVED' ? 2 : 1 },
     product: { count: async () => 4 },
@@ -25,6 +29,7 @@ function prismaFixture(settings) {
 
 test('launch readiness reports operational checks without exposing payment or bank secrets', async () => {
   process.env.PAYSTACK_SECRET_KEY = 'sk_live_private_value_must_not_be_returned';
+  process.env.ADMIN_MFA_ENCRYPTION_KEY = 'a'.repeat(64);
   const service = new StoreSettingsService(prismaFixture({
     storeName: 'NexaMarket',
     supportEmail: 'support@example.test',
@@ -51,6 +56,7 @@ test('launch readiness reports operational checks without exposing payment or ba
 
 test('launch readiness marks missing catalogue and delivery coverage as blockers without assuming a commission rate', async () => {
   delete process.env.PAYSTACK_SECRET_KEY;
+  process.env.ADMIN_MFA_ENCRYPTION_KEY = 'a'.repeat(64);
   const fixture = prismaFixture({
     storeName: 'NexaMarket',
     supportEmail: null,
@@ -74,4 +80,14 @@ test('launch readiness marks missing catalogue and delivery coverage as blockers
   assert.equal(report.supportContactConfigured, false);
   assert.ok(report.checks.some(check => check.id === 'commission-policy' && check.status === 'attention'));
   assert.ok(report.checks.some(check => check.id === 'admin-mfa' && check.status === 'blocker'));
+});
+
+
+test('launch readiness clears the MFA blocker only when every active administrator is enrolled and the encryption key exists', async () => {
+  process.env.ADMIN_MFA_ENCRYPTION_KEY = 'b'.repeat(64);
+  const report = await new StoreSettingsService(prismaFixture({
+    storeName: 'NexaMarket', supportEmail: 'support@example.test', supportPhone: null,
+    bankName: 'Example Bank', bankAccountName: 'NexaMarket', bankAccountNumber: '0123456789', platformCommissionPercent: 2.5,
+  }, { total_admins: 2n, enrolled_admins: 2n })).getAdminLaunchReadiness();
+  assert.equal(report.checks.find(check => check.id === 'admin-mfa').status, 'ready');
 });
