@@ -29,8 +29,8 @@ export class PaymentsController {
 
   @Post('admin/stale-paystack/:paymentId/verify')
   @Roles(UserRole.ADMIN)
-  verifyStalePaystackPayment(@Param('paymentId') paymentId: string) {
-    return this.payments.verifyStalePaystackPaymentForAdmin(paymentId);
+  verifyStalePaystackPayment(@Req() req: RequestWithUser, @Param('paymentId') paymentId: string) {
+    return this.payments.verifyStalePaystackPaymentForAdmin(req.user.id, paymentId);
   }
 
   @Get('admin/ledger-reconciliation')
