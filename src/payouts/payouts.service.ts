@@ -10,6 +10,7 @@ import {
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
+  RefundStatus,
   Prisma,
   VendorLedgerEntryType,
   VendorOrderStatus,
@@ -160,6 +161,7 @@ export class PayoutsService {
               is: {
                 status: PaymentStatus.SUCCESS,
                 provider: { in: [PaymentMethod.PAYSTACK, PaymentMethod.BANK_TRANSFER] },
+                refundRequest: { is: { status: { in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING] } } },
               },
             },
           },
@@ -178,7 +180,6 @@ export class PayoutsService {
 
     const eligibleGroups: EligibleGroup[] = [];
     let eligibleEarningsKobo = 0;
-    let paidOutKobo = 0;
     for (const group of groups) {
       // A full-refund reversal invalidates this vendor-order's earnings.
       if (group.ledgerEntries.some(entry => entry.entryType === VendorLedgerEntryType.REFUND_REVERSAL)) continue;
@@ -189,14 +190,16 @@ export class PayoutsService {
         .filter(entry => entry.entryType === VendorLedgerEntryType.SELLER_PAYOUT)
         .reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100), 0);
       const netKobo = Math.max(0, credits - payouts);
-      if (netKobo > 0) {
-        eligibleGroups.push({ id: group.id, orderId: group.orderId, netKobo });
-        eligibleEarningsKobo += credits;
-        paidOutKobo += payouts;
-      }
+      eligibleEarningsKobo += credits;
+      if (netKobo > 0) eligibleGroups.push({ id: group.id, orderId: group.orderId, netKobo });
     }
 
-    const paidOut = await db.vendorLedgerEntry.aggregate({\n      where: { vendorId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },\n      _sum: { amount: true },\n    });\n    const paidOutKobo = Math.round(Number(paidOut._sum.amount ?? 0) * 100);\n    const reservations = await db.vendorPayoutRequest.findMany({
+    const paidOut = await db.vendorLedgerEntry.aggregate({
+      where: { vendorId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
+      _sum: { amount: true },
+    });
+    const paidOutKobo = Math.round(Number(paidOut._sum.amount ?? 0) * 100);
+    const reservations = await db.vendorPayoutRequest.findMany({
       where: {
         vendorId,
         status: { in: [VendorPayoutStatus.REQUESTED, VendorPayoutStatus.APPROVED] },
@@ -321,9 +324,16 @@ export class PayoutsService {
       where,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 200,
-      include: {
+      select: {
+        id: true, vendorId: true, amount: true, currency: true, status: true,
+        bankName: true, accountName: true, accountNumberLast4: true,
+        requestedById: true, reviewedById: true, reviewNote: true,
+        externalReference: true, paidAt: true, createdAt: true, updatedAt: true,
         vendor: { select: { id: true, name: true, owner: { select: { email: true, firstName: true, lastName: true } } } },
-        select: { id: true, payoutRequestId: true, fromStatus: true, toStatus: true, note: true, changedById: true, createdAt: true },
+        histories: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, fromStatus: true, toStatus: true, note: true, changedById: true, createdAt: true },
+        },
       },
     });
   }
