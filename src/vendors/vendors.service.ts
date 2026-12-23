@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { BusinessVerificationStatus, OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
+import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -50,7 +50,8 @@ export class VendorsService {
     const slug = `${baseSlug || 'store'}-${randomBytes(3).toString('hex')}`;
 
     try {
-      const vendor = await this.prisma.vendor.create({
+      const vendor = await this.prisma.$transaction(async tx => {
+        const created = await tx.vendor.create({
         data: {
           ownerId: userId,
           name: dto.storeName.trim(),
@@ -61,6 +62,7 @@ export class VendorsService {
           contactPhone: dto.contactPhone.trim(),
           contactEmail: dto.contactEmail.trim().toLowerCase(),
           termsAcceptedAt: new Date(),
+          termsVersion: 'v1',
           status: VendorStatus.PENDING,
           statusHistory: {
             create: {
@@ -78,6 +80,11 @@ export class VendorsService {
           status: true,
           createdAt: true,
         },
+      });
+        await tx.marketplaceAgreementAcceptance.create({
+          data: { userId, agreementType: MarketplaceAgreementType.VENDOR_AGREEMENT, version: 'v1' },
+        });
+        return created;
       });
       return {
         message: 'Your vendor application has been submitted for review.',
