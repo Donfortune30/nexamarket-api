@@ -114,3 +114,74 @@ test('unpaid order cancellation records a matching reservation release', async (
     sourceKey: 'order-release:order-2:product-2',
   });
 });
+
+
+test('admin inventory reconciliation reports missing movements only for audited orders without changing stock', async () => {
+  const auditedOrder = {
+    id: 'order-audited', orderNumber: 'NXM-AUDITED', status: 'PENDING',
+    createdAt: new Date('2026-12-22T10:00:00.000Z'),
+    items: [
+      { productId: 'product-recorded', quantity: 2, product: { name: 'Recorded item' }, vendor: { name: 'Seller A' } },
+      { productId: 'product-missing', quantity: 1, product: { name: 'Missing item' }, vendor: { name: 'Seller B' } },
+    ],
+  };
+  let movementQuery;
+  let productWrites = 0;
+  const prisma = {
+    $transaction: async operations => Promise.all(operations),
+    order: {
+      findMany: async args => {
+        assert.equal(args.where.createdAt.gte.toISOString(), '2026-12-21T10:00:00.000Z');
+        return [auditedOrder];
+      },
+      count: async args => {
+        assert.equal(args.where.createdAt.gte.toISOString(), '2026-12-21T10:00:00.000Z');
+        return 1;
+      },
+    },
+    inventoryStockMovement: {
+      findMany: async args => {
+        movementQuery = args;
+        return [{ orderId: 'order-audited', productId: 'product-recorded' }];
+      },
+    },
+    product: { update: async () => { productWrites += 1; } },
+  };
+  const report = await new OrdersService(prisma).getAdminInventoryReconciliation();
+  assert.equal(report.readOnly, true);
+  assert.equal(report.totalOrders, 1);
+  assert.equal(report.checkedOrderItems, 2);
+  assert.equal(report.discrepancyCount, 1);
+  assert.deepEqual(report.discrepancies[0], {
+    orderId: 'order-audited',
+    orderNumber: 'NXM-AUDITED',
+    orderStatus: 'PENDING',
+    orderCreatedAt: auditedOrder.createdAt,
+    productId: 'product-missing',
+    productName: 'Missing item',
+    vendorName: 'Seller B',
+    orderedQuantity: 1,
+    issue: 'MISSING_STOCK_RESERVATION_MOVEMENT',
+  });
+  assert.deepEqual(movementQuery.where, {
+    orderId: { in: ['order-audited'] },
+    movementType: 'STOCK_RESERVED',
+  });
+  assert.equal(productWrites, 0);
+});
+
+test('admin inventory reconciliation validates pagination and returns empty pages safely', async () => {
+  await assert.rejects(
+    () => new OrdersService({}).getAdminInventoryReconciliation('0', '25'),
+    /Page must be a positive integer/,
+  );
+  const prisma = {
+    $transaction: async operations => Promise.all(operations),
+    order: { findMany: async () => [], count: async () => 0 },
+    inventoryStockMovement: { findMany: async () => { throw new Error('No movement query should run for an empty page'); } },
+  };
+  const report = await new OrdersService(prisma).getAdminInventoryReconciliation('1', '25');
+  assert.equal(report.checkedOrders, 0);
+  assert.equal(report.discrepancyCount, 0);
+  assert.equal(report.pages, 0);
+});
