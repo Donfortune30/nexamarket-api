@@ -459,7 +459,7 @@ export class PayoutsService {
           throw new ConflictException('This payout request is no longer approved.');
         }
         const amountKobo = Math.round(Number(request.amount) * 100);
-        const balance = await this.calculateBalance(tx, request.vendorId, request.id);
+        const balance = await this.calculateBalance(tx, request.vendorId, request.id, PaymentMethod.PAYSTACK);
         if (amountKobo > balance.availableKobo) {
           throw new ConflictException('Eligible seller balance changed before transfer confirmation. Reconcile this payout manually.');
         }
