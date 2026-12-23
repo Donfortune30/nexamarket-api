@@ -151,3 +151,28 @@ test('refund completion restores pending inventory, audits the release, and free
   assert.deepEqual(flashSaleWrite.data, { soldQuantity: { decrement: 3 } });
   assert.equal(orderWrite.data.status, 'REFUNDED');
 });
+
+
+test('refund completion is blocked when seller earnings have already been paid out', async () => {
+  const refund = {
+    id: 'refund-paid-out', paymentId: 'payment-paid-out', status: 'PROCESSING',
+    payment: { orderId: 'order-paid-out', order: {
+      id: 'order-paid-out', orderNumber: 'NXM-PAID-OUT', customerId: 'buyer-1', status: 'DELIVERED',
+      vendorOrders: [],
+    } },
+  };
+  let paymentWrites = 0;
+  const prisma = { $transaction: async callback => callback({
+    refundRequest: {
+      findUnique: async () => refund,
+      updateMany: async () => ({ count: 1 }),
+    },
+    vendorLedgerEntry: { findFirst: async () => ({ id: 'seller-payout-entry' }) },
+    payment: { updateMany: async () => { paymentWrites++; return { count: 1 }; } },
+  }) };
+  await assert.rejects(
+    new PaymentsService(prisma).updateRefundRequestForAdmin('admin-1', 'refund-paid-out', 'COMPLETED', 'BANK-REF-PAID-OUT'),
+    error => error instanceof ConflictException && error.message.includes('already been paid out'),
+  );
+  assert.equal(paymentWrites, 0);
+});
