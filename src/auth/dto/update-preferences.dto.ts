@@ -2,7 +2,7 @@ import { IsIn, IsOptional } from 'class-validator';
 
 export class UpdatePreferencesDto {
   @IsOptional()
-  @IsIn(['en', 'ha', 'yo', 'ig', 'fr'])
+  @IsIn(['en', 'fr', 'es', 'pt', 'de', 'ar', 'zh', 'hi', 'sw', 'ha', 'yo', 'ig'])
   language?: string;
 
   @IsOptional()
