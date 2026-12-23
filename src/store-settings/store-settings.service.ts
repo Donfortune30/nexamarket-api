@@ -19,6 +19,126 @@ export class StoreSettingsService {
     return settings ?? { ...(await this.getPublic()), platformCommissionPercent: null };
   }
 
+
+  async getAdminLaunchReadiness() {
+    const now = new Date();
+    const [settings, approvedVendors, pendingVendors, activeProducts, shippingRates, totalOrders] = await this.prisma.$transaction([
+      this.prisma.storeSettings.findUnique({
+        where: { id: 'default' },
+        select: {
+          storeName: true,
+          supportEmail: true,
+          supportPhone: true,
+          bankName: true,
+          bankAccountName: true,
+          bankAccountNumber: true,
+          platformCommissionPercent: true,
+        },
+      }),
+      this.prisma.vendor.count({ where: { status: 'APPROVED' } }),
+      this.prisma.vendor.count({ where: { status: 'PENDING' } }),
+      this.prisma.product.count({
+        where: {
+          status: 'ACTIVE',
+          vendor: { status: 'APPROVED' },
+          OR: [{ publishAt: null }, { publishAt: { lte: now } }],
+        },
+      }),
+      this.prisma.shippingRate.findMany({
+        where: { isActive: true },
+        orderBy: [{ country: 'asc' }, { state: 'asc' }, { city: 'asc' }],
+        select: { country: true, state: true, city: true },
+      }),
+      this.prisma.order.count(),
+    ]);
+
+    const paystackLiveConfigured = Boolean(process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_'));
+    const bankTransferConfigured = Boolean(settings?.bankName && settings.bankAccountName && settings.bankAccountNumber);
+    const commissionConfigured = settings?.platformCommissionPercent !== null && settings?.platformCommissionPercent !== undefined;
+    const supportContactConfigured = Boolean(settings?.supportEmail || settings?.supportPhone);
+    const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+    const countries = unique(shippingRates.map(rate => rate.country));
+    const states = unique(shippingRates.map(rate => `${rate.state}, ${rate.country}`));
+    const checks = [
+      {
+        id: 'approved-vendors',
+        label: 'Approved sellers',
+        status: approvedVendors > 0 ? 'ready' : 'blocker',
+        detail: `${approvedVendors} approved seller account(s); ${pendingVendors} application(s) awaiting review.`,
+        action: approvedVendors > 0 ? null : 'Approve at least one qualified seller.',
+      },
+      {
+        id: 'active-products',
+        label: 'Published product catalogue',
+        status: activeProducts > 0 ? 'ready' : 'blocker',
+        detail: `${activeProducts} active, published product(s) from approved sellers.`,
+        action: activeProducts > 0 ? null : 'Ask approved sellers to publish compliant products.',
+      },
+      {
+        id: 'delivery-coverage',
+        label: 'Delivery coverage',
+        status: shippingRates.length > 0 ? 'ready' : 'blocker',
+        detail: `${shippingRates.length} active rate(s) across ${states.length} state/region(s) and ${countries.length} country/countries.`,
+        action: shippingRates.length > 0 ? null : 'Configure at least one active shipping rate before accepting orders.',
+      },
+      {
+        id: 'paystack-live',
+        label: 'Paystack card processing',
+        status: paystackLiveConfigured ? 'ready' : 'attention',
+        detail: paystackLiveConfigured ? 'A live Paystack secret is configured; the secret itself is never returned.' : 'Live Paystack credentials are not configured. Card checkout will not be available.',
+        action: paystackLiveConfigured ? null : 'Configure the live Paystack secret in the API environment when ready.',
+      },
+      {
+        id: 'bank-transfer',
+        label: 'Bank transfer instructions',
+        status: bankTransferConfigured ? 'ready' : 'attention',
+        detail: bankTransferConfigured ? 'Bank transfer details are configured.' : 'Bank transfer is unavailable until complete bank details are configured.',
+        action: bankTransferConfigured ? null : 'Complete the bank transfer settings if this payment method is required.',
+      },
+      {
+        id: 'commission-policy',
+        label: 'Marketplace commission policy',
+        status: commissionConfigured ? 'ready' : 'attention',
+        detail: commissionConfigured ? `Commission is configured at ${Number(settings!.platformCommissionPercent).toFixed(2)}%.` : 'No commission percentage is configured. The marketplace commission remains unset.',
+        action: commissionConfigured ? null : 'Set the intended commission policy before relying on marketplace fee revenue; do not assume a default rate.',
+      },
+      {
+        id: 'support-contact',
+        label: 'Customer support contact',
+        status: supportContactConfigured ? 'ready' : 'attention',
+        detail: supportContactConfigured ? 'At least one customer support contact is configured.' : 'No public support email or phone number is configured.',
+        action: supportContactConfigured ? null : 'Add a monitored support email or phone number in Store Settings.',
+      },
+    ];
+    const blockerChecks = checks.filter(check => check.status === 'blocker').length;
+    const attentionChecks = checks.filter(check => check.status === 'attention').length;
+    const readyChecks = checks.filter(check => check.status === 'ready').length;
+    return {
+      checkedAt: now,
+      storeName: settings?.storeName || 'NexaMarket',
+      overallStatus: blockerChecks > 0 ? 'blocked' : attentionChecks > 0 ? 'attention' : 'ready',
+      summary: { readyChecks, attentionChecks, blockerChecks, totalChecks: checks.length },
+      supply: { approvedVendors, pendingVendors, activeProducts, totalOrders },
+      delivery: { activeRates: shippingRates.length, countries, states },
+      payments: {
+        paystackLiveConfigured,
+        bankTransferConfigured,
+        cashOnDeliveryAvailable: true,
+        availableMethods: [
+          ...(paystackLiveConfigured ? ['PAYSTACK'] : []),
+          ...(bankTransferConfigured ? ['BANK_TRANSFER'] : []),
+          'CASH_ON_DELIVERY',
+        ],
+      },
+      commission: {
+        configured: commissionConfigured,
+        percentage: commissionConfigured ? Number(settings!.platformCommissionPercent) : null,
+      },
+      supportContactConfigured,
+      checks,
+    };
+  }
+
   async update(adminId: string, dto: UpdateStoreSettingsDto) {
     const clean = Object.fromEntries(Object.entries(dto).map(([key, value]) => [key, typeof value === 'string' ? (value.trim() || null) : value]));
     const settings = await this.prisma.storeSettings.upsert({

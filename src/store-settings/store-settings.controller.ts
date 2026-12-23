@@ -17,6 +17,10 @@ export class StoreSettingsController {
   @Roles(UserRole.ADMIN)
   getAdminSettings() { return this.settings.getAdmin(); }
 
+  @Get('admin/launch-readiness')
+  @Roles(UserRole.ADMIN)
+  getAdminLaunchReadiness() { return this.settings.getAdminLaunchReadiness(); }
+
   @Patch('admin')
   @Roles(UserRole.ADMIN)
   update(@Req() req: { user: { id: string } }, @Body() dto: UpdateStoreSettingsDto) {
