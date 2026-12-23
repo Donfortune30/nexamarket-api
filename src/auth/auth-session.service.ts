@@ -56,7 +56,7 @@ export class AuthSessionService {
         userId: current.userId, familyId: current.familyId, tokenHash: this.digest(nextToken),
         expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
         userAgent: metadata.userAgent?.slice(0, 300), ipAddress: metadata.ipAddress?.slice(0, 64),
-      }, select: { id: true } });
+      }, select: { id: true, expiresAt: true } });
       await tx.authSession.update({ where: { id: current.id }, data: { replacedById: created.id } });
       return created;
     });
