@@ -22,7 +22,7 @@ export class StoreSettingsService {
 
   async getAdminLaunchReadiness() {
     const now = new Date();
-    const [settings, approvedVendors, pendingVendors, activeProducts, shippingRates, totalOrders] = await this.prisma.$transaction([
+    const [settings, approvedVendors, pendingVendors, activeProducts, shippingRates, totalOrders, adminMfa] = await this.prisma.$transaction([
       this.prisma.storeSettings.findUnique({
         where: { id: 'default' },
         select: {
@@ -50,12 +50,18 @@ export class StoreSettingsService {
         select: { country: true, state: true, city: true },
       }),
       this.prisma.order.count(),
+      this.prisma.$queryRaw<Array<{ total_admins: bigint; enrolled_admins: bigint }>>`SELECT COUNT(*)::bigint AS total_admins, COUNT(*) FILTER (WHERE f.enabled_at IS NOT NULL)::bigint AS enrolled_admins FROM "User" u LEFT JOIN admin_mfa_factors f ON f.user_id = u.id WHERE u.role = 'ADMIN' AND u."isActive" = TRUE`,
     ]);
 
     const paystackLiveConfigured = Boolean(process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_'));
     const bankTransferConfigured = Boolean(settings?.bankName && settings.bankAccountName && settings.bankAccountNumber);
     const commissionConfigured = settings?.platformCommissionPercent !== null && settings?.platformCommissionPercent !== undefined;
     const supportContactConfigured = Boolean(settings?.supportEmail || settings?.supportPhone);
+    const activeAdminCount = Number(adminMfa[0]?.total_admins ?? 0);
+    const mfaEnrolledAdminCount = Number(adminMfa[0]?.enrolled_admins ?? 0);
+    const configuredMfaKey = process.env.ADMIN_MFA_ENCRYPTION_KEY || '';
+    const mfaEncryptionKeyConfigured = /^[a-f0-9]{64}$/i.test(configuredMfaKey) || Buffer.from(configuredMfaKey, 'base64').length === 32;
+    const adminMfaConfigured = activeAdminCount > 0 && mfaEnrolledAdminCount === activeAdminCount && mfaEncryptionKeyConfigured;
     const unique = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
     const countries = unique(shippingRates.map(rate => rate.country));
     const states = unique(shippingRates.map(rate => `${rate.state}, ${rate.country}`));
@@ -63,9 +69,9 @@ export class StoreSettingsService {
       {
         id: 'admin-mfa',
         label: 'Administrator multi-factor authentication',
-        status: 'blocker',
-        detail: 'Administrator multi-factor authentication is not implemented. Privileged marketplace and payout actions currently rely on password and session authentication.',
-        action: 'Implement and enforce MFA for every administrator before enabling live-money operations.',
+        status: adminMfaConfigured ? 'ready' : 'blocker',
+        detail: adminMfaConfigured ? 'All ' + activeAdminCount + ' active administrator account(s) have enrolled MFA and the encryption key is configured.' : activeAdminCount === 0 ? 'No active administrator account is available for protected marketplace operations.' : mfaEnrolledAdminCount + ' of ' + activeAdminCount + ' active administrator account(s) have enrolled MFA; the MFA encryption key ' + (mfaEncryptionKeyConfigured ? 'is configured' : 'is not configured') + '.',
+        action: adminMfaConfigured ? null : 'Configure ADMIN_MFA_ENCRYPTION_KEY and complete authenticator enrollment for every active administrator before enabling live-money operations.',
       },
       {
         id: 'approved-vendors',
