@@ -16,10 +16,11 @@ import { PasswordResetService } from './password-reset.service';
 import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { ConfirmPasswordResetDto } from './dto/confirm-password-reset.dto';
 import { AuthSessionService } from './auth-session.service';
+import { AdminMfaService } from './admin-mfa.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService, private readonly sessions: AuthSessionService) {}
+  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService, private readonly sessions: AuthSessionService, private readonly adminMfa: AdminMfaService) {}
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -31,6 +32,28 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto, @Req() req: any) { return this.auth.login(dto, { userAgent: req.headers['user-agent'], ipAddress: req.ip }); }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('admin-mfa/enrollment/start')
+  @HttpCode(HttpStatus.OK)
+  startAdminMfaEnrollment(@Body('challengeToken') token: string) { return this.adminMfa.startEnrollment(token); }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('admin-mfa/enrollment/confirm')
+  @HttpCode(HttpStatus.OK)
+  confirmAdminMfaEnrollment(@Body() body: { challengeToken: string; code: string }, @Req() req: any) {
+    return this.adminMfa.confirmEnrollment(body.challengeToken, body.code, { userAgent: req.headers['user-agent'], ipAddress: req.ip });
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('admin-mfa/verify')
+  @HttpCode(HttpStatus.OK)
+  verifyAdminMfa(@Body() body: { challengeToken: string; code: string }, @Req() req: any) {
+    return this.adminMfa.verifyLogin(body.challengeToken, body.code, { userAgent: req.headers['user-agent'], ipAddress: req.ip });
+  }
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
