@@ -109,6 +109,14 @@ enum VendorLedgerEntryType {
   ADJUSTMENT_CREDIT
   ADJUSTMENT_DEBIT
   REFUND_REVERSAL
+  SELLER_PAYOUT
+}
+
+enum VendorPayoutStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PAID
 }
 
 enum ReviewStatus {
@@ -187,6 +195,8 @@ model Vendor {
   productQuestions ProductQuestion[]
   statusHistory   VendorStatusHistory[]
   ledgerEntries   VendorLedgerEntry[]
+  payoutAccount   VendorPayoutAccount?
+  payoutRequests  VendorPayoutRequest[]
   businessVerification VendorBusinessVerification?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -675,6 +685,57 @@ model ShippingRate {
   @@index([country, state, city, isActive])
 }
 
+
+model VendorPayoutAccount {
+  id                   String   @id @default(cuid())
+  vendorId             String   @unique
+  vendor               Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  bankCode             String   @db.VarChar(20)
+  bankName             String   @db.VarChar(120)
+  accountName          String   @db.VarChar(160)
+  accountNumberLast4   String   @db.VarChar(4)
+  recipientCode        String   @unique @db.VarChar(80)
+  currency             String   @default("NGN") @db.VarChar(3)
+  verifiedAt           DateTime
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model VendorPayoutRequest {
+  id                   String             @id @default(cuid())
+  vendorId             String
+  vendor               Vendor             @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  amount               Decimal            @db.Decimal(14, 2)
+  currency             String             @default("NGN") @db.VarChar(3)
+  status               VendorPayoutStatus @default(REQUESTED)
+  bankName             String             @db.VarChar(120)
+  accountName          String             @db.VarChar(160)
+  accountNumberLast4   String             @db.VarChar(4)
+  recipientCode        String             @db.VarChar(80)
+  requestedById        String
+  reviewedById         String?
+  reviewNote           String?            @db.VarChar(1000)
+  externalReference    String?            @unique @db.VarChar(120)
+  paidAt               DateTime?
+  histories            VendorPayoutHistory[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  @@index([vendorId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model VendorPayoutHistory {
+  id               String             @id @default(cuid())
+  payoutRequestId  String
+  payoutRequest    VendorPayoutRequest @relation(fields: [payoutRequestId], references: [id], onDelete: Cascade)
+  fromStatus       VendorPayoutStatus?
+  toStatus         VendorPayoutStatus
+  note             String?            @db.VarChar(1000)
+  changedById      String
+  createdAt        DateTime           @default(now())
+  @@index([payoutRequestId, createdAt])
+  @@index([changedById, createdAt])
+}
 
 model VendorLedgerEntry {
   id            String                 @id @default(cuid())
