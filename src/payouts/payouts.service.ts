@@ -34,8 +34,9 @@ export class PayoutsService {
 
   private async paystack<T>(path: string, init?: RequestInit): Promise<T> {
     const secret = process.env.PAYSTACK_SECRET_KEY;
-    if (!secret || !secret.startsWith('sk_live_')) {
-      throw new BadGatewayException('Live payout account verification is not configured. Contact marketplace support.');
+    const mode = (process.env.PAYSTACK_MODE || 'test').trim().toLowerCase();
+    if (mode !== 'live' || !secret || !secret.startsWith('sk_live_')) {
+      throw new BadGatewayException('Paystack bank verification and transfers are disabled unless PAYSTACK_MODE=live and a matching live secret is explicitly configured.');
     }
     let response: Response;
     try {
