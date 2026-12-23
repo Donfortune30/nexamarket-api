@@ -337,7 +337,9 @@ export class PayoutsService {
         id: true, vendorId: true, amount: true, currency: true, status: true,
         bankName: true, accountName: true, accountNumberLast4: true,
         requestedById: true, reviewedById: true, reviewNote: true,
-        externalReference: true, paidAt: true, createdAt: true, updatedAt: true,
+        externalReference: true, transferReference: true, transferCode: true, transferStatus: true,
+        transferFailureReason: true, transferInitiatedAt: true, transferUpdatedAt: true,
+        paidAt: true, createdAt: true, updatedAt: true,
         vendor: { select: { id: true, name: true, owner: { select: { email: true, firstName: true, lastName: true } } } },
         histories: {
           orderBy: { createdAt: 'asc' },
@@ -535,9 +537,11 @@ export class PayoutsService {
     if (amountKobo > balance.availableKobo) {
       throw new ConflictException('This payout includes earnings not collected into Paystack. Use the external bank settlement process for bank-transfer earnings.');
     }
-    const reference = `nexa-payout-${randomBytes(16).toString('hex')}`;
+    const reference = request.transferStatus === 'UNKNOWN' && request.transferReference
+      ? request.transferReference
+      : `nexa-payout-${randomBytes(16).toString('hex')}`;
     const reserved = await this.prisma.vendorPayoutRequest.updateMany({
-      where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferStatus: { notIn: ['INITIATING', 'PENDING', 'OTP_REQUIRED'] } },
+      where: { id: request.id, status: VendorPayoutStatus.APPROVED, OR: [{ transferStatus: null }, { transferStatus: { notIn: ['INITIATING', 'PENDING', 'OTP_REQUIRED'] } }] },
       data: { transferReference: reference, transferCode: null, transferStatus: 'INITIATING', transferFailureReason: null, transferInitiatedAt: new Date(), transferUpdatedAt: new Date(), reviewedById: adminId },
     });
     if (reserved.count !== 1) throw new ConflictException('Another administrator has already started this payout.');
@@ -566,6 +570,7 @@ export class PayoutsService {
     if (request.status !== VendorPayoutStatus.APPROVED || request.transferStatus !== 'OTP_REQUIRED' || !request.transferCode || !request.transferReference) {
       throw new ConflictException('This payout is not waiting for Paystack OTP approval.');
     }
+    await this.prisma.vendorPayoutRequest.updateMany({ where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: request.transferReference }, data: { reviewedById: adminId } });
     const transfer = await this.paystack<{ reference: string; status: string; amount: number; currency: string; transfer_code?: string }>('/transfer/finalize_transfer', {
       method: 'POST', body: JSON.stringify({ transfer_code: request.transferCode, otp }),
     });
