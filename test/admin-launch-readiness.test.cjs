@@ -50,7 +50,7 @@ test('launch readiness reports operational checks without exposing payment or ba
 
 test('launch readiness marks missing catalogue and delivery coverage as blockers without assuming a commission rate', async () => {
   delete process.env.PAYSTACK_SECRET_KEY;
-  const service = new StoreSettingsService(prismaFixture({
+  const fixture = prismaFixture({
     storeName: 'NexaMarket',
     supportEmail: null,
     supportPhone: null,
@@ -58,11 +58,13 @@ test('launch readiness marks missing catalogue and delivery coverage as blockers
     bankAccountName: null,
     bankAccountNumber: null,
     platformCommissionPercent: null,
-  }));
-  const prisma = service;
-  const report = await prisma.getAdminLaunchReadiness();
+  });
+  fixture.vendor.count = async () => 0;
+  fixture.product.count = async () => 0;
+  fixture.shippingRate.findMany = async () => [];
+  const report = await new StoreSettingsService(fixture).getAdminLaunchReadiness();
   assert.equal(report.overallStatus, 'blocked');
-  assert.equal(report.summary.blockerChecks, 0 === report.supply.activeProducts ? 1 : 0);
+  assert.equal(report.summary.blockerChecks, 3);
   assert.equal(report.payments.paystackLiveConfigured, false);
   assert.equal(report.payments.bankTransferConfigured, false);
   assert.deepEqual(report.payments.availableMethods, ['CASH_ON_DELIVERY']);
