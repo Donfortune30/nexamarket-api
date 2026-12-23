@@ -53,7 +53,7 @@ export class JwtAuthGuard implements CanActivate {
     const verifiedMfa = account.role === 'ADMIN' ? await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT auth_session_id AS id FROM admin_mfa_verified_sessions WHERE auth_session_id = ${session.id} AND user_id = ${account.id} AND expires_at > NOW()` : [];
     const mfaVerified = verifiedMfa.length > 0 && payload.mfa === true;
     if (account.role === 'ADMIN' && !mfaVerified) throw new ForbiddenException('Administrator multi-factor authentication is required. Sign in and complete the verification challenge.');
-    request.user = { id: account.id, role: account.role, sid: session.id, mfaVerified };
+    request.user = { id: account.id, role: account.role, sid: session.id, ...(account.role === 'ADMIN' ? { mfaVerified } : {}) };
     return true;
   }
 }
