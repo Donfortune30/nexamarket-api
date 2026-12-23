@@ -110,6 +110,7 @@ enum VendorLedgerEntryType {
   ADJUSTMENT_DEBIT
   REFUND_REVERSAL
   SELLER_PAYOUT
+  PAYOUT_REVERSAL
 }
 
 enum VendorPayoutStatus {
@@ -717,6 +718,12 @@ model VendorPayoutRequest {
   reviewedById         String?
   reviewNote           String?            @db.VarChar(1000)
   externalReference    String?            @unique @db.VarChar(120)
+  transferReference    String?            @unique @db.VarChar(50)
+  transferCode         String?            @db.VarChar(80)
+  transferStatus       String?            @db.VarChar(30)
+  transferFailureReason String?           @db.VarChar(500)
+  transferInitiatedAt  DateTime?
+  transferUpdatedAt    DateTime?
   paidAt               DateTime?
   histories            VendorPayoutHistory[]
   createdAt            DateTime           @default(now())
