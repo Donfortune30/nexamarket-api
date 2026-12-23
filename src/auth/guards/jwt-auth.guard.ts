@@ -22,7 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     const [scheme, token] = (request.headers.authorization ?? '').split(' ');
     if (scheme !== 'Bearer' || !token) throw new UnauthorizedException('Authentication required.');
 
-    let payload: { sub?: string; ver?: number; sid?: string };
+    let payload: { sub?: string; ver?: number; sid?: string; mfa?: boolean };
     try {
       payload = await this.jwt.verifyAsync(token, {
         issuer: 'nexamarket-api',
@@ -50,7 +50,8 @@ export class JwtAuthGuard implements CanActivate {
 
     const session = await this.prisma.authSession.findFirst({ where: { id: payload.sid, userId: account.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } });
     if (!session) throw new UnauthorizedException('Session is invalid or expired.');
-    request.user = { id: account.id, role: account.role, sid: session.id };
+    const verifiedMfa = account.role === 'ADMIN' ? await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM admin_mfa_verified_sessions WHERE auth_session_id = ${session.id} AND user_id = ${account.id} AND expires_at > NOW()` : [];
+    request.user = { id: account.id, role: account.role, sid: session.id, mfaVerified: verifiedMfa.length > 0 && payload.mfa === true };
     return true;
   }
 }
