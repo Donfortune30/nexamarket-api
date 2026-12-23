@@ -346,6 +346,38 @@ export class PayoutsService {
     return this.transition(adminId, requestId, VendorPayoutStatus.REJECTED, dto.note.trim());
   }
 
+  async cancel(adminId: string, requestId: string, dto: ReviewPayoutDto) {
+    const note = dto.note.trim();
+    return this.prisma.$transaction(async tx => {
+      const request = await tx.vendorPayoutRequest.findUnique({
+        where: { id: requestId },
+        select: { id: true, vendorId: true, status: true, vendor: { select: { ownerId: true } } },
+      });
+      if (!request) throw new NotFoundException('Payout request not found.');
+      if (request.status !== VendorPayoutStatus.REQUESTED && request.status !== VendorPayoutStatus.APPROVED) {
+        throw new ConflictException('Only an unsettled payout request can be cancelled.');
+      }
+      const changed = await tx.vendorPayoutRequest.updateMany({
+        where: { id: request.id, status: request.status },
+        data: { status: VendorPayoutStatus.CANCELLED, reviewedById: adminId, reviewNote: note },
+      });
+      if (changed.count !== 1) throw new ConflictException('This payout request changed before it could be cancelled.');
+      await tx.vendorPayoutHistory.create({
+        data: { payoutRequestId: request.id, fromStatus: request.status, toStatus: VendorPayoutStatus.CANCELLED, note, changedById: adminId },
+      });
+      await tx.notification.create({
+        data: {
+          userId: request.vendor.ownerId,
+          type: 'PAYOUT_CANCELLED',
+          title: 'Payout request cancelled',
+          message: `Your unsettled payout request was cancelled. ${note}`,
+          href: '/vendor/payouts',
+        },
+      });
+      return { cancelled: true, requestId: request.id, status: VendorPayoutStatus.CANCELLED };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   private async transition(adminId: string, requestId: string, next: VendorPayoutStatus, note: string) {
     return this.prisma.$transaction(async tx => {
       const request = await tx.vendorPayoutRequest.findUnique({
