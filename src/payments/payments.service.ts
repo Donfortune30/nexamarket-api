@@ -150,7 +150,7 @@ export class PaymentsService {
     return { payments };
   }
 
-  async verifyStalePaystackPaymentForAdmin(paymentId: string) {
+  async verifyStalePaystackPaymentForAdmin(adminId: string, paymentId: string) {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
       select: {
@@ -172,7 +172,7 @@ export class PaymentsService {
       throw new ConflictException('This payment is not yet eligible for stale-payment verification.');
     }
 
-    const providerResult = await this.reconcile(payment.providerRef);
+    const providerResult = await this.reconcile(payment.providerRef, adminId);
     const current = await this.prisma.payment.findUnique({
       where: { id: payment.id },
       select: { status: true, order: { select: { status: true } } },
@@ -586,7 +586,7 @@ export class PaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  private async reconcile(reference: string) {
+  private async reconcile(reference: string, reconciledById?: string) {
     const verified = await this.paystack<{
       reference: string;
       status: string;
@@ -620,7 +620,7 @@ export class PaymentsService {
         if (payment.status === PaymentStatus.SUCCESS &&
             payment.order.status !== OrderStatus.CANCELLED &&
             payment.order.status !== OrderStatus.REFUNDED) {
-          await this.postSettlementLedgerEntries(tx, payment, payment.order);
+          await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
         }
         return;
       }
