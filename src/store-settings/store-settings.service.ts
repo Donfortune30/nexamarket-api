@@ -61,6 +61,13 @@ export class StoreSettingsService {
     const states = unique(shippingRates.map(rate => `${rate.state}, ${rate.country}`));
     const checks = [
       {
+        id: 'admin-mfa',
+        label: 'Administrator multi-factor authentication',
+        status: 'blocker',
+        detail: 'Administrator multi-factor authentication is not implemented. Privileged marketplace and payout actions currently rely on password and session authentication.',
+        action: 'Implement and enforce MFA for every administrator before enabling live-money operations.',
+      },
+      {
         id: 'approved-vendors',
         label: 'Approved sellers',
         status: approvedVendors > 0 ? 'ready' : 'blocker',
