@@ -473,6 +473,7 @@ test('order creation groups cart lines by seller, snapshots NGN prices and clear
   };
   const tx = {
     user: { findFirst: async args => { txCalls.push(['user', args]); return { id: 'customer-1' }; } },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
     cart: { findUnique: async args => { txCalls.push(['cart', args]); return cart; } },
     shippingRate: { findFirst: async () => ({ fee: new Prisma.Decimal('100.00') }) },
     flashSaleItem: {
@@ -524,6 +525,7 @@ test('order creation rejects unavailable products before creating an order', asy
   let orderCreateCalled = false;
   const tx = {
     user: { findFirst: async () => ({ id: 'customer-1' }) },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
     cart: { findUnique: async () => ({ id: 'cart-1', items: [
       { productId: 'draft', quantity: 1, product: { id: 'draft', name: 'Draft item', status: OrderProductStatus.DRAFT, stock: 5, price: new Prisma.Decimal(100), vendorId: 'v1', vendor: { status: OrderVendorStatus.APPROVED } } },
     ] }) },
@@ -540,6 +542,7 @@ test('order creation rejects an empty cart without creating an order', async () 
   let orderCreateCalled = false;
   const tx = {
     user: { findFirst: async () => ({ id: 'customer-1' }) },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
     cart: { findUnique: async () => ({ id: 'cart-1', items: [] }) },
     order: { create: async () => { orderCreateCalled = true; } },
   };
@@ -784,6 +787,7 @@ test('checkout rejects a saved address that does not belong to the customer', as
   let cartLookup = false;
   const tx = {
     user: { findFirst: async () => ({ id: 'customer-a' }) },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
     customerAddress: { findFirst: async args => { addressLookup = args; return null; } },
     cart: { findUnique: async () => { cartLookup = true; return null; } },
   };
