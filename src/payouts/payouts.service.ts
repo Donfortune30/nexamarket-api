@@ -17,6 +17,7 @@ import {
   VendorPayoutStatus,
   VendorStatus,
 } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { VerifyPayoutAccountDto } from './dto/verify-payout-account.dto';
 import { RequestPayoutDto } from './dto/request-payout.dto';
@@ -149,6 +150,7 @@ export class PayoutsService {
     db: Prisma.TransactionClient | PrismaService,
     vendorId: string,
     excludeRequestId?: string,
+    provider?: PaymentMethod,
   ) {
     const groups = await db.vendorOrder.findMany({
       where: {
@@ -160,7 +162,7 @@ export class PayoutsService {
             payment: {
               is: {
                 status: PaymentStatus.SUCCESS,
-                provider: { in: [PaymentMethod.PAYSTACK, PaymentMethod.BANK_TRANSFER] },
+                provider: provider ?? { in: [PaymentMethod.PAYSTACK, PaymentMethod.BANK_TRANSFER] },
                 refundRequest: { isNot: { status: { in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING] } } },
               },
             },
@@ -172,7 +174,7 @@ export class PayoutsService {
         id: true,
         orderId: true,
         ledgerEntries: {
-          where: { entryType: { in: [VendorLedgerEntryType.SELLER_CREDIT, VendorLedgerEntryType.SELLER_PAYOUT, VendorLedgerEntryType.REFUND_REVERSAL] } },
+          where: { entryType: { in: [VendorLedgerEntryType.SELLER_CREDIT, VendorLedgerEntryType.SELLER_PAYOUT, VendorLedgerEntryType.PAYOUT_REVERSAL, VendorLedgerEntryType.REFUND_REVERSAL] } },
           select: { entryType: true, amount: true },
         },
       },
@@ -189,7 +191,10 @@ export class PayoutsService {
       const payouts = group.ledgerEntries
         .filter(entry => entry.entryType === VendorLedgerEntryType.SELLER_PAYOUT)
         .reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100), 0);
-      const netKobo = Math.max(0, credits - payouts);
+      const payoutReversals = group.ledgerEntries
+        .filter(entry => entry.entryType === VendorLedgerEntryType.PAYOUT_REVERSAL)
+        .reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100), 0);
+      const netKobo = Math.max(0, credits - payouts + payoutReversals);
       eligibleEarningsKobo += credits;
       if (netKobo > 0) eligibleGroups.push({ id: group.id, orderId: group.orderId, netKobo });
     }
@@ -198,7 +203,11 @@ export class PayoutsService {
       where: { vendorId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
       _sum: { amount: true },
     });
-    const paidOutKobo = Math.round(Number(paidOut._sum.amount ?? 0) * 100);
+    const reversals = await db.vendorLedgerEntry.aggregate({
+      where: { vendorId, entryType: VendorLedgerEntryType.PAYOUT_REVERSAL },
+      _sum: { amount: true },
+    });
+    const paidOutKobo = Math.max(0, Math.round(Number(paidOut._sum.amount ?? 0) * 100) - Math.round(Number(reversals._sum.amount ?? 0) * 100));
     const reservations = await db.vendorPayoutRequest.findMany({
       where: {
         vendorId,
@@ -409,6 +418,179 @@ export class PayoutsService {
       });
       return { updated: true, requestId: request.id, status: next };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  private async finishPaystackTransfer(requestId: string, transfer: { reference: string; status: string; amount: number; currency: string; transfer_code?: string }) {
+    return this.prisma.$transaction(async tx => {
+      const request = await tx.vendorPayoutRequest.findUnique({
+        where: { id: requestId },
+        include: { vendor: { select: { id: true, ownerId: true } } },
+      });
+      if (!request || request.transferReference !== transfer.reference) {
+        throw new NotFoundException('Matching payout transfer was not found.');
+      }
+      if (Math.round(Number(request.amount) * 100) !== transfer.amount || transfer.currency !== 'NGN') {
+        throw new ConflictException('Paystack transfer amount or currency does not match the approved payout.');
+      }
+      if (request.transferCode && transfer.transfer_code && request.transferCode !== transfer.transfer_code) {
+        throw new ConflictException('Paystack transfer code does not match this payout request.');
+      }
+
+      const status = String(transfer.status || '').toLowerCase();
+      if (status === 'success') {
+        if (request.status === VendorPayoutStatus.PAID && request.transferStatus === 'SUCCESS') {
+          return { paid: true, duplicate: true, requestId, reference: transfer.reference };
+        }
+        if (request.status !== VendorPayoutStatus.APPROVED) {
+          throw new ConflictException('This payout request is no longer approved.');
+        }
+        const amountKobo = Math.round(Number(request.amount) * 100);
+        const balance = await this.calculateBalance(tx, request.vendorId, request.id);
+        if (amountKobo > balance.availableKobo) {
+          throw new ConflictException('Eligible seller balance changed before transfer confirmation. Reconcile this payout manually.');
+        }
+        let remaining = amountKobo;
+        const debits: Prisma.VendorLedgerEntryCreateManyInput[] = [];
+        for (const group of balance.eligibleGroups) {
+          if (remaining <= 0) break;
+          const allocation = Math.min(group.netKobo, remaining);
+          if (allocation <= 0) continue;
+          debits.push({
+            vendorId: request.vendorId, orderId: group.orderId, vendorOrderId: group.id,
+            entryType: VendorLedgerEntryType.SELLER_PAYOUT, amount: this.money(allocation), currency: 'NGN',
+            sourceKey: `seller-payout:${request.id}:${group.id}`, createdById: request.reviewedById,
+            description: `Paystack transfer ${transfer.reference} confirmed successfully.`,
+          });
+          remaining -= allocation;
+        }
+        if (remaining !== 0) throw new ConflictException('The payout could not be fully allocated to delivered seller earnings.');
+        if (debits.length) await tx.vendorLedgerEntry.createMany({ data: debits, skipDuplicates: false });
+        const changed = await tx.vendorPayoutRequest.updateMany({
+          where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: transfer.reference },
+          data: { status: VendorPayoutStatus.PAID, transferStatus: 'SUCCESS', transferCode: transfer.transfer_code ?? request.transferCode, transferFailureReason: null, transferUpdatedAt: new Date(), externalReference: transfer.reference, paidAt: new Date() },
+        });
+        if (changed.count !== 1) throw new ConflictException('Payout status changed while confirming the Paystack transfer.');
+        await tx.vendorPayoutHistory.create({
+          data: { payoutRequestId: request.id, fromStatus: VendorPayoutStatus.APPROVED, toStatus: VendorPayoutStatus.PAID, note: `Paystack transfer ${transfer.reference} verified as successful.`, changedById: request.reviewedById || 'system' },
+        });
+        await tx.notification.create({
+          data: { userId: request.vendor.ownerId, type: 'PAYOUT_PAID', title: 'Seller payout completed', message: `Your payout of NGN ${Number(request.amount).toFixed(2)} was confirmed by Paystack. Reference: ${transfer.reference}.`, href: '/vendor/payouts' },
+        });
+        return { paid: true, requestId, reference: transfer.reference };
+      }
+
+      if (status === 'failed' || status === 'reversed' || status === 'abandoned' || status === 'rejected' || status === 'blocked') {
+        if (request.status === VendorPayoutStatus.PAID) {
+          if (status !== 'reversed') return { paid: true, ignored: true, requestId, reference: transfer.reference };
+          const originalDebits = await tx.vendorLedgerEntry.findMany({
+            where: { vendorId: request.vendorId, sourceKey: { startsWith: `seller-payout:${request.id}:` }, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
+            select: { id: true, orderId: true, vendorOrderId: true, amount: true, currency: true },
+          });
+          const reversals: Prisma.VendorLedgerEntryCreateManyInput[] = originalDebits.map(entry => ({
+            vendorId: request.vendorId, orderId: entry.orderId, vendorOrderId: entry.vendorOrderId,
+            entryType: VendorLedgerEntryType.PAYOUT_REVERSAL, amount: entry.amount, currency: entry.currency,
+            sourceKey: `seller-payout-reversal:${request.id}:${entry.vendorOrderId || entry.id}`,
+            createdById: request.reviewedById,
+            description: `Paystack reversed transfer ${transfer.reference}; seller payable restored.`,
+          }));
+          if (reversals.length) await tx.vendorLedgerEntry.createMany({ data: reversals, skipDuplicates: true });
+          const reversed = await tx.vendorPayoutRequest.updateMany({
+            where: { id: request.id, status: VendorPayoutStatus.PAID, transferReference: transfer.reference },
+            data: { status: VendorPayoutStatus.APPROVED, transferStatus: 'REVERSED', transferFailureReason: 'Paystack reversed the transfer; seller balance has been restored.', transferUpdatedAt: new Date(), paidAt: null },
+          });
+          if (reversed.count === 1) {
+            await tx.vendorPayoutHistory.create({ data: { payoutRequestId: request.id, fromStatus: VendorPayoutStatus.PAID, toStatus: VendorPayoutStatus.APPROVED, note: `Paystack transfer ${transfer.reference} was reversed. Ledger debit reversed and payout request returned to approved.`, changedById: request.reviewedById || 'system' } });
+            await tx.notification.create({ data: { userId: request.vendor.ownerId, type: 'PAYOUT_REVERSED', title: 'Payout reversed', message: 'Paystack reversed your payout. Your eligible seller balance has been restored for review.', href: '/vendor/payouts' } });
+          }
+          return { reversed: true, requestId, reference: transfer.reference };
+        }
+        await tx.vendorPayoutRequest.updateMany({
+          where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: transfer.reference },
+          data: { transferStatus: status.toUpperCase(), transferFailureReason: `Paystack transfer status: ${status}`.slice(0, 500), transferUpdatedAt: new Date() },
+        });
+        await tx.vendorPayoutHistory.create({
+          data: { payoutRequestId: request.id, fromStatus: VendorPayoutStatus.APPROVED, toStatus: VendorPayoutStatus.APPROVED, note: `Paystack transfer ${transfer.reference} status: ${status}. The approved request remains available for retry.`, changedById: request.reviewedById || 'system' },
+        });
+        return { paid: false, transferStatus: status, requestId, reference: transfer.reference };
+      }
+
+      const normalized = status === 'otp' ? 'OTP_REQUIRED' : status === 'pending' || status === 'received' ? 'PENDING' : 'UNKNOWN';
+      await tx.vendorPayoutRequest.updateMany({
+        where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferReference: transfer.reference },
+        data: { transferStatus: normalized, transferCode: transfer.transfer_code ?? request.transferCode, transferFailureReason: null, transferUpdatedAt: new Date() },
+      });
+      return { paid: false, transferStatus: normalized, requestId, reference: transfer.reference };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async initiatePaystackTransfer(adminId: string, requestId: string) {
+    const request = await this.prisma.vendorPayoutRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException('Payout request not found.');
+    if (request.status !== VendorPayoutStatus.APPROVED) throw new ConflictException('Only an approved payout can be sent.');
+    if (request.transferStatus === 'PENDING' || request.transferStatus === 'OTP_REQUIRED' || request.transferStatus === 'INITIATING') {
+      throw new ConflictException('This payout already has an active Paystack transfer. Verify its status or complete its OTP approval.');
+    }
+    const balance = await this.calculateBalance(this.prisma, request.vendorId, request.id, PaymentMethod.PAYSTACK);
+    const amountKobo = Math.round(Number(request.amount) * 100);
+    if (amountKobo > balance.availableKobo) {
+      throw new ConflictException('This payout includes earnings not collected into Paystack. Use the external bank settlement process for bank-transfer earnings.');
+    }
+    const reference = `nexa-payout-${randomBytes(16).toString('hex')}`;
+    const reserved = await this.prisma.vendorPayoutRequest.updateMany({
+      where: { id: request.id, status: VendorPayoutStatus.APPROVED, transferStatus: { notIn: ['INITIATING', 'PENDING', 'OTP_REQUIRED'] } },
+      data: { transferReference: reference, transferCode: null, transferStatus: 'INITIATING', transferFailureReason: null, transferInitiatedAt: new Date(), transferUpdatedAt: new Date(), reviewedById: adminId },
+    });
+    if (reserved.count !== 1) throw new ConflictException('Another administrator has already started this payout.');
+    try {
+      const transfer = await this.paystack<{ reference: string; status: string; amount: number; currency: string; transfer_code?: string }>('/transfer', {
+        method: 'POST',
+        body: JSON.stringify({
+          source: 'balance', amount: amountKobo, currency: 'NGN',
+          reference, recipient: request.recipientCode,
+          reason: `NexaMarket seller payout ${request.id}`,
+        }),
+      });
+      return await this.finishPaystackTransfer(request.id, transfer);
+    } catch (error) {
+      await this.prisma.vendorPayoutRequest.updateMany({
+        where: { id: request.id, transferReference: reference, status: VendorPayoutStatus.APPROVED, transferStatus: 'INITIATING' },
+        data: { transferStatus: 'UNKNOWN', transferFailureReason: 'The transfer response was inconclusive. Verify this exact reference before retrying.', transferUpdatedAt: new Date() },
+      });
+      throw error;
+    }
+  }
+
+  async finalizePaystackTransfer(adminId: string, requestId: string, otp: string) {
+    const request = await this.prisma.vendorPayoutRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException('Payout request not found.');
+    if (request.status !== VendorPayoutStatus.APPROVED || request.transferStatus !== 'OTP_REQUIRED' || !request.transferCode || !request.transferReference) {
+      throw new ConflictException('This payout is not waiting for Paystack OTP approval.');
+    }
+    const transfer = await this.paystack<{ reference: string; status: string; amount: number; currency: string; transfer_code?: string }>('/transfer/finalize_transfer', {
+      method: 'POST', body: JSON.stringify({ transfer_code: request.transferCode, otp }),
+    });
+    return this.finishPaystackTransfer(request.id, transfer);
+  }
+
+  async verifyPaystackTransfer(requestId: string) {
+    const request = await this.prisma.vendorPayoutRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException('Payout request not found.');
+    if (!request.transferReference) throw new ConflictException('No Paystack transfer reference exists for this payout.');
+    const transfer = await this.paystack<{ reference: string; status: string; amount: number; currency: string; transfer_code?: string }>(`/transfer/verify/${encodeURIComponent(request.transferReference)}`);
+    return this.finishPaystackTransfer(request.id, transfer);
+  }
+
+  async handlePaystackTransferWebhook(event: string, transfer: { reference?: string; status?: string; amount?: number; currency?: string; transfer_code?: string }) {
+    if (!['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event) || typeof transfer?.reference !== 'string') return { ignored: true };
+    const request = await this.prisma.vendorPayoutRequest.findUnique({ where: { transferReference: transfer.reference } });
+    if (!request) return { ignored: true };
+    if (!Number.isSafeInteger(transfer.amount) || typeof transfer.currency !== 'string' || typeof transfer.status !== 'string') {
+      throw new ConflictException('Paystack transfer webhook data is incomplete.');
+    }
+    return this.finishPaystackTransfer(request.id, {
+      reference: transfer.reference, status: transfer.status, amount: transfer.amount,
+      currency: transfer.currency, transfer_code: transfer.transfer_code,
+    });
   }
 
   async markPaid(adminId: string, requestId: string, dto: MarkPayoutPaidDto) {
