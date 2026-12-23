@@ -5,11 +5,15 @@ const { PaymentsService } = require('../dist/payments/payments.service');
 
 const originalFetch = global.fetch;
 const originalSecret = process.env.PAYSTACK_SECRET_KEY;
+const originalMode = process.env.PAYSTACK_MODE;
+process.env.PAYSTACK_MODE = 'live';
 
 test.afterEach(() => {
   global.fetch = originalFetch;
   if (originalSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
   else process.env.PAYSTACK_SECRET_KEY = originalSecret;
+  if (originalMode === undefined) delete process.env.PAYSTACK_MODE;
+  else process.env.PAYSTACK_MODE = originalMode;
 });
 
 test('late successful Paystack verification records funds without reopening a cancelled order', async () => {
