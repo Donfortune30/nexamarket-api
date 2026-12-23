@@ -49,7 +49,6 @@ CREATE TABLE "VendorPayoutHistory" (
 );
 
 CREATE UNIQUE INDEX "VendorPayoutAccount_vendorId_key" ON "VendorPayoutAccount"("vendorId");
-CREATE UNIQUE INDEX "VendorPayoutAccount_recipientCode_key" ON "VendorPayoutAccount"("recipientCode");
 CREATE UNIQUE INDEX "VendorPayoutRequest_externalReference_key" ON "VendorPayoutRequest"("externalReference");
 CREATE INDEX "VendorPayoutRequest_vendorId_status_createdAt_idx" ON "VendorPayoutRequest"("vendorId", "status", "createdAt");
 CREATE INDEX "VendorPayoutRequest_status_createdAt_idx" ON "VendorPayoutRequest"("status", "createdAt");
