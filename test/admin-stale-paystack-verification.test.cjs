@@ -28,10 +28,11 @@ test('admin stale Paystack verification calls the existing provider reconciliati
     return reads === 1 ? payment : { status: 'SUCCESS', order: { status: 'PAID' } };
   } } };
   const service = new PaymentsService(prisma);
-  let verifiedReference;
-  service.reconcile = async reference => { verifiedReference = reference; return { accepted: true, providerStatus: 'success' }; };
-  const result = await service.verifyStalePaystackPaymentForAdmin('payment-1');
+  let verifiedReference, verifiedBy;
+  service.reconcile = async (reference, adminId) => { verifiedReference = reference; verifiedBy = adminId; return { accepted: true, providerStatus: 'success' }; };
+  const result = await service.verifyStalePaystackPaymentForAdmin('admin-1', 'payment-1');
   assert.equal(verifiedReference, 'NXM-reference');
+  assert.equal(verifiedBy, 'admin-1');
   assert.deepEqual(result, { verified: true, providerStatus: 'success', paymentStatus: 'SUCCESS', orderStatus: 'PAID' });
 });
 
@@ -42,7 +43,7 @@ test('admin stale Paystack verification refuses recent or non-Paystack payments'
   };
   const prisma = { payment: { findUnique: async () => recent } };
   await assert.rejects(
-    new PaymentsService(prisma).verifyStalePaystackPaymentForAdmin('payment-2'),
+    new PaymentsService(prisma).verifyStalePaystackPaymentForAdmin('admin-1', 'payment-2'),
     error => error instanceof ConflictException && error.message.includes('not yet eligible'),
   );
 });
