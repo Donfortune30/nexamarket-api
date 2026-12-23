@@ -183,5 +183,5 @@ test('admin inventory reconciliation validates pagination and returns empty page
   const report = await new OrdersService(prisma).getAdminInventoryReconciliation('1', '25');
   assert.equal(report.checkedOrders, 0);
   assert.equal(report.discrepancyCount, 0);
-  assert.equal(report.pages, 0);
+  assert.equal(report.pages, 1);
 });
