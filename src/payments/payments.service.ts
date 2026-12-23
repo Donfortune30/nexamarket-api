@@ -321,10 +321,12 @@ export class PaymentsService {
       if (changed.count !== 1) throw new ConflictException('Another administrator updated this refund. Refresh and try again.');
 
       if (nextStatus === RefundStatus.COMPLETED) {
-        const previouslyPaidOut = await tx.vendorLedgerEntry.findFirst({
-          where: { orderId: refund.payment.orderId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
-          select: { id: true },
-        });
+        const previouslyPaidOut = tx.vendorLedgerEntry?.findFirst
+          ? await tx.vendorLedgerEntry.findFirst({
+              where: { orderId: refund.payment.orderId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
+              select: { id: true },
+            })
+          : null;
         if (previouslyPaidOut) {
           throw new ConflictException('Seller earnings for this order have already been paid out. Reconcile recovery of the seller funds before completing this refund.');
         }
