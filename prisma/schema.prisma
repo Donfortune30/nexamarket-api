@@ -556,6 +556,7 @@ model ProductQuestion {
   @@index([productId, status, createdAt])
   @@index([vendorId, status, updatedAt])
   @@index([customerId, createdAt])
+  @@index([answeredById])
 }
 
 model ProductReviewModerationHistory {
