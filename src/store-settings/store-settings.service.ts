@@ -60,7 +60,11 @@ export class StoreSettingsService {
       this.prisma.$queryRaw<Array<{ total_admins: bigint; enrolled_admins: bigint }>>`SELECT COUNT(*)::bigint AS total_admins, COUNT(*) FILTER (WHERE f.enabled_at IS NOT NULL)::bigint AS enrolled_admins FROM "User" u LEFT JOIN admin_mfa_factors f ON f.user_id = u.id WHERE u.role = 'ADMIN' AND u."isActive" = TRUE`,
     ]);
 
-    const paystackLiveConfigured = Boolean(process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_'));
+    const paystackMode = (process.env.PAYSTACK_MODE || 'test').trim().toLowerCase();
+    const paystackKey = process.env.PAYSTACK_SECRET_KEY || '';
+    const paystackTestConfigured = paystackMode === 'test' && paystackKey.startsWith('sk_test_');
+    const paystackLiveConfigured = paystackMode === 'live' && paystackKey.startsWith('sk_live_');
+    const paystackConfigured = paystackTestConfigured || paystackLiveConfigured;
     const bankTransferConfigured = Boolean(settings?.bankName && settings.bankAccountName && settings.bankAccountNumber);
     const commissionConfigured = settings?.platformCommissionPercent !== null && settings?.platformCommissionPercent !== undefined;
     const supportContactConfigured = Boolean(settings?.supportEmail || settings?.supportPhone);
@@ -105,8 +109,14 @@ export class StoreSettingsService {
         id: 'paystack-live',
         label: 'Paystack card processing',
         status: paystackLiveConfigured ? 'ready' : 'attention',
-        detail: paystackLiveConfigured ? 'A live Paystack secret is configured; the secret itself is never returned.' : 'Live Paystack credentials are not configured. Card checkout will not be available.',
-        action: paystackLiveConfigured ? null : 'Configure the live Paystack secret in the API environment when ready.',
+        detail: paystackLiveConfigured
+          ? 'Paystack live mode is explicitly enabled; the secret itself is never returned.'
+          : paystackTestConfigured
+            ? 'Paystack test mode is configured for sandbox verification. Live payment processing is not enabled.'
+            : 'Paystack credentials are not configured for the selected mode. Card checkout is unavailable.',
+        action: paystackLiveConfigured ? null : paystackTestConfigured
+          ? 'Keep test mode for sandbox validation. Enable live mode only when business settings and launch checks are complete.'
+          : 'Configure PAYSTACK_MODE=test and a matching sk_test_ key for sandbox validation; do not use a live key for testing.',
       },
       {
         id: 'bank-transfer',
@@ -148,11 +158,13 @@ export class StoreSettingsService {
       supply: { approvedVendors, pendingVendors, activeProducts, totalOrders },
       delivery: { activeRates: shippingRates.length, countries, states },
       payments: {
+        paystackMode: paystackConfigured ? paystackMode : 'not_configured',
+        paystackTestConfigured,
         paystackLiveConfigured,
         bankTransferConfigured,
         cashOnDeliveryAvailable: commissionConfigured,
         availableMethods: [
-          ...(commissionConfigured && paystackLiveConfigured ? ['PAYSTACK'] : []),
+          ...(commissionConfigured && paystackConfigured ? ['PAYSTACK'] : []),
           ...(commissionConfigured && bankTransferConfigured ? ['BANK_TRANSFER'] : []),
           ...(commissionConfigured ? ['CASH_ON_DELIVERY'] : []),
         ],
