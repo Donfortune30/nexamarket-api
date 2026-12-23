@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus } from '@prisma/client';
+import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus, VendorLedgerEntryType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
@@ -321,6 +321,13 @@ export class PaymentsService {
       if (changed.count !== 1) throw new ConflictException('Another administrator updated this refund. Refresh and try again.');
 
       if (nextStatus === RefundStatus.COMPLETED) {
+        const previouslyPaidOut = await tx.vendorLedgerEntry.findFirst({
+          where: { orderId: refund.payment.orderId, entryType: VendorLedgerEntryType.SELLER_PAYOUT },
+          select: { id: true },
+        });
+        if (previouslyPaidOut) {
+          throw new ConflictException('Seller earnings for this order have already been paid out. Reconcile recovery of the seller funds before completing this refund.');
+        }
         const paymentChanged = await tx.payment.updateMany({
           where: { id: refund.paymentId, status: PaymentStatus.SUCCESS },
           data: { status: PaymentStatus.REFUNDED },
