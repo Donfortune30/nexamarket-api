@@ -61,6 +61,12 @@ export class PayoutsController {
     return this.payouts.reject(req.user.id, id, dto);
   }
 
+  @Patch('admin/payouts/:id/cancel')
+  @Roles(UserRole.ADMIN)
+  cancel(@Req() req: AuthRequest, @Param('id') id: string, @Body() dto: ReviewPayoutDto) {
+    return this.payouts.cancel(req.user.id, id, dto);
+  }
+
   @Patch('admin/payouts/:id/paid')
   @Roles(UserRole.ADMIN)
   markPaid(@Req() req: AuthRequest, @Param('id') id: string, @Body() dto: MarkPayoutPaidDto) {
