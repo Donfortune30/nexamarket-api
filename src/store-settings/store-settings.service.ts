@@ -22,7 +22,7 @@ export class StoreSettingsService {
 
   async getAdminLaunchReadiness() {
     const now = new Date();
-    const [settings, approvedVendors, pendingVendors, activeProducts, shippingRates, totalOrders, adminMfa] = await this.prisma.$transaction([
+    const [settings, approvedVendors, pendingVendors, activeProducts, shippingRates, totalOrders, unreconciledPayments, adminMfa] = await this.prisma.$transaction([
       this.prisma.storeSettings.findUnique({
         where: { id: 'default' },
         select: {
@@ -50,6 +50,13 @@ export class StoreSettingsService {
         select: { country: true, state: true, city: true },
       }),
       this.prisma.order.count(),
+      this.prisma.payment.count({
+        where: {
+          status: 'SUCCESS',
+          order: { is: { status: { notIn: ['CANCELLED', 'REFUNDED'] }, vendorOrders: { some: {} } } },
+          ledgerEntries: { none: {} },
+        },
+      }),
       this.prisma.$queryRaw<Array<{ total_admins: bigint; enrolled_admins: bigint }>>`SELECT COUNT(*)::bigint AS total_admins, COUNT(*) FILTER (WHERE f.enabled_at IS NOT NULL)::bigint AS enrolled_admins FROM "User" u LEFT JOIN admin_mfa_factors f ON f.user_id = u.id WHERE u.role = 'ADMIN' AND u."isActive" = TRUE`,
     ]);
 
@@ -111,9 +118,16 @@ export class StoreSettingsService {
       {
         id: 'commission-policy',
         label: 'Marketplace commission policy',
-        status: commissionConfigured ? 'ready' : 'attention',
+        status: commissionConfigured ? 'ready' : 'blocker',
         detail: commissionConfigured ? `Commission is configured at ${Number(settings!.platformCommissionPercent).toFixed(2)}%.` : 'No commission percentage is configured. The marketplace commission remains unset.',
-        action: commissionConfigured ? null : 'Set the intended commission policy before relying on marketplace fee revenue; do not assume a default rate.',
+        action: commissionConfigured ? null : 'Set the intended commission percentage before accepting any new marketplace orders or settling payments; do not assume a default rate.',
+      },
+      {
+        id: 'settlement-ledger',
+        label: 'Successful payment settlement ledger',
+        status: unreconciledPayments > 0 ? 'blocker' : 'ready',
+        detail: unreconciledPayments > 0 ? `${unreconciledPayments} successful payment(s) have no seller-ledger entries.` : 'All successful payments with active seller orders have seller-ledger entries.',
+        action: unreconciledPayments > 0 ? 'Configure the commission policy, then reverify each affected successful payment to safely backfill its idempotent seller-ledger entries.' : null,
       },
       {
         id: 'support-contact',
@@ -136,11 +150,11 @@ export class StoreSettingsService {
       payments: {
         paystackLiveConfigured,
         bankTransferConfigured,
-        cashOnDeliveryAvailable: true,
+        cashOnDeliveryAvailable: commissionConfigured,
         availableMethods: [
-          ...(paystackLiveConfigured ? ['PAYSTACK'] : []),
-          ...(bankTransferConfigured ? ['BANK_TRANSFER'] : []),
-          'CASH_ON_DELIVERY',
+          ...(commissionConfigured && paystackLiveConfigured ? ['PAYSTACK'] : []),
+          ...(commissionConfigured && bankTransferConfigured ? ['BANK_TRANSFER'] : []),
+          ...(commissionConfigured ? ['CASH_ON_DELIVERY'] : []),
         ],
       },
       commission: {
