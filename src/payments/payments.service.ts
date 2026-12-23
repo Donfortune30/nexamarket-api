@@ -160,7 +160,7 @@ export class PaymentsService {
       });
       if (!payment) throw new NotFoundException('Payment record not found.');
       if (payment.status !== PaymentStatus.SUCCESS) {
-        throw new ConflictException('Only provider-verified successful payments can be reconciled to the seller ledger.');
+        throw new ConflictException('Only verified successful payments can be reconciled to the seller ledger.');
       }
       if (payment.order.status === OrderStatus.CANCELLED || payment.order.status === OrderStatus.REFUNDED) {
         throw new ConflictException('Cancelled or refunded orders require separate payment reconciliation and cannot receive seller credits.');
