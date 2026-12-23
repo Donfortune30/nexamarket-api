@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
@@ -51,7 +51,9 @@ export class JwtAuthGuard implements CanActivate {
     const session = await this.prisma.authSession.findFirst({ where: { id: payload.sid, userId: account.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } });
     if (!session) throw new UnauthorizedException('Session is invalid or expired.');
     const verifiedMfa = account.role === 'ADMIN' ? await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM admin_mfa_verified_sessions WHERE auth_session_id = ${session.id} AND user_id = ${account.id} AND expires_at > NOW()` : [];
-    request.user = { id: account.id, role: account.role, sid: session.id, mfaVerified: verifiedMfa.length > 0 && payload.mfa === true };
+    const mfaVerified = verifiedMfa.length > 0 && payload.mfa === true;
+    if (account.role === 'ADMIN' && !mfaVerified) throw new ForbiddenException('Administrator multi-factor authentication is required. Sign in and complete the verification challenge.');
+    request.user = { id: account.id, role: account.role, sid: session.id, mfaVerified };
     return true;
   }
 }
