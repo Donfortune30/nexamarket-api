@@ -21,6 +21,18 @@ export class PaymentsController {
     return this.payments.submitTransferReference(req.user.id, orderId, body.reference ?? '');
   }
 
+  @Get('admin/stale-paystack')
+  @Roles(UserRole.ADMIN)
+  listStalePaystackPayments() {
+    return this.payments.listStalePaystackPaymentsForAdmin();
+  }
+
+  @Post('admin/stale-paystack/:paymentId/verify')
+  @Roles(UserRole.ADMIN)
+  verifyStalePaystackPayment(@Param('paymentId') paymentId: string) {
+    return this.payments.verifyStalePaystackPaymentForAdmin(paymentId);
+  }
+
   @Get('admin/ledger-reconciliation')
   @Roles(UserRole.ADMIN)
   listSettlementReconciliation() {
