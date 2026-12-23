@@ -30,7 +30,7 @@ export class AuthSessionService {
       userId, familyId: randomUUID(), tokenHash: this.digest(refreshToken),
       expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
       userAgent: metadata.userAgent?.slice(0, 300), ipAddress: metadata.ipAddress?.slice(0, 64),
-    }, select: { id: true } });
+    }, select: { id: true, expiresAt: true } });
     if (mfaVerified && role === UserRole.ADMIN) {
       await this.prisma.$executeRaw`INSERT INTO admin_mfa_verified_sessions (auth_session_id, user_id, expires_at) VALUES (${session.id}, ${userId}, ${session.expiresAt}) ON CONFLICT (auth_session_id) DO NOTHING`;
     }
