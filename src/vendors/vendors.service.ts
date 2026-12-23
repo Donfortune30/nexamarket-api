@@ -261,6 +261,42 @@ export class VendorsService {
     return this.queryLedger({ vendorId: vendor.id }, query);
   }
 
+
+  async getAdminFinancialSummary() {
+    const [ledger, payouts, settings] = await Promise.all([
+      this.prisma.vendorLedgerEntry.groupBy({
+        by: ['entryType'],
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.vendorPayoutRequest.groupBy({
+        by: ['status'],
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.storeSettings.findFirst({
+        select: { platformCommissionPercent: true },
+      }),
+    ]);
+    return {
+      currency: 'NGN',
+      ledgerTotalsByType: ledger.map(item => ({
+        entryType: item.entryType,
+        amount: Number(item._sum.amount ?? 0),
+        count: item._count._all,
+      })),
+      payoutRequestsByStatus: payouts.map(item => ({
+        status: item.status,
+        requestedAmount: Number(item._sum.amount ?? 0),
+        count: item._count._all,
+      })),
+      commissionPolicyPercent: settings?.platformCommissionPercent == null
+        ? null
+        : Number(settings.platformCommissionPercent),
+      note: 'Ledger totals are posted accounting entries. Payout request totals are workflow amounts, not proof of bank settlement. Confirm settlement from the immutable seller payout ledger and provider or external bank evidence.',
+    };
+  }
+
   async listLedgerForAdmin(query: Record<string, string | undefined>) {
     const where: Prisma.VendorLedgerEntryWhereInput = {};
     if (query.vendorId?.trim()) where.vendorId = query.vendorId.trim().slice(0, 128);
