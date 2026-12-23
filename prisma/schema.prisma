@@ -555,6 +555,7 @@ model ProductQuestion {
   @@index([productId, status, createdAt])
   @@index([vendorId, status, updatedAt])
   @@index([customerId, createdAt])
+  @@index([answeredById])
 }
 
 model ProductReviewModerationHistory {
@@ -626,6 +627,7 @@ model SupportMessage {
   body      String
   createdAt DateTime     @default(now())
   @@index([ticketId, createdAt])
+  @@index([senderId])
 }
 
 
@@ -774,6 +776,7 @@ model VendorLedgerEntry {
   @@index([vendorId, createdAt])
   @@index([orderId])
   @@index([paymentId])
+  @@index([vendorOrderId])
 }
 
 
