@@ -5,6 +5,7 @@ import { MarketplaceAgreementType, Prisma, UserRole } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
 import { AuthSessionService } from './auth-session.service';
 import { AuthAuditService } from './auth-audit.service';
+import { AdminMfaService } from './admin-mfa.service';
 import { compare, hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
@@ -18,6 +19,7 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly sessions: AuthSessionService,
     private readonly audit: AuthAuditService,
+    private readonly adminMfa: AdminMfaService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -56,11 +58,15 @@ export class AuthService {
       await this.audit.record(user?.id ?? null, 'LOGIN_FAILED', false);
       throw new UnauthorizedException('Email or password is incorrect.');
     }
-    await this.audit.record(user.id, 'LOGIN_SUCCEEDED', true);
     const safeUser = {
       id: user.id, email: user.email, firstName: user.firstName,
       lastName: user.lastName, role: user.role,
     };
+    if (user.role === UserRole.ADMIN) {
+      await this.audit.record(user.id, 'ADMIN_PASSWORD_VERIFIED', true);
+      return { user: safeUser, ...await this.adminMfa.beginLogin(user.id, user.email) };
+    }
+    await this.audit.record(user.id, 'LOGIN_SUCCEEDED', true);
     return { user: safeUser, ...await this.sessions.create(user.id, user.role, user.authVersion, metadata) };
   }
 
