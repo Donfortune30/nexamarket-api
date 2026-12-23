@@ -10,7 +10,14 @@ export class PaymentsService {
 
   private get secret() {
     const key = process.env.PAYSTACK_SECRET_KEY;
-    if (!key || !key.startsWith('sk_live_')) throw new BadGatewayException('Live payment processing is not configured. Please contact marketplace support.');
+    const mode = (process.env.PAYSTACK_MODE || 'test').trim().toLowerCase();
+    if (mode !== 'test' && mode !== 'live') {
+      throw new BadGatewayException('PAYSTACK_MODE must be explicitly set to test or live.');
+    }
+    const requiredPrefix = mode === 'live' ? 'sk_live_' : 'sk_test_';
+    if (!key || !key.startsWith(requiredPrefix)) {
+      throw new BadGatewayException(`Paystack ${mode} mode requires a matching ${requiredPrefix} secret key.`);
+    }
     return key;
   }
 
