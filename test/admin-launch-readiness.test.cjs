@@ -4,11 +4,14 @@ const { StoreSettingsService } = require('../dist/store-settings/store-settings.
 
 const originalSecret = process.env.PAYSTACK_SECRET_KEY;
 const originalMfaKey = process.env.ADMIN_MFA_ENCRYPTION_KEY;
+const originalPaystackMode = process.env.PAYSTACK_MODE;
 test.afterEach(() => {
   if (originalSecret === undefined) delete process.env.PAYSTACK_SECRET_KEY;
   else process.env.PAYSTACK_SECRET_KEY = originalSecret;
   if (originalMfaKey === undefined) delete process.env.ADMIN_MFA_ENCRYPTION_KEY;
   else process.env.ADMIN_MFA_ENCRYPTION_KEY = originalMfaKey;
+  if (originalPaystackMode === undefined) delete process.env.PAYSTACK_MODE;
+  else process.env.PAYSTACK_MODE = originalPaystackMode;
 });
 
 function prismaFixture(settings, mfa = { total_admins: 1n, enrolled_admins: 0n }) {
@@ -29,6 +32,7 @@ function prismaFixture(settings, mfa = { total_admins: 1n, enrolled_admins: 0n }
 }
 
 test('launch readiness reports operational checks without exposing payment or bank secrets', async () => {
+  process.env.PAYSTACK_MODE = 'live';
   process.env.PAYSTACK_SECRET_KEY = 'sk_live_private_value_must_not_be_returned';
   process.env.ADMIN_MFA_ENCRYPTION_KEY = 'a'.repeat(64);
   const service = new StoreSettingsService(prismaFixture({
@@ -108,4 +112,22 @@ test('launch readiness blocks checkout while successful payments are missing sel
   assert.equal(report.checks.find(check => check.id === 'settlement-ledger').status, 'blocker');
   assert.match(report.checks.find(check => check.id === 'settlement-ledger').detail, /1 successful payment/);
   assert.equal(report.overallStatus, 'blocked');
+});
+
+
+test('launch readiness exposes sandbox Paystack without treating it as live launch readiness', async () => {
+  process.env.PAYSTACK_MODE = 'test';
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_private_value_must_not_be_returned';
+  process.env.ADMIN_MFA_ENCRYPTION_KEY = 'd'.repeat(64);
+  const report = await new StoreSettingsService(prismaFixture({
+    storeName: 'NexaMarket', supportEmail: 'support@example.test', supportPhone: null,
+    bankName: 'Example Bank', bankAccountName: 'NexaMarket', bankAccountNumber: '0123456789', platformCommissionPercent: 2.5,
+  }, { total_admins: 1n, enrolled_admins: 1n })).getAdminLaunchReadiness();
+  assert.equal(report.payments.paystackMode, 'test');
+  assert.equal(report.payments.paystackTestConfigured, true);
+  assert.equal(report.payments.paystackLiveConfigured, false);
+  assert.ok(report.payments.availableMethods.includes('PAYSTACK'));
+  assert.equal(report.checks.find(check => check.id === 'paystack-live').status, 'attention');
+  const serialized = JSON.stringify(report);
+  assert.equal(serialized.includes('sk_test_private_value_must_not_be_returned'), false);
 });
