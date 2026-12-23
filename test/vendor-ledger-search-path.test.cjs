@@ -9,5 +9,5 @@ const migration = fs.readFileSync(
 );
 
 test('immutable vendor ledger trigger pins an empty search_path', () => {
-  assert.match(migration, /ALTER FUNCTION public\\.prevent_vendor_ledger_mutation\\(\\)\\s+SET search_path = '';/);
+  assert.match(migration, /ALTER FUNCTION public\.prevent_vendor_ledger_mutation\(\)\s+SET search_path = '';/);
 });
