@@ -55,6 +55,11 @@ export class AuthController {
     return this.adminMfa.verifyLogin(body.challengeToken, body.code, { userAgent: req.headers['user-agent'], ipAddress: req.ip });
   }
 
+  @Get('admin-mfa/status')
+  @UseGuards(JwtAuthGuard)
+  @Roles(UserRole.ADMIN)
+  adminMfaStatus(@Req() req: { user: { id: string } }) { return this.adminMfa.status(req.user.id); }
+
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('refresh')
