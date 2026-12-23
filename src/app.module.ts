@@ -17,6 +17,7 @@ import { StoreSettingsModule } from './store-settings/store-settings.module';
 import { ShippingModule } from './shipping/shipping.module';
 import { PaymentsModule } from './payments/payments.module';
 import { MerchandisingModule } from './merchandising/merchandising.module';
+import { PayoutsModule } from './payouts/payouts.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { MerchandisingModule } from './merchandising/merchandising.module';
     ShippingModule,
     PaymentsModule,
     MerchandisingModule,
+    PayoutsModule,
   ],
   controllers: [HealthController],
 })
