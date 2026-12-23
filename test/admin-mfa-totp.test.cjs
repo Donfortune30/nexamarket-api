@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHmac, timingSafeEqual } = require('node:crypto');
+const { createHmac } = require('node:crypto');
 
 function totp(secret, counter) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
