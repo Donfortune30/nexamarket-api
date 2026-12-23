@@ -167,7 +167,7 @@ test('refund completion is blocked when seller earnings have already been paid o
       findUnique: async () => refund,
       updateMany: async () => ({ count: 1 }),
     },
-    vendorLedgerEntry: { findFirst: async () => ({ id: 'seller-payout-entry' }) },
+    vendorLedgerEntry: { findMany: async () => [{ vendorOrderId: 'vendor-order-1', entryType: 'SELLER_PAYOUT', amount: 25 }] },
     payment: { updateMany: async () => { paymentWrites++; return { count: 1 }; } },
   }) };
   await assert.rejects(
