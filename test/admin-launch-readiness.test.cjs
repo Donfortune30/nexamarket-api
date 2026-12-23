@@ -41,7 +41,8 @@ test('launch readiness reports operational checks without exposing payment or ba
   assert.deepEqual(report.delivery.countries, ['Nigeria']);
   assert.deepEqual(report.delivery.states, ['Lagos, Nigeria', 'Rivers, Nigeria']);
   assert.deepEqual(report.payments.availableMethods, ['PAYSTACK', 'BANK_TRANSFER', 'CASH_ON_DELIVERY']);
-  assert.equal(report.commission.percentage, 2.5);\n  assert.ok(report.checks.some(check => check.id === 'admin-mfa' && check.status === 'blocker'));
+  assert.equal(report.commission.percentage, 2.5);
+  assert.ok(report.checks.some(check => check.id === 'admin-mfa' && check.status === 'blocker'));
   const serialized = JSON.stringify(report);
   assert.equal(serialized.includes('sk_live_private_value_must_not_be_returned'), false);
   assert.equal(serialized.includes('0123456789'), false);
@@ -71,5 +72,6 @@ test('launch readiness marks missing catalogue and delivery coverage as blockers
   assert.equal(report.commission.configured, false);
   assert.equal(report.commission.percentage, null);
   assert.equal(report.supportContactConfigured, false);
-  assert.ok(report.checks.some(check => check.id === 'commission-policy' && check.status === 'attention'));\n  assert.ok(report.checks.some(check => check.id === 'admin-mfa' && check.status === 'blocker'));
+  assert.ok(report.checks.some(check => check.id === 'commission-policy' && check.status === 'attention'));
+  assert.ok(report.checks.some(check => check.id === 'admin-mfa' && check.status === 'blocker'));
 });
