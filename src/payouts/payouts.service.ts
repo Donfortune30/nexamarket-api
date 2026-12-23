@@ -637,7 +637,7 @@ export class PayoutsService {
       if (request.status !== VendorPayoutStatus.APPROVED) {
         throw new ConflictException('Only an approved payout request can be marked as paid.');
       }
-      if (request.transferStatus && ['INITIATING', 'PENDING', 'OTP_REQUIRED', 'UNKNOWN'].includes(request.transferStatus)) {
+      if (request.transferStatus && ['INITIATING', 'PENDING', 'OTP_REQUIRED', 'FINALIZING', 'UNKNOWN'].includes(request.transferStatus)) {
         throw new ConflictException('A Paystack transfer is active or has an inconclusive status. Verify or reconcile it before recording an external settlement.');
       }
 
