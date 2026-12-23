@@ -45,7 +45,7 @@ test('administrator ledger recovery refuses non-successful payments before writi
   };
   await assert.rejects(
     new PaymentsService(prisma).reconcileSettlementLedgerForAdmin('admin-1', 'payment-pending'),
-    error => error instanceof ConflictException && error.message.includes('provider-verified'),
+    error => error instanceof ConflictException && error.message.includes('verified successful'),
   );
   assert.equal(writes, 0);
 });
