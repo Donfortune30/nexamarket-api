@@ -21,6 +21,18 @@ export class PaymentsController {
     return this.payments.submitTransferReference(req.user.id, orderId, body.reference ?? '');
   }
 
+  @Get('admin/ledger-reconciliation')
+  @Roles(UserRole.ADMIN)
+  listSettlementReconciliation() {
+    return this.payments.listSettlementReconciliationForAdmin();
+  }
+
+  @Post('admin/:paymentId/reconcile-ledger')
+  @Roles(UserRole.ADMIN)
+  reconcileSettlementLedger(@Req() req: RequestWithUser, @Param('paymentId') paymentId: string) {
+    return this.payments.reconcileSettlementLedgerForAdmin(req.user.id, paymentId);
+  }
+
   @Get('admin/manual')
   @Roles(UserRole.ADMIN)
   listManualPayments() {

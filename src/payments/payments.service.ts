@@ -61,6 +61,17 @@ export class PaymentsService {
       throw new ConflictException('A payment attempt already exists for this order and must be reconciled before another attempt can be started.');
     }
 
+    const commissionPolicy = await this.prisma.storeSettings.findUnique({
+      where: { id: 'default' },
+      select: { platformCommissionPercent: true },
+    });
+    const commissionRate = commissionPolicy?.platformCommissionPercent == null
+      ? Number.NaN
+      : Number(commissionPolicy.platformCommissionPercent);
+    if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+      throw new ConflictException('Paystack checkout is unavailable until the marketplace commission policy is configured.');
+    }
+
     const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
     const reserved = await this.prisma.payment.updateMany({
       where: { orderId, provider: PaymentMethod.PAYSTACK, providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] }, order: { is: { customerId, status: OrderStatus.PENDING } } },
@@ -111,6 +122,57 @@ export class PaymentsService {
     return { submitted: true, paymentStatus: updated.status, transferReference: updated.transferReference };
   }
 
+  async listSettlementReconciliationForAdmin() {
+    const [settings, payments] = await Promise.all([
+      this.prisma.storeSettings.findUnique({
+        where: { id: 'default' },
+        select: { platformCommissionPercent: true },
+      }),
+      this.prisma.payment.findMany({
+        where: {
+          status: PaymentStatus.SUCCESS,
+          order: { is: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] }, vendorOrders: { some: {} } } },
+          ledgerEntries: { none: {} },
+        },
+        orderBy: [{ verifiedAt: 'asc' }, { createdAt: 'asc' }],
+        take: 100,
+        select: {
+          id: true, provider: true, providerRef: true, amount: true, currency: true, verifiedAt: true, createdAt: true,
+          order: {
+            select: {
+              id: true, orderNumber: true, status: true,
+              vendorOrders: { select: { id: true, subtotal: true, vendor: { select: { name: true } } } },
+            },
+          },
+        },
+      }),
+    ]);
+    const rate = settings?.platformCommissionPercent == null ? null : Number(settings.platformCommissionPercent);
+    const commissionConfigured = rate !== null && Number.isFinite(rate) && rate >= 0 && rate <= 100;
+    return { commissionConfigured, commissionPercent: commissionConfigured ? rate : null, payments };
+  }
+
+  async reconcileSettlementLedgerForAdmin(adminId: string, paymentId: string) {
+    return this.prisma.$transaction(async tx => {
+      const payment = await tx.payment.findUnique({
+        where: { id: paymentId },
+        include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } },
+      });
+      if (!payment) throw new NotFoundException('Payment record not found.');
+      if (payment.status !== PaymentStatus.SUCCESS) {
+        throw new ConflictException('Only verified successful payments can be reconciled to the seller ledger.');
+      }
+      if (payment.order.status === OrderStatus.CANCELLED || payment.order.status === OrderStatus.REFUNDED) {
+        throw new ConflictException('Cancelled or refunded orders require separate payment reconciliation and cannot receive seller credits.');
+      }
+      if (!payment.order.vendorOrders.length) {
+        throw new ConflictException('This order has no seller allocations to reconcile.');
+      }
+      const createdEntries = await this.postSettlementLedgerEntries(tx, payment, payment.order, adminId);
+      return { reconciled: true, paymentId: payment.id, orderId: payment.orderId, createdEntries };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async listManualPaymentsForAdmin() {
     return this.prisma.payment.findMany({
       where: { provider: { in: [PaymentMethod.BANK_TRANSFER, PaymentMethod.CASH_ON_DELIVERY] }, status: PaymentStatus.PENDING, order: { is: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } } } },
@@ -124,13 +186,19 @@ export class PaymentsService {
     tx: Prisma.TransactionClient,
     payment: { id: string; orderId: string },
     order: { id: string; orderNumber: string; vendorOrders?: Array<{ id: string; vendorId: string; subtotal: Prisma.Decimal | number | string }> },
+    createdById?: string,
   ) {
-    if (!tx.storeSettings?.findUnique || !tx.vendorLedgerEntry?.createMany) return;
+    if (!order.vendorOrders?.length) return 0;
+    if (!tx.storeSettings?.findUnique || !tx.vendorLedgerEntry?.createMany) {
+      throw new ConflictException('Seller settlement ledger is unavailable. Payment settlement was not completed.');
+    }
     const settings = await tx.storeSettings.findUnique({
       where: { id: 'default' },
       select: { platformCommissionPercent: true },
     });
-    if (settings?.platformCommissionPercent == null || !order.vendorOrders?.length) return;
+    if (settings?.platformCommissionPercent == null) {
+      throw new ConflictException('Marketplace commission policy must be configured before payment settlement can be completed.');
+    }
 
     const commissionRate = Number(settings.platformCommissionPercent);
     if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
@@ -150,15 +218,19 @@ export class PaymentsService {
         entryType: 'SELLER_CREDIT', amount: sellerCreditKobo / 100, currency: 'NGN',
         sourceKey: `settlement:${payment.id}:${group.id}:seller-credit`,
         description: `Seller earnings for ${order.orderNumber} after ${commissionRate}% marketplace commission.`,
+        ...(createdById ? { createdById } : {}),
       });
       if (commissionKobo > 0) entries.push({
         vendorId: group.vendorId, orderId: payment.orderId, vendorOrderId: group.id, paymentId: payment.id,
         entryType: 'MARKETPLACE_COMMISSION', amount: commissionKobo / 100, currency: 'NGN',
         sourceKey: `settlement:${payment.id}:${group.id}:commission`,
         description: `Marketplace commission at ${commissionRate}% on product subtotal; delivery excluded.`,
+        ...(createdById ? { createdById } : {}),
       });
     }
-    if (entries.length) await tx.vendorLedgerEntry.createMany({ data: entries, skipDuplicates: true });
+    if (!entries.length) return 0;
+    const result = await tx.vendorLedgerEntry.createMany({ data: entries, skipDuplicates: true });
+    return result.count;
   }
 
   async confirmManualPayment(adminId: string, paymentId: string) {
@@ -477,7 +549,17 @@ export class PaymentsService {
         where: { id: payment.id, provider: PaymentMethod.PAYSTACK, providerRef: reference, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
       });
-      if (changed.count !== 1) return;
+      if (changed.count !== 1) {
+        // A previously successful payment may predate commission configuration.
+        // Reverification safely backfills its idempotent seller-ledger entries
+        // after the policy is configured, without repeating payment state changes.
+        if (payment.status === PaymentStatus.SUCCESS &&
+            payment.order.status !== OrderStatus.CANCELLED &&
+            payment.order.status !== OrderStatus.REFUNDED) {
+          await this.postSettlementLedgerEntries(tx, payment, payment.order);
+        }
+        return;
+      }
 
       const currentOrder = await tx.order.findUnique({
         where: { id: payment.orderId },

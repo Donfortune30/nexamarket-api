@@ -20,6 +20,7 @@ test('checkout records an inventory reservation in the same transaction as stock
   };
   const tx = {
     user: { findFirst: async () => ({ id: 'customer-1' }) },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
     cart: { findUnique: async () => ({ id: 'cart-1', items: [{
       productId: product.id, quantity: 2, product,
     }] }) },
@@ -230,6 +231,7 @@ test('checkout refuses a stock race before creating an order or payment', async 
   let paymentCreated = false;
   const tx = {
     user: { findFirst: async () => ({ id: 'buyer-race' }) },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
     cart: { findUnique: async () => ({ id: 'cart-race', items: [{ productId: product.id, quantity: 1, product }] }) },
     flashSaleItem: { findFirst: async () => null },
     product: { updateMany: async args => { stockReservation = args; return { count: 0 }; } },

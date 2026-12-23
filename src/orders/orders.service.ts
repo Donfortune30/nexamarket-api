@@ -164,6 +164,17 @@ export class OrdersService {
         });
         if (!user) throw new NotFoundException('Customer account was not found or is inactive.');
 
+        const commissionPolicy = await tx.storeSettings.findUnique({
+          where: { id: 'default' },
+          select: { platformCommissionPercent: true },
+        });
+        const commissionRate = commissionPolicy?.platformCommissionPercent == null
+          ? Number.NaN
+          : Number(commissionPolicy.platformCommissionPercent);
+        if (!Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 100) {
+          throw new ConflictException('Checkout is temporarily unavailable until the marketplace commission policy is configured.');
+        }
+
         // A saved address is resolved inside the order transaction and must belong to this customer.
         const savedAddress = dto.addressId
           ? await tx.customerAddress.findFirst({ where: { id: dto.addressId, userId: customerId } })

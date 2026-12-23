@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PaymentsService } = require('../dist/payments/payments.service');
+const { ConflictException } = require('@nestjs/common');
 
 function ledgerHarness(rate) {
   const created = [];
@@ -38,9 +39,12 @@ test('zero commission credits the full seller product subtotal', async () => {
 
 test('unconfigured commission policy does not create financial ledger entries', async () => {
   const { tx, created } = ledgerHarness(null);
-  await new PaymentsService({}).postSettlementLedgerEntries(tx, { id: 'payment-3', orderId: 'order-3' }, {
-    id: 'order-3', orderNumber: 'NXM-1003',
-    vendorOrders: [{ id: 'vendor-order-3', vendorId: 'vendor-3', subtotal: '8000.00' }],
-  });
+  await assert.rejects(
+    new PaymentsService({}).postSettlementLedgerEntries(tx, { id: 'payment-3', orderId: 'order-3' }, {
+      id: 'order-3', orderNumber: 'NXM-1003',
+      vendorOrders: [{ id: 'vendor-order-3', vendorId: 'vendor-3', subtotal: '8000.00' }],
+    }),
+    error => error instanceof ConflictException && error.message.includes('commission policy'),
+  );
   assert.equal(created.length, 0);
 });

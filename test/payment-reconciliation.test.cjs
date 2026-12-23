@@ -91,6 +91,7 @@ test('ambiguous Paystack initialization failure does not mark the payment failed
       updateMany: async args => { statuses.push(args.data.status); return { count: 1 }; },
       findUniqueOrThrow: async () => ({ id: 'payment-2' }),
     },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
   };
   await assert.rejects(new PaymentsService(prisma).initialize('buyer-1', 'order-2'));
   assert.deepEqual(statuses, ['INITIATED']);
@@ -147,6 +148,7 @@ test('Paystack initialization reserves a reference only while its order remains 
       updateMany: async args => { if (!reservation) reservation = args; return { count: 1 }; },
       findUniqueOrThrow: async () => ({ id: 'payment-1', providerRef: 'NXM-TEST' }),
     },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
   };
   global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
     authorization_url: 'https://checkout.example.test', access_code: 'access', reference: 'NXM-TEST',
@@ -344,4 +346,58 @@ test('customer verification flags a late payment on a cancelled order for reconc
   const result = await new PaymentsService(prisma).verifyForCustomer('buyer-1', 'NXM-CUSTOMER-LATE');
   assert.deepEqual(result, { reference: 'NXM-CUSTOMER-LATE', status: 'reconciliation_required' });
   assert.ok(notifications.every(item => item.type === 'PAYMENT_RECONCILIATION_REQUIRED'));
+});
+
+
+test('Paystack checkout does not initialize a new charge while commission policy is missing', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let paymentWrites = 0;
+  let providerCalls = 0;
+  global.fetch = async () => { providerCalls++; throw new Error('provider must not be called'); };
+  const prisma = {
+    order: { findFirst: async () => ({
+      id: 'order-unconfigured', status: 'PENDING', currency: 'NGN', total: 2200,
+      customer: { email: 'buyer@example.test' },
+      payment: { id: 'payment-unconfigured', provider: 'PAYSTACK', providerRef: null, status: 'PENDING' },
+    }) },
+    storeSettings: { findUnique: async () => ({ platformCommissionPercent: null }) },
+    payment: { updateMany: async () => { paymentWrites++; return { count: 1 }; } },
+  };
+  await assert.rejects(
+    new PaymentsService(prisma).initialize('buyer-1', 'order-unconfigured'),
+    error => error instanceof ConflictException && error.message.includes('commission policy'),
+  );
+  assert.equal(paymentWrites, 0);
+  assert.equal(providerCalls, 0);
+});
+
+test('reverification backfills missing seller ledger entries for an already successful payment', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  const created = [];
+  global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
+    reference: 'NXM-LEDGER-BACKFILL', status: 'success', amount: 100000, currency: 'NGN',
+    metadata: { orderId: 'order-paid', orderNumber: 'NXM-PAID', paymentId: 'payment-paid' },
+  } }) });
+  const prisma = {
+    payment: { findFirst: async () => ({
+      id: 'payment-paid', orderId: 'order-paid', provider: 'PAYSTACK',
+      providerRef: 'NXM-LEDGER-BACKFILL', status: 'SUCCESS', amount: 1000,
+      order: {
+        id: 'order-paid', customerId: 'buyer-1', orderNumber: 'NXM-PAID', status: 'PAID',
+        vendorOrders: [{ id: 'vendor-order-1', vendorId: 'vendor-1', subtotal: 1000 }],
+      },
+    }) },
+    $transaction: async callback => callback({
+      payment: { updateMany: async () => ({ count: 0 }) },
+      storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
+      vendorLedgerEntry: { createMany: async args => { created.push(...args.data); return { count: args.data.length }; } },
+    }),
+  };
+  const result = await new PaymentsService(prisma).reconcile('NXM-LEDGER-BACKFILL');
+  assert.equal(result.accepted, true);
+  assert.deepEqual(created.map(entry => [entry.entryType, Number(entry.amount)]), [
+    ['SELLER_CREDIT', 975],
+    ['MARKETPLACE_COMMISSION', 25],
+  ]);
+  assert.ok(created.every(entry => entry.paymentId === 'payment-paid'));
 });
