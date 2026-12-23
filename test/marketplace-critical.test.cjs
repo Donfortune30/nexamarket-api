@@ -135,6 +135,10 @@ test('registration normalizes email and creates a customer account', async () =>
   assert.equal(created.termsVersion, 'v1');
   assert.ok(created.privacyAcceptedAt instanceof Date);
   assert.equal(created.privacyVersion, 'v1');
+  assert.deepEqual(created.agreementAcceptances.create, [
+    { agreementType: 'CUSTOMER_TERMS', version: 'v1' },
+    { agreementType: 'PRIVACY_POLICY', version: 'v1' },
+  ]);
   assert.notEqual(created.passwordHash, 'Strong!Password123');
   assert.equal(result.accessToken, 'signed-access-token');
   assert.equal(result.user.email, 'buyer@example.com');
@@ -797,4 +801,21 @@ test('checkout rejects a saved address that does not belong to the customer', as
   );
   assert.deepEqual(addressLookup, { where: { id: 'address-owned-by-b', userId: 'customer-a' } });
   assert.equal(cartLookup, false);
+});
+
+test('vendor application records the accepted seller agreement version atomically', async () => {
+  let vendorData;
+  let acceptanceData;
+  const prisma = {
+    vendor: { findUnique: async () => null },
+    $transaction: async callback => callback({
+      vendor: { create: async ({ data }) => { vendorData = data; return { id: 'vendor-1', name: data.name, slug: data.slug, status: data.status, createdAt: new Date() }; } },
+      marketplaceAgreementAcceptance: { create: async ({ data }) => { acceptanceData = data; return data; } },
+    }),
+  };
+  const service = new VendorsService(prisma);
+  await service.apply('seller-1', { storeName: 'Ada Store', businessType: 'Retail', businessAddress: '12 Market Road, Port Harcourt', contactPhone: '+2348012345678', contactEmail: 'seller@example.com', acceptTerms: true });
+  assert.ok(vendorData.termsAcceptedAt instanceof Date);
+  assert.equal(vendorData.termsVersion, 'v1');
+  assert.deepEqual(acceptanceData, { userId: 'seller-1', agreementType: 'VENDOR_AGREEMENT', version: 'v1' });
 });

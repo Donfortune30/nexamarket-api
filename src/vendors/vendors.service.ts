@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { BusinessVerificationStatus, OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
+import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, Prisma, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -50,7 +50,8 @@ export class VendorsService {
     const slug = `${baseSlug || 'store'}-${randomBytes(3).toString('hex')}`;
 
     try {
-      const vendor = await this.prisma.vendor.create({
+      const vendor = await this.prisma.$transaction(async tx => {
+        const created = await tx.vendor.create({
         data: {
           ownerId: userId,
           name: dto.storeName.trim(),
@@ -61,6 +62,7 @@ export class VendorsService {
           contactPhone: dto.contactPhone.trim(),
           contactEmail: dto.contactEmail.trim().toLowerCase(),
           termsAcceptedAt: new Date(),
+          termsVersion: 'v1',
           status: VendorStatus.PENDING,
           statusHistory: {
             create: {
@@ -78,6 +80,11 @@ export class VendorsService {
           status: true,
           createdAt: true,
         },
+      });
+        await tx.marketplaceAgreementAcceptance.create({
+          data: { userId, agreementType: MarketplaceAgreementType.VENDOR_AGREEMENT, version: 'v1' },
+        });
+        return created;
       });
       return {
         message: 'Your vendor application has been submitted for review.',
@@ -329,6 +336,23 @@ export class VendorsService {
     });
     if (!vendor) throw new NotFoundException('No vendor application was found for this account.');
     return vendor;
+  }
+
+  async listAgreementAcceptances(query: Record<string, string | undefined>) {
+    const requestedPage = Number(query.page ?? 1);
+    const requestedLimit = Number(query.limit ?? 25);
+    const page = Number.isInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 25;
+    const type = query.type?.trim();
+    if (type && type !== 'ALL' && !Object.values(MarketplaceAgreementType).includes(type as MarketplaceAgreementType)) throw new BadRequestException('Invalid agreement type.');
+    const where: Prisma.MarketplaceAgreementAcceptanceWhereInput = type && type !== 'ALL' ? { agreementType: type as MarketplaceAgreementType } : {};
+    const [items, total, grouped] = await Promise.all([
+      this.prisma.marketplaceAgreementAcceptance.findMany({ where, orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit,
+        select: { id: true, agreementType: true, version: true, acceptedAt: true, user: { select: { id: true, email: true, firstName: true, lastName: true, role: true } } } }),
+      this.prisma.marketplaceAgreementAcceptance.count({ where }),
+      this.prisma.marketplaceAgreementAcceptance.groupBy({ by: ['agreementType', 'version'], _count: { _all: true } }),
+    ]);
+    return { items, total, page, limit, pages: Math.ceil(total / limit), totalsByAgreement: grouped.map(item => ({ agreementType: item.agreementType, version: item.version, count: item._count._all })) };
   }
 
   async listApplications(query: Record<string, string | undefined>) {

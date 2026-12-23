@@ -14,6 +14,12 @@ enum SupportTicketStatus {
   CLOSED
 }
 
+enum MarketplaceAgreementType {
+  CUSTOMER_TERMS
+  PRIVACY_POLICY
+  VENDOR_AGREEMENT
+}
+
 enum UserRole {
   CUSTOMER
   VENDOR
@@ -154,6 +160,7 @@ model User {
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
   authAuditEvents AuthAuditEvent[]
+  agreementAcceptances MarketplaceAgreementAcceptance[]
   sessions         AuthSession[]
   termsAcceptedAt DateTime?
   termsVersion     String?
@@ -187,6 +194,7 @@ model Vendor {
   contactPhone    String
   contactEmail    String
   termsAcceptedAt DateTime
+  termsVersion    String       @default("v1")
   reviewNote      String?
   reviewedAt      DateTime?
   reviewedById    String?
@@ -942,4 +950,17 @@ model AuthAuditEvent {
   createdAt DateTime @default(now())
   @@index([userId, createdAt])
   @@index([eventType, createdAt])
+}
+
+
+model MarketplaceAgreementAcceptance {
+  id            String                  @id @default(cuid())
+  userId        String
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agreementType MarketplaceAgreementType
+  version       String                  @db.VarChar(40)
+  acceptedAt    DateTime                @default(now())
+  @@unique([userId, agreementType, version])
+  @@index([agreementType, version, acceptedAt])
+  @@index([userId, acceptedAt])
 }

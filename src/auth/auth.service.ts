@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma, UserRole } from '@prisma/client';
+import { MarketplaceAgreementType, Prisma, UserRole } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
 import { AuthSessionService } from './auth-session.service';
 import { AuthAuditService } from './auth-audit.service';
@@ -39,6 +39,10 @@ export class AuthService {
         termsVersion: 'v1',
         privacyAcceptedAt: new Date(),
         privacyVersion: 'v1',
+        agreementAcceptances: { create: [
+          { agreementType: MarketplaceAgreementType.CUSTOMER_TERMS, version: 'v1' },
+          { agreementType: MarketplaceAgreementType.PRIVACY_POLICY, version: 'v1' },
+        ] },
       },
       select: { id: true, email: true, firstName: true, lastName: true, role: true, createdAt: true },
     });

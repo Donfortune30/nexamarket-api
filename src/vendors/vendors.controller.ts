@@ -59,6 +59,12 @@ export class VendorsController {
     return this.vendors.getMine(req.user.id);
   }
 
+  @Get('admin/agreement-acceptances')
+  @Roles(UserRole.ADMIN)
+  listAgreementAcceptances(@Query() query: Record<string, string | undefined>) {
+    return this.vendors.listAgreementAcceptances(query);
+  }
+
   @Get('admin/applications')
   @Roles(UserRole.ADMIN)
   listApplications(@Query() query: Record<string, string | undefined>) {
