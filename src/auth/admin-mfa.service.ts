@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthSessionService } from './auth-session.service';
 import { AuthAuditService } from './auth-audit.service';
@@ -122,7 +122,7 @@ export class AdminMfaService {
     await this.prisma.$transaction(async tx => {
       const changed = await tx.$executeRaw`UPDATE admin_mfa_factors SET secret_enc = ${secretEnc}, pending_secret_enc = NULL, pending_expires_at = NULL, enabled_at = NOW(), updated_at = NOW() WHERE user_id = ${userId} AND enabled_at IS NULL AND pending_expires_at > NOW()`;
       if (changed !== 1) throw new ConflictException('MFA enrollment has already been completed or expired.');
-      await tx.$executeRaw`INSERT INTO admin_mfa_recovery_codes (id, user_id, code_hash) VALUES ${this.prisma.join(recoveryRows.map(row => this.prisma.sql`(${row.id}, ${userId}, ${row.codeHash})`))}`;
+      await tx.$executeRaw`INSERT INTO admin_mfa_recovery_codes (id, user_id, code_hash) VALUES ${Prisma.join(recoveryRows.map(row => Prisma.sql`(${row.id}, ${userId}, ${row.codeHash})`))}`;
     });
     await this.audit.record(userId, 'ADMIN_MFA_ENABLED', true);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, email: true, firstName: true, lastName: true, role: true, authVersion: true } });
