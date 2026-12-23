@@ -11,6 +11,7 @@ import { AuthSessionService } from './auth-session.service';
 import { AuthAuditService } from './auth-audit.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
+import { AdminMfaService } from './admin-mfa.service';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { RolesGuard } from './guards/roles.guard';
     PasswordResetService,
     AuthSessionService,
     AuthAuditService,
+    AdminMfaService,
     JwtAuthGuard,
     RolesGuard,
     { provide: APP_GUARD, useClass: ThrottlerGuard },

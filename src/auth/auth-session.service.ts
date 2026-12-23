@@ -17,21 +17,24 @@ export class AuthSessionService {
     return createHmac('sha256', secret).update(token).digest('hex');
   }
 
-  private async issueAccessToken(userId: string, role: UserRole, authVersion: number, sessionId: string) {
-    return this.jwt.signAsync({ sub: userId, role, ver: authVersion, sid: sessionId }, {
+  private async issueAccessToken(userId: string, role: UserRole, authVersion: number, sessionId: string, mfaVerified = false) {
+    return this.jwt.signAsync({ sub: userId, role, ver: authVersion, sid: sessionId, mfa: mfaVerified }, {
       secret: this.config.get<string>('JWT_SECRET'),
       expiresIn: '15m', issuer: 'nexamarket-api', audience: 'nexamarket-web',
     });
   }
 
-  async create(userId: string, role: UserRole, authVersion: number, metadata: { userAgent?: string; ipAddress?: string } = {}) {
+  async create(userId: string, role: UserRole, authVersion: number, metadata: { userAgent?: string; ipAddress?: string } = {}, mfaVerified = false) {
     const refreshToken = randomBytes(48).toString('base64url');
     const session = await this.prisma.authSession.create({ data: {
       userId, familyId: randomUUID(), tokenHash: this.digest(refreshToken),
       expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
       userAgent: metadata.userAgent?.slice(0, 300), ipAddress: metadata.ipAddress?.slice(0, 64),
-    }, select: { id: true } });
-    return { accessToken: await this.issueAccessToken(userId, role, authVersion, session.id), refreshToken };
+    }, select: { id: true, expiresAt: true } });
+    if (mfaVerified && role === UserRole.ADMIN) {
+      await this.prisma.$executeRaw`INSERT INTO admin_mfa_verified_sessions (auth_session_id, user_id, expires_at) VALUES (${session.id}, ${userId}, ${session.expiresAt}) ON CONFLICT (auth_session_id) DO NOTHING`;
+    }
+    return { accessToken: await this.issueAccessToken(userId, role, authVersion, session.id, mfaVerified), refreshToken };
   }
 
   async refresh(refreshToken: string, metadata: { userAgent?: string; ipAddress?: string } = {}) {
@@ -44,6 +47,8 @@ export class AuthSessionService {
     }
     if (current.expiresAt <= new Date() || !current.user.isActive) throw new UnauthorizedException('Session is invalid or expired.');
     const nextToken = randomBytes(48).toString('base64url');
+    const verifiedMfa = current.user.role === UserRole.ADMIN ? await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT auth_session_id AS id FROM admin_mfa_verified_sessions WHERE auth_session_id = ${current.id} AND user_id = ${current.userId} AND expires_at > NOW()` : [];
+    const mfaVerified = verifiedMfa.length > 0;
     const next = await this.prisma.$transaction(async tx => {
       const changed = await tx.authSession.updateMany({ where: { id: current.id, revokedAt: null, expiresAt: { gt: new Date() } }, data: { revokedAt: new Date(), lastUsedAt: new Date() } });
       if (changed.count !== 1) throw new UnauthorizedException('Session is invalid or expired.');
@@ -51,11 +56,14 @@ export class AuthSessionService {
         userId: current.userId, familyId: current.familyId, tokenHash: this.digest(nextToken),
         expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
         userAgent: metadata.userAgent?.slice(0, 300), ipAddress: metadata.ipAddress?.slice(0, 64),
-      }, select: { id: true } });
+      }, select: { id: true, expiresAt: true } });
       await tx.authSession.update({ where: { id: current.id }, data: { replacedById: created.id } });
       return created;
     });
-    return { accessToken: await this.issueAccessToken(current.user.id, current.user.role, current.user.authVersion, next.id), refreshToken: nextToken };
+    if (mfaVerified) {
+      await this.prisma.$executeRaw`INSERT INTO admin_mfa_verified_sessions (auth_session_id, user_id, expires_at) VALUES (${next.id}, ${current.userId}, ${next.expiresAt}) ON CONFLICT (auth_session_id) DO NOTHING`;
+    }
+    return { accessToken: await this.issueAccessToken(current.user.id, current.user.role, current.user.authVersion, next.id, mfaVerified), refreshToken: nextToken };
   }
 
   async revoke(sessionId: string, userId: string) {
