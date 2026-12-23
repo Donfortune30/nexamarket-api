@@ -161,7 +161,7 @@ export class PayoutsService {
               is: {
                 status: PaymentStatus.SUCCESS,
                 provider: { in: [PaymentMethod.PAYSTACK, PaymentMethod.BANK_TRANSFER] },
-                refundRequest: { is: { status: { in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING] } } },
+                refundRequest: { isNot: { status: { in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING] } } },
               },
             },
           },
