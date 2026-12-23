@@ -143,7 +143,7 @@ export class PaymentsService {
       take: 100,
       select: {
         id: true, provider: true, amount: true, currency: true, status: true,
-        createdAt: true, providerRef: true,
+        createdAt: true,
         order: { select: { id: true, orderNumber: true, status: true } },
       },
     });
@@ -640,7 +640,7 @@ export class PaymentsService {
         });
       }
 
-      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order);
+      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
 
       await tx.notification.create({ data: {
         userId: payment.order.customerId,
