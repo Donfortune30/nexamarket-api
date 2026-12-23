@@ -722,6 +722,79 @@ export class OrdersService {
     return { items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) };
   }
 
+
+  // Read-only audit of orders created after inventory movement auditing was deployed.
+  // Historical orders are intentionally excluded because their stock history cannot
+  // be reconstructed safely from current inventory values.
+  async getAdminInventoryReconciliation(pageInput?: string, limitInput?: string) {
+    const page = Number.parseInt(pageInput || '1', 10);
+    const limit = Number.parseInt(limitInput || '25', 10);
+    if (!Number.isSafeInteger(page) || page < 1) throw new BadRequestException('Page must be a positive integer.');
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('Limit must be between 1 and 100.');
+
+    const auditedFrom = new Date('2026-12-21T10:00:00.000Z');
+    const where: Prisma.OrderWhereInput = { createdAt: { gte: auditedFrom } };
+    const [orders, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          createdAt: true,
+          items: {
+            select: {
+              productId: true,
+              quantity: true,
+              product: { select: { name: true } },
+              vendor: { select: { name: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+
+    const orderIds = orders.map(order => order.id);
+    const movements = orderIds.length
+      ? await this.prisma.inventoryStockMovement.findMany({
+          where: { orderId: { in: orderIds }, movementType: 'STOCK_RESERVED' },
+          select: { orderId: true, productId: true },
+        })
+      : [];
+    const recorded = new Set(movements.map(movement => `${movement.orderId}:${movement.productId}`));
+    const discrepancies = orders.flatMap(order => order.items
+      .filter(item => !recorded.has(`${order.id}:${item.productId}`))
+      .map(item => ({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        orderStatus: order.status,
+        orderCreatedAt: order.createdAt,
+        productId: item.productId,
+        productName: item.product?.name || 'Deleted product',
+        vendorName: item.vendor?.name || 'Unknown seller',
+        orderedQuantity: item.quantity,
+        issue: 'MISSING_STOCK_RESERVATION_MOVEMENT',
+      })));
+
+    return {
+      auditedFrom,
+      historicalOrdersExcludedBefore: auditedFrom,
+      readOnly: true,
+      totalOrders: total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      checkedOrders: orders.length,
+      checkedOrderItems: orders.reduce((sum, order) => sum + order.items.length, 0),
+      discrepancyCount: discrepancies.length,
+      discrepancies,
+    };
+  }
+
   listForCustomer(customerId: string) {
     return this.prisma.order.findMany({
       where: { customerId },
