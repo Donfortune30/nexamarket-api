@@ -694,7 +694,7 @@ model VendorPayoutAccount {
   bankName             String   @db.VarChar(120)
   accountName          String   @db.VarChar(160)
   accountNumberLast4   String   @db.VarChar(4)
-  recipientCode        String   @unique @db.VarChar(80)
+  recipientCode        String   @db.VarChar(80)
   currency             String   @default("NGN") @db.VarChar(3)
   verifiedAt           DateTime
   createdAt            DateTime @default(now())
