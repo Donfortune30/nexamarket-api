@@ -6,7 +6,7 @@ const { PaymentsService } = require('../dist/payments/payments.service');
 const originalFetch = global.fetch;
 const originalSecret = process.env.PAYSTACK_SECRET_KEY;
 const originalMode = process.env.PAYSTACK_MODE;
-process.env.PAYSTACK_MODE = 'live';
+test.beforeEach(() => { process.env.PAYSTACK_MODE = 'live'; });
 
 test.afterEach(() => {
   global.fetch = originalFetch;
