@@ -21,6 +21,17 @@ export class PaymentsService {
     return key;
   }
 
+  private paystackAuthorizationUrl(value?: string) {
+    if (typeof value !== 'string' || !value) return null;
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || (url.hostname !== 'paystack.co' && !url.hostname.endsWith('.paystack.co'))) return null;
+      return url.toString();
+    } catch {
+      return null;
+    }
+  }
+
   private async paystack<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`https://api.paystack.co${path}`, {
       ...init,
@@ -175,7 +186,7 @@ export class PaymentsService {
       : channel === 'ussd'
         ? { displayText: result.display_text || 'Complete the payment using your bank USSD code.', ussdCode: result.ussd_code || null }
         : channel === 'pay_with_bank'
-          ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending', url: result.url || null }
+          ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending', url: this.paystackAuthorizationUrl(result.url) }
           : null;
     const terminalFailure = result.status === 'failed' || result.status === 'timeout';
     const activated = await this.prisma.payment.updateMany({
@@ -242,10 +253,10 @@ export class PaymentsService {
     const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Prisma.InputJsonObject : {};
     await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
-      data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: result.url || null } },
+      data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) } },
     });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
-    return { reference: payment.providerRef, status: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: result.url || null };
+    return { reference: payment.providerRef, status: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) };
   }
 
   async submitPayWithBankOtp(customerId: string, orderId: string, otp: string) {
