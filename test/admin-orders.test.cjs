@@ -15,7 +15,7 @@ test('admin orders search across related records and paginates beyond the first 
   const result = await new OrdersService(prisma).listForAdmin({status:'PROCESSING',query:'Port Harcourt',page:'3',limit:'20'});
   assert.equal(findArgs.skip,40);
   assert.equal(findArgs.take,20);
-  assert.deepEqual(findArgs.include.payment.select, { id: true, status: true, provider: true, amount: true, currency: true, verifiedAt: true });
+  assert.deepEqual(findArgs.include.payment.select, { id: true, status: true, provider: true, amount: true, currency: true, verifiedAt: true, attempts: { select: { id: true, providerRef: true, providerChannel: true, status: true, amount: true, currency: true, verifiedAt: true, createdAt: true }, orderBy: { createdAt: 'desc' } } });
   assert.deepEqual(findArgs.include.operationalCases.include.history.orderBy, { createdAt: 'asc' });
   assert.equal(findArgs.where.status,'PROCESSING');
   assert.ok(findArgs.where.AND[0].OR.some(rule => rule.shippingAddress?.path?.[0] === 'city'));
@@ -70,4 +70,21 @@ test('admin order filters reject invalid payment state and malformed or reversed
   await assert.rejects(service.listForAdmin({ paymentStatus: 'NOT_A_STATUS' }), error => error instanceof BadRequestException);
   await assert.rejects(service.listForAdmin({ from: '2026-02-30' }), error => error instanceof BadRequestException);
   await assert.rejects(service.listForAdmin({ from: '2026-12-10', to: '2026-12-09' }), error => error instanceof BadRequestException);
+});
+
+test('admin order records include safe Paystack attempt history for reconciliation', async () => {
+  let findArgs;
+  const prisma = {
+    $transaction: async calls => Promise.all(calls),
+    order: {
+      findMany: async args => { findArgs = args; return []; },
+      count: async () => 0,
+    },
+  };
+  await new OrdersService(prisma).listForAdmin({ status: 'ALL' });
+  assert.deepEqual(findArgs.include.payment.select.attempts, {
+    select: { id: true, providerRef: true, providerChannel: true, status: true, amount: true, currency: true, verifiedAt: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  assert.equal(findArgs.include.payment.select.attempts.select.providerData, undefined);
 });
