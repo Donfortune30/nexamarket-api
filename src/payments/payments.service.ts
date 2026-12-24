@@ -593,6 +593,76 @@ export class PaymentsService {
     });
   }
 
+  async requestRefundForCustomer(customerId: string, orderId: string, reason: string) {
+    if (typeof reason !== 'string' || reason.trim().length < 5 || reason.trim().length > 500) {
+      throw new BadRequestException('Provide a refund reason between 5 and 500 characters.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const payment = await tx.payment.findFirst({
+        where: { orderId, order: { customerId } },
+        include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true } } },
+      });
+      if (!payment) throw new NotFoundException('Order payment not found.');
+      if (payment.status !== PaymentStatus.SUCCESS) {
+        throw new ConflictException('Only successfully paid orders can enter the refund workflow.');
+      }
+      if (payment.order.status === OrderStatus.REFUNDED) {
+        throw new ConflictException('This order has already been refunded.');
+      }
+      const existing = await tx.refundRequest.findUnique({ where: { paymentId: payment.id } });
+      if (existing) throw new ConflictException('A refund request already exists for this order.');
+      const refund = await tx.refundRequest.create({
+        data: {
+          paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
+          reason: reason.trim(),
+          requestedById: customerId,
+        },
+        select: { id: true, status: true, amount: true, currency: true, reason: true, requestedAt: true },
+      });
+      const admins = await tx.user.findMany({
+        where: { role: UserRole.ADMIN, isActive: true },
+        select: { id: true },
+      });
+      await tx.notification.createMany({
+        data: [
+          {
+            userId: customerId,
+            type: 'REFUND_REQUESTED',
+            title: 'Refund request submitted',
+            message: `Your refund request for order ${payment.order.orderNumber} has been submitted for review.`,
+            href: `/orders/${payment.order.id}`,
+          },
+          ...admins.map(admin => ({
+            userId: admin.id,
+            type: 'REFUND_REQUESTED',
+            title: 'Customer refund request',
+            message: `A customer submitted a refund request for order ${payment.order.orderNumber}.`,
+            href: '/admin',
+          })),
+        ],
+      });
+      return refund;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async getCustomerRefundRequest(customerId: string, orderId: string) {
+    const payment = await this.prisma.payment.findFirst({
+      where: { orderId, order: { customerId } },
+      select: {
+        refundRequest: {
+          select: {
+            id: true, status: true, amount: true, currency: true, reason: true,
+            resolutionNote: true, requestedAt: true, processedAt: true,
+          },
+        },
+      },
+    });
+    if (!payment) throw new NotFoundException('Order payment not found.');
+    return payment.refundRequest;
+  }
+
   async requestRefundForAdmin(adminId: string, paymentId: string, reason: string) {
     if (typeof reason !== 'string' || reason.trim().length < 5 || reason.trim().length > 500) {
       throw new BadRequestException('Provide a refund reason between 5 and 500 characters.');
