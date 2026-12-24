@@ -45,3 +45,14 @@ test('all payment channels use the same backend reference and idempotent reconci
   assert.match(payments, /verified\.amount !== expectedKobo/);
   assert.match(payments, /verified\.currency !== 'NGN'/);
 });
+
+test('Pay with Bank supports server-mediated multi-step authorization without persisting submitted values', () => {
+  assert.match(controller, /pay-with-bank\/action/);
+  assert.match(payments, /\['otp', 'phone', 'birthday', 'address'\]\.includes\(action\)/);
+  assert.match(payments, /'\/charge\/submit_' \+ action/);
+  assert.match(payments, /providerData: \{ \.\.\.currentData, nextAction: result\.status/);
+  assert.match(payments, /url: result\.url \|\| null/);
+  assert.match(payments, /if \(result\.status === 'success'\) await this\.reconcile/);
+  assert.match(payments, /terminalFailure \? PaymentStatus\.FAILED/);
+  assert.doesNotMatch(payments, /providerData: \{[^}]*\b(?:otp|phone|birthday|address):\s*(?:value|cleanOtp|phone|address)/);
+});
