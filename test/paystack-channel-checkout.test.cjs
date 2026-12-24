@@ -15,7 +15,7 @@ test('Paystack checkout exposes only supported channel choices and rejects unkno
   assert.match(controller, /body\?\.method \?\? 'card'/);\n  assert.match(controller, /pay-with-bank\/banks/);\n  assert.match(controller, /pay-with-bank\/otp/);
   assert.match(payments, /channels: \['card'\]/);
   assert.match(payments, /ussd: \{ type: '737' \}/);
-  assert.match(payments, /bank_transfer: \{ account_expires_at:/);\n  assert.match(payments, /bank: \{ code: bankCode, account_number: accountNumber \}/);\n  assert.match(payments, /listPayWithBankBanks/);\n  assert.match(payments, /pay_with_bank=true/);
+  assert.match(payments, /bank_transfer: \{ account_expires_at:/);\n  assert.match(payments, /bank = \{ code: bankCode, account_number: accountNumber \}/);\n  assert.match(payments, /listPayWithBankBanks/);\n  assert.match(payments, /pay_with_bank=true/);
 });
 
 test('non-card Paystack instructions are persisted for order refresh and never contain card data', () => {
