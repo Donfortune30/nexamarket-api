@@ -821,9 +821,22 @@ export class PaymentsService {
       currency: string;
       metadata?: { orderId?: string; orderNumber?: string; paymentId?: string };
     }>(`/transaction/verify/${encodeURIComponent(reference)}`);
-    if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false, providerStatus: verified.status };
     const attempt = await this.prisma.paymentAttempt.findUnique({ where: { providerRef: reference } });
     if (!attempt) return { accepted: false };
+    if (verified.status === 'failed' || verified.status === 'abandoned' || verified.status === 'timeout') {
+      await this.prisma.$transaction(async tx => {
+        await tx.paymentAttempt.updateMany({
+          where: { id: attempt.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+          data: { status: PaymentStatus.FAILED },
+        });
+        await tx.payment.updateMany({
+          where: { id: attempt.paymentId, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+          data: { status: PaymentStatus.FAILED },
+        });
+      });
+      return { accepted: false, providerStatus: verified.status };
+    }
+    if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false, providerStatus: verified.status };
     const payment = await this.prisma.payment.findUnique({ where: { id: attempt.paymentId }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } } });
     if (!payment) return { accepted: false };
     const expectedKobo = Math.round(Number(attempt.amount) * 100);
