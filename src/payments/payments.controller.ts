@@ -11,9 +11,19 @@ type RequestWithUser = { user: { id: string }; rawBody?: Buffer };
 export class PaymentsController {
   constructor(private readonly payments: PaymentsService, @Optional() private readonly payouts?: PayoutsService) {}
 
+  @Get('pay-with-bank/banks')
+  listPayWithBankBanks() {
+    return this.payments.listPayWithBankBanks();
+  }
+
   @Post('orders/:orderId/initialize')
-  initialize(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { method?: string }) {
-    return this.payments.initialize(req.user.id, orderId, body?.method ?? 'card');
+  initialize(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { method?: string; bankCode?: string; accountNumber?: string; phone?: string; token?: string }) {
+    return this.payments.initialize(req.user.id, orderId, body?.method ?? 'card', body);
+  }
+
+  @Post('orders/:orderId/pay-with-bank/otp')
+  submitPayWithBankOtp(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { otp?: string }) {
+    return this.payments.submitPayWithBankOtp(req.user.id, orderId, body?.otp ?? '');
   }
 
   @Post('orders/:orderId/bank-transfer-reference')
