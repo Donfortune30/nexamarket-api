@@ -71,3 +71,20 @@ test('admin order filters reject invalid payment state and malformed or reversed
   await assert.rejects(service.listForAdmin({ from: '2026-02-30' }), error => error instanceof BadRequestException);
   await assert.rejects(service.listForAdmin({ from: '2026-12-10', to: '2026-12-09' }), error => error instanceof BadRequestException);
 });
+
+test('admin order records include safe Paystack attempt history for reconciliation', async () => {
+  let findArgs;
+  const prisma = {
+    $transaction: async calls => Promise.all(calls),
+    order: {
+      findMany: async args => { findArgs = args; return []; },
+      count: async () => 0,
+    },
+  };
+  await new OrdersService(prisma).listForAdmin({ status: 'ALL' });
+  assert.deepEqual(findArgs.include.payment.select.attempts, {
+    select: { id: true, providerRef: true, providerChannel: true, status: true, amount: true, currency: true, verifiedAt: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  assert.equal(findArgs.include.payment.select.attempts.select.providerData, undefined);
+});
