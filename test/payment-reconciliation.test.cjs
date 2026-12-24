@@ -32,6 +32,10 @@ class PaymentsService extends BasePaymentsService {
         const full = await findPayment();
         if (full) return full;
       }
+      if (args?.select?.id && args?.select?.providerChannel) {
+        const full = await findPayment();
+        return full ? { id: full.id, providerChannel: full.providerChannel || 'card' } : null;
+      }
       return originalPayment.findUnique(args);
     };
     const paymentAttempt = {
