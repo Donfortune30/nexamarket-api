@@ -18,7 +18,7 @@ const orderInclude = {
       vendor: { select: { id: true, name: true, slug: true } },
     },
   },
-  payment: { select: { status: true, provider: true, providerRef: true, transferReference: true, providerChannel: true, providerData: true } },
+  payment: { select: { status: true, provider: true, providerRef: true, transferReference: true, providerChannel: true, providerData: true, attempts: { select: { id: true, providerRef: true, providerChannel: true, status: true, amount: true, currency: true, verifiedAt: true, createdAt: true }, orderBy: { createdAt: 'desc' } } } },
   vendorOrders: {
     orderBy: { createdAt: 'asc' as const },
     include: {
