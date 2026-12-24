@@ -134,6 +134,26 @@ export class AuthService {
     return user;
   }
 
+  async changeOwnPassword(userId: string, dto: { currentPassword: string; newPassword: string }) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.isActive || ![UserRole.CUSTOMER, UserRole.VENDOR].includes(user.role)) {
+      throw new ForbiddenException('Customer account access is required.');
+    }
+    if (!(await compare(dto.currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect.');
+    }
+    if (dto.currentPassword === dto.newPassword) {
+      throw new ConflictException('Choose a new password different from your current password.');
+    }
+    const passwordHash = await hash(dto.newPassword, 12);
+    await this.prisma.$transaction(async tx => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, authVersion: { increment: 1 } } });
+      await tx.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
+    await this.audit.record(userId, 'PASSWORD_CHANGED', true);
+    return { message: 'Your password has been updated. Please sign in again.' };
+  }
+
   async updateAdminProfile(userId: string, dto: { firstName: string; lastName: string }) {
     const current = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
     if (!current || current.role !== UserRole.ADMIN || !current.isActive) {
