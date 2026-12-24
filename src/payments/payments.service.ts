@@ -31,7 +31,11 @@ export class PaymentsService {
     return payload.data;
   }
 
-  async initialize(customerId: string, orderId: string) {
+  async initialize(customerId: string, orderId: string, requestedChannel: string = 'card') {
+    const channel = typeof requestedChannel === 'string' ? requestedChannel.trim().toLowerCase() : '';
+    if (!['card', 'bank_transfer', 'ussd'].includes(channel)) {
+      throw new BadRequestException('Choose card, bank transfer, or USSD.');
+    }
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, customerId },
       include: { customer: { select: { email: true, firstName: true, lastName: true } }, payment: true },
@@ -86,30 +90,86 @@ export class PaymentsService {
     });
     if (reserved.count !== 1) throw new ConflictException('A payment attempt was started concurrently. Refresh the order and check its payment status.');
     const payment = await this.prisma.payment.findUniqueOrThrow({ where: { orderId } });
-    const callback = process.env.PAYSTACK_CALLBACK_URL || 'https://nexamarket-web.onrender.com/payment/callback';
-    // A network timeout is ambiguous: Paystack may have accepted the request.
-    // Keep INITIATED and the reference so a later verification can reconcile it.
-    const result = await this.paystack<{ authorization_url: string; access_code: string; reference: string }>('/transaction/initialize', {
-      method: 'POST',
-      body: JSON.stringify({
+    const metadata = { orderId: order.id, orderNumber: order.orderNumber, paymentId: payment.id };
+    let result: {
+      reference: string;
+      status?: string;
+      access_code?: string;
+      display_text?: string;
+      ussd_code?: string;
+      account_name?: string;
+      account_number?: string;
+      bank?: { name?: string };
+      account_expires_at?: string;
+    };
+    if (channel === 'card') {
+      const callback = process.env.PAYSTACK_CALLBACK_URL || 'https://nexamarket-web.onrender.com/payment/callback';
+      // Card entry remains inside Paystack's compliant hosted surface. NexaMarket
+      // never receives or stores PAN, CVV, PIN, or OTP values.
+      result = await this.paystack<typeof result>('/transaction/initialize', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: order.customer.email,
+          amount: String(amountKobo),
+          currency: 'NGN',
+          reference,
+          callback_url: callback,
+          channels: ['card'],
+          metadata,
+        }),
+      });
+    } else {
+      const chargeBody = {
         email: order.customer.email,
         amount: String(amountKobo),
         currency: 'NGN',
         reference,
-        callback_url: callback,
-        metadata: { orderId: order.id, orderNumber: order.orderNumber, paymentId: payment.id },
-      }),
-    });
+        metadata,
+        ...(channel === 'bank_transfer'
+          ? { bank_transfer: { account_expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString() } }
+          : { ussd: { type: '737' } }),
+      };
+      // Channel-specific Charge API responses are rendered by NexaMarket.
+      // A timeout leaves the reference reserved for later reconciliation.
+      result = await this.paystack<typeof result>('/charge', {
+        method: 'POST',
+        body: JSON.stringify(chargeBody),
+      });
+    }
+    if (result.reference !== reference) {
+      throw new ConflictException('Payment provider returned a different transaction reference. Contact marketplace support.');
+    }
+    const providerData = channel === 'bank_transfer'
+      ? {
+          displayText: result.display_text || 'Transfer the exact amount to the temporary account below.',
+          accountName: result.account_name || null,
+          accountNumber: result.account_number || null,
+          bankName: result.bank?.name || null,
+          expiresAt: result.account_expires_at || null,
+        }
+      : channel === 'ussd'
+        ? { displayText: result.display_text || 'Complete the payment using your bank USSD code.', ussdCode: result.ussd_code || null }
+        : null;
     const activated = await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
-      data: { status: PaymentStatus.PENDING },
+      data: {
+        status: PaymentStatus.PENDING,
+        providerChannel: channel,
+        ...(providerData ? { providerData } : {}),
+      },
     });
     if (activated.count !== 1) {
       const current = await this.prisma.payment.findUnique({ where: { id: payment.id } });
       if (current?.status === PaymentStatus.SUCCESS) throw new ConflictException('This order has already been paid.');
       throw new ConflictException('Payment status changed while checkout was starting. Refresh the order before continuing.');
     }
-    return { accessCode: result.access_code, reference };
+    return {
+      method: channel,
+      status: result.status || 'pending',
+      reference,
+      ...(channel === 'card' ? { accessCode: result.access_code } : {}),
+      ...(providerData ? { instructions: providerData } : {}),
+    };
   }
 
 
