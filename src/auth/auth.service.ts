@@ -136,7 +136,7 @@ export class AuthService {
 
   async changeOwnPassword(userId: string, dto: { currentPassword: string; newPassword: string }) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || !user.isActive || ![UserRole.CUSTOMER, UserRole.VENDOR].includes(user.role)) {
+    if (!user || !user.isActive || (user.role !== UserRole.CUSTOMER && user.role !== UserRole.VENDOR)) {
       throw new ForbiddenException('Customer account access is required.');
     }
     if (!(await compare(dto.currentPassword, user.passwordHash))) {
