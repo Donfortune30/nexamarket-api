@@ -177,10 +177,11 @@ export class PaymentsService {
         : channel === 'pay_with_bank'
           ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending', url: result.url || null }
           : null;
+    const terminalFailure = result.status === 'failed' || result.status === 'timeout';
     const activated = await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
       data: {
-        status: PaymentStatus.PENDING,
+        status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING,
         providerChannel: channel,
         ...(providerData ? { providerData } : {}),
       },
@@ -190,9 +191,10 @@ export class PaymentsService {
       if (current?.status === PaymentStatus.SUCCESS) throw new ConflictException('This order has already been paid.');
       throw new ConflictException('Payment status changed while checkout was starting. Refresh the order before continuing.');
     }
+    if (result.status === 'success') await this.reconcile(reference);
     return {
       method: channel,
-      status: result.status || 'pending',
+      status: terminalFailure ? 'failed' : result.status || 'pending',
       reference,
       ...(channel === 'card' ? { accessCode: result.access_code } : {}),
       ...(providerData ? { instructions: providerData } : {}),
