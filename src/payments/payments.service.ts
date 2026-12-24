@@ -111,6 +111,15 @@ export class PaymentsService {
       }
     }
 
+    if (order.payment?.status === PaymentStatus.FAILED) {
+      const unresolvedAttempts = await this.prisma.paymentAttempt.count({
+        where: { paymentId: order.payment.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      });
+      if (unresolvedAttempts > 0) {
+        throw new ConflictException('An earlier payment attempt is still awaiting provider confirmation. Reconcile it before starting another payment.');
+      }
+    }
+
     const commissionPolicy = await this.prisma.storeSettings.findUnique({
       where: { id: 'default' },
       select: { platformCommissionPercent: true },
