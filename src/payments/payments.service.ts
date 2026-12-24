@@ -121,6 +121,7 @@ export class PaymentsService {
       account_number?: string;
       bank?: { name?: string };
       account_expires_at?: string;
+      url?: string;
     };
     if (channel === 'card') {
       const callback = process.env.PAYSTACK_CALLBACK_URL || 'https://nexamarket-web.onrender.com/payment/callback';
@@ -174,7 +175,7 @@ export class PaymentsService {
       : channel === 'ussd'
         ? { displayText: result.display_text || 'Complete the payment using your bank USSD code.', ussdCode: result.ussd_code || null }
         : channel === 'pay_with_bank'
-          ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending' }
+          ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending', url: result.url || null }
           : null;
     const activated = await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
@@ -198,6 +199,52 @@ export class PaymentsService {
     };
   }
 
+
+  async submitPayWithBankAction(customerId: string, orderId: string, input: { action?: string; value?: string; address?: string; city?: string; state?: string; zipCode?: string }) {
+    const action = typeof input?.action === 'string' ? input.action.trim().toLowerCase() : '';
+    if (!['otp', 'phone', 'birthday', 'address'].includes(action)) throw new BadRequestException('Unsupported bank authorization step.');
+    const value = typeof input.value === 'string' ? input.value.trim() : '';
+    let payload: Record<string, string>;
+    if (action === 'otp') {
+      if (!/^\d{4,8}$/.test(value)) throw new BadRequestException('Enter the verification code sent by your bank.');
+      payload = { otp: value, reference: '' };
+    } else if (action === 'phone') {
+      const phone = value.replace(/[\s()-]/g, '');
+      if (!/^\+?\d{10,15}$/.test(phone)) throw new BadRequestException('Enter a valid phone number.');
+      payload = { phone, reference: '' };
+    } else if (action === 'birthday') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) {
+        throw new BadRequestException('Enter a valid date of birth.');
+      }
+      payload = { birthday: value, reference: '' };
+    } else {
+      const address = typeof input.address === 'string' ? input.address.trim() : '';
+      const city = typeof input.city === 'string' ? input.city.trim() : '';
+      const state = typeof input.state === 'string' ? input.state.trim() : '';
+      const zipCode = typeof input.zipCode === 'string' ? input.zipCode.trim() : '';
+      if (address.length < 3 || address.length > 200 || city.length < 2 || city.length > 100 || state.length < 2 || state.length > 100 || zipCode.length > 20) {
+        throw new BadRequestException('Enter a valid billing address, city, state, and postal code.');
+      }
+      payload = { address, city, state, zip_code: zipCode, reference: '' };
+    }
+    const payment = await this.prisma.payment.findFirst({
+      where: { orderId, provider: PaymentMethod.PAYSTACK, providerChannel: 'pay_with_bank', status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] }, order: { customerId, status: OrderStatus.PENDING } },
+      select: { id: true, providerRef: true, providerData: true },
+    });
+    if (!payment?.providerRef) throw new NotFoundException('Pending Pay with Bank payment not found.');
+    payload.reference = payment.providerRef;
+    const result = await this.paystack<{ reference: string; status?: string; display_text?: string; url?: string }>('/charge/submit_' + action, {
+      method: 'POST', body: JSON.stringify(payload),
+    });
+    if (result.reference !== payment.providerRef) throw new ConflictException('Payment provider returned a different transaction reference.');
+    const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Prisma.InputJsonObject : {};
+    await this.prisma.payment.updateMany({
+      where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: result.url || null } },
+    });
+    if (result.status === 'success') await this.reconcile(payment.providerRef);
+    return { reference: payment.providerRef, status: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: result.url || null };
+  }
 
   async submitPayWithBankOtp(customerId: string, orderId: string, otp: string) {
     const cleanOtp = typeof otp === 'string' ? otp.trim() : '';
