@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
+import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, UserRole, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -58,7 +58,7 @@ export class OrdersService {
     if (summary.length < 8 || summary.length > 1000) {
       throw new BadRequestException('Please describe the order issue in 8–1000 characters.');
     }
-    if (![OrderOperationalCaseType.CUSTOMER_DISPUTE, OrderOperationalCaseType.DELIVERY_EXCEPTION].includes(dto.caseType)) {
+    if (dto.caseType !== OrderOperationalCaseType.CUSTOMER_DISPUTE && dto.caseType !== OrderOperationalCaseType.DELIVERY_EXCEPTION) {
       throw new BadRequestException('Invalid customer issue type.');
     }
     return this.prisma.$transaction(async tx => {
@@ -67,7 +67,7 @@ export class OrdersService {
         select: { id: true, orderNumber: true, status: true },
       });
       if (!order) throw new NotFoundException('Order not found.');
-      if ([OrderStatus.CANCELLED, OrderStatus.REFUNDED].includes(order.status)) {
+      if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REFUNDED) {
         throw new ConflictException('A case cannot be opened for a cancelled or refunded order.');
       }
       const activeCase = await tx.orderOperationalCase.findFirst({
