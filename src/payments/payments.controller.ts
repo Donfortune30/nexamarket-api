@@ -21,6 +21,11 @@ export class PaymentsController {
     return this.payments.initialize(req.user.id, orderId, body?.method ?? 'card', body);
   }
 
+  @Post('orders/:orderId/pay-with-bank/action')
+  submitPayWithBankAction(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { action?: string; value?: string; address?: string; city?: string; state?: string; zipCode?: string }) {
+    return this.payments.submitPayWithBankAction(req.user.id, orderId, body);
+  }
+
   @Post('orders/:orderId/pay-with-bank/otp')
   submitPayWithBankOtp(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { otp?: string }) {
     return this.payments.submitPayWithBankOtp(req.user.id, orderId, body?.otp ?? '');
