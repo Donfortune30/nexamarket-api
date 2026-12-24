@@ -1,7 +1,71 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ConflictException } = require('@nestjs/common');
-const { PaymentsService } = require('../dist/payments/payments.service');
+const { PaymentsService: BasePaymentsService } = require('../dist/payments/payments.service');
+
+class PaymentsService extends BasePaymentsService {
+  constructor(prisma) {
+    const originalPayment = prisma.payment || {};
+    const findPayment = async () => {
+      if (typeof originalPayment.findFirst === 'function') return originalPayment.findFirst({});
+      if (typeof originalPayment.findUnique === 'function') return originalPayment.findUnique({});
+      if (typeof originalPayment.findUniqueOrThrow === 'function') return originalPayment.findUniqueOrThrow({});
+      return null;
+    };
+    const attemptFor = async reference => {
+      const payment = await findPayment();
+      if (!payment) return null;
+      return {
+        id: 'attempt-1',
+        paymentId: payment.id,
+        providerRef: reference,
+        providerChannel: payment.providerChannel || 'card',
+        status: payment.status || 'PENDING',
+        amount: payment.amount || 2200,
+        currency: payment.currency || 'NGN',
+      };
+    };
+    const payment = Object.create(originalPayment);
+    if (typeof originalPayment.findUnique !== 'function') payment.findUnique = async () => findPayment();
+    else payment.findUnique = async args => {
+      if (args?.include?.order) {
+        const full = await findPayment();
+        if (full) return full;
+      }
+      if (args?.select?.id && args?.select?.providerChannel) {
+        const full = await findPayment();
+        return full ? { id: full.id, providerChannel: full.providerChannel || 'card' } : null;
+      }
+      return originalPayment.findUnique(args);
+    };
+    const paymentAttempt = {
+      findUnique: async args => attemptFor(args?.where?.providerRef),
+      findFirst: async args => attemptFor(args?.where?.providerRef),
+      count: async () => 0,
+      create: async args => ({ id: 'attempt-new', ...args.data }),
+      updateMany: async () => ({ count: 1 }),
+    };
+    const wrapped = Object.create(prisma);
+    wrapped.payment = payment;
+    wrapped.paymentAttempt = paymentAttempt;
+    const defaultTx = {
+      payment,
+      paymentAttempt,
+      order: prisma.order || {},
+      notification: prisma.notification || { create: async () => ({}), createMany: async () => ({ count: 0 }) },
+      user: prisma.user || { findMany: async () => [] },
+      storeSettings: prisma.storeSettings || {},
+      vendorLedgerEntry: prisma.vendorLedgerEntry || {},
+    };
+    wrapped.$transaction = async (callback, options) => {
+      if (typeof prisma.$transaction === 'function') {
+        return prisma.$transaction(tx => callback({ ...defaultTx, ...tx, paymentAttempt: tx.paymentAttempt || paymentAttempt }), options);
+      }
+      return callback(defaultTx);
+    };
+    super(wrapped);
+  }
+}
 
 const originalFetch = global.fetch;
 const originalSecret = process.env.PAYSTACK_SECRET_KEY;
@@ -76,7 +140,7 @@ test('Paystack retry does not replace an existing pending provider reference', a
     payment: { updateMany: async () => { writes++; return { count: 1 }; } },
   };
   await assert.rejects(new PaymentsService(prisma).initialize('buyer-1', 'order-1'),
-    error => error instanceof ConflictException && error.message.includes('already exists'));
+    error => error instanceof ConflictException && error.message.includes('still pending'));
   assert.equal(calls, 1);
   assert.equal(writes, 0);
 });

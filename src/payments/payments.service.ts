@@ -78,8 +78,8 @@ export class PaymentsService {
     if (order.payment && order.payment.provider !== PaymentMethod.PAYSTACK) throw new ConflictException('This order uses a manual payment method and cannot be paid through Paystack.');
     const amountKobo = Math.round(Number(order.total) * 100);
     if (!Number.isSafeInteger(amountKobo) || amountKobo < 100) throw new ConflictException('Order amount is invalid for Paystack.');
-    // Never replace a provider reference: a delayed webhook for an older
-    // attempt must always resolve to the same payment record.
+    // Reconcile the latest attempt before allowing another charge. Only a
+    // provider-confirmed terminal failure permits retry; pending/unknown stays locked.
     if (order.payment?.providerRef) {
       if (order.payment.status === PaymentStatus.INITIATED || order.payment.status === PaymentStatus.PENDING) {
         let verified: { status: string; reference: string; amount: number; currency: string; metadata?: { orderId?: string } };
@@ -93,14 +93,31 @@ export class PaymentsService {
           throw new ConflictException('This order has already been paid.');
         }
         if (verified.status === 'failed' || verified.status === 'abandoned') {
+          await this.prisma.paymentAttempt.updateMany({
+            where: { providerRef: order.payment.providerRef, paymentId: order.payment.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+            data: { status: PaymentStatus.FAILED },
+          });
           await this.prisma.payment.updateMany({
             where: { id: order.payment.id, providerRef: order.payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
             data: { status: PaymentStatus.FAILED },
           });
-          throw new ConflictException('The previous payment attempt was not completed. Please contact marketplace support before retrying.');
+          order.payment.status = PaymentStatus.FAILED;
+        } else {
+          throw new ConflictException('A previous payment attempt is still pending. Complete or reconcile it before starting another attempt.');
         }
       }
-      throw new ConflictException('A payment attempt already exists for this order and must be reconciled before another attempt can be started.');
+      if (order.payment.status !== PaymentStatus.FAILED) {
+        throw new ConflictException('A payment attempt already exists for this order and must be reconciled before another attempt can be started.');
+      }
+    }
+
+    if (order.payment?.status === PaymentStatus.FAILED) {
+      const unresolvedAttempts = await this.prisma.paymentAttempt.count({
+        where: { paymentId: order.payment.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      });
+      if (unresolvedAttempts > 0) {
+        throw new ConflictException('An earlier payment attempt is still awaiting provider confirmation. Reconcile it before starting another payment.');
+      }
     }
 
     const commissionPolicy = await this.prisma.storeSettings.findUnique({
@@ -115,12 +132,34 @@ export class PaymentsService {
     }
 
     const reference = `NXM-${Date.now()}-${randomBytes(8).toString('hex')}`;
-    const reserved = await this.prisma.payment.updateMany({
-      where: { orderId, provider: PaymentMethod.PAYSTACK, providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] }, order: { is: { customerId, status: OrderStatus.PENDING } } },
-      data: { providerRef: reference, status: PaymentStatus.INITIATED },
+    const reserved = await this.prisma.$transaction(async tx => {
+      const changed = await tx.payment.updateMany({
+        where: {
+          orderId,
+          provider: PaymentMethod.PAYSTACK,
+          order: { is: { customerId, status: OrderStatus.PENDING } },
+          OR: [
+            { providerRef: null, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+            { providerRef: { not: null }, status: PaymentStatus.FAILED },
+          ],
+        },
+        data: { providerRef: reference, status: PaymentStatus.INITIATED, providerChannel: channel, providerData: Prisma.DbNull },
+      });
+      if (changed.count !== 1) throw new ConflictException('A payment attempt was started concurrently. Refresh the order and check its payment status.');
+      const current = await tx.payment.findUniqueOrThrow({ where: { orderId } });
+      await tx.paymentAttempt.create({
+        data: {
+          paymentId: current.id,
+          providerRef: reference,
+          providerChannel: channel,
+          status: PaymentStatus.INITIATED,
+          amount: current.amount,
+          currency: current.currency,
+        },
+      });
+      return current;
     });
-    if (reserved.count !== 1) throw new ConflictException('A payment attempt was started concurrently. Refresh the order and check its payment status.');
-    const payment = await this.prisma.payment.findUniqueOrThrow({ where: { orderId } });
+    const payment = reserved;
     const metadata = { orderId: order.id, orderNumber: order.orderNumber, paymentId: payment.id };
     let result: {
       reference: string;
@@ -189,15 +228,23 @@ export class PaymentsService {
           ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending', url: this.paystackAuthorizationUrl(result.url) }
           : null;
     const terminalFailure = result.status === 'failed' || result.status === 'timeout';
-    const activated = await this.prisma.payment.updateMany({
-      where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
-      data: {
-        status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING,
-        providerChannel: channel,
-        ...(providerData ? { providerData } : {}),
-      },
+    const activated = await this.prisma.$transaction(async tx => {
+      const changed = await tx.payment.updateMany({
+        where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
+        data: {
+          status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING,
+          providerChannel: channel,
+          ...(providerData ? { providerData } : {}),
+        },
+      });
+      if (changed.count !== 1) return 0;
+      await tx.paymentAttempt.updateMany({
+        where: { paymentId: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
+        data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, ...(providerData ? { providerData } : {}) },
+      });
+      return 1;
     });
-    if (activated.count !== 1) {
+    if (activated !== 1) {
       const current = await this.prisma.payment.findUnique({ where: { id: payment.id } });
       if (current?.status === PaymentStatus.SUCCESS) throw new ConflictException('This order has already been paid.');
       throw new ConflictException('Payment status changed while checkout was starting. Refresh the order before continuing.');
@@ -259,6 +306,10 @@ export class PaymentsService {
         providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) || currentData.url || null },
       },
     });
+    await this.prisma.paymentAttempt.updateMany({
+      where: { paymentId: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) || currentData.url || null } },
+    });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
     return { reference: payment.providerRef, status: terminalFailure ? 'failed' : result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.'), url: this.paystackAuthorizationUrl(result.url) || currentData.url || null };
   }
@@ -279,6 +330,10 @@ export class PaymentsService {
     const terminalFailure = result.status === 'failed' || result.status === 'timeout';
     await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.') } },
+    });
+    await this.prisma.paymentAttempt.updateMany({
+      where: { paymentId: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
       data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.') } },
     });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
@@ -766,10 +821,27 @@ export class PaymentsService {
       currency: string;
       metadata?: { orderId?: string; orderNumber?: string; paymentId?: string };
     }>(`/transaction/verify/${encodeURIComponent(reference)}`);
+    const attempt = await this.prisma.paymentAttempt.findUnique({ where: { providerRef: reference } });
+    if (!attempt) return { accepted: false };
+    if (verified.status === 'failed' || verified.status === 'abandoned' || verified.status === 'timeout') {
+      await this.prisma.$transaction(async tx => {
+        await tx.paymentAttempt.updateMany({
+          where: { id: attempt.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+          data: { status: PaymentStatus.FAILED },
+        });
+        await tx.payment.updateMany({
+          where: { id: attempt.paymentId, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+          data: { status: PaymentStatus.FAILED },
+        });
+      });
+      return { accepted: false, providerStatus: verified.status };
+    }
     if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false, providerStatus: verified.status };
-    const payment = await this.prisma.payment.findFirst({ where: { provider: 'PAYSTACK', providerRef: reference }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } } });
+    const payment = await this.prisma.payment.findUnique({ where: { id: attempt.paymentId }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } } });
     if (!payment) return { accepted: false };
-    const expectedKobo = Math.round(Number(payment.amount) * 100);
+    const expectedKobo = Math.round(Number(attempt.amount) * 100);
+    const alreadySucceeded = attempt.status === PaymentStatus.SUCCESS;
+    const duplicateSuccessfulAttempt = payment.status === PaymentStatus.SUCCESS && payment.providerRef !== reference && !alreadySucceeded;
     if (
       verified.reference !== reference ||
       verified.amount !== expectedKobo ||
@@ -781,8 +853,12 @@ export class PaymentsService {
     }
 
     await this.prisma.$transaction(async tx => {
+      const attemptChanged = await tx.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
+        data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
+      });
       const changed = await tx.payment.updateMany({
-        where: { id: payment.id, provider: PaymentMethod.PAYSTACK, providerRef: reference, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
+        where: { id: payment.id, provider: PaymentMethod.PAYSTACK, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
       });
       if (changed.count !== 1) {
@@ -793,6 +869,16 @@ export class PaymentsService {
             payment.order.status !== OrderStatus.CANCELLED &&
             payment.order.status !== OrderStatus.REFUNDED) {
           await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
+        }
+        if (duplicateSuccessfulAttempt && attemptChanged.count === 1) {
+          const admins = await tx.user.findMany({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } });
+          if (admins.length) await tx.notification.createMany({ data: admins.map(admin => ({
+            userId: admin.id,
+            type: 'DUPLICATE_PAYMENT_ATTEMPT_SUCCESS',
+            title: 'Additional payment received for an order',
+            message: `Paystack confirmed more than one successful attempt for order ${payment.order.orderNumber}. Review the additional charge and arrange reconciliation; seller credits were not duplicated.`,
+            href: '/admin/orders',
+          })) });
         }
         return;
       }
@@ -841,15 +927,17 @@ export class PaymentsService {
   }
 
   async verifyForCustomer(customerId: string, reference: string) {
-    const payment = await this.prisma.payment.findFirst({
-      where: { provider: PaymentMethod.PAYSTACK, providerRef: reference, order: { customerId } },
-      select: { id: true, providerChannel: true },
+    const attempt = await this.prisma.paymentAttempt.findFirst({
+      where: { providerRef: reference, payment: { order: { customerId } } },
+      select: { id: true, paymentId: true, providerChannel: true, status: true },
     });
+    const payment = attempt ? await this.prisma.payment.findUnique({ where: { id: attempt.paymentId }, select: { id: true, providerChannel: true } }) : null;
     if (!payment) throw new NotFoundException('Payment reference not found.');
 
-    if (payment.providerChannel === 'pay_with_bank') {
+    if (attempt!.providerChannel === 'pay_with_bank') {
       const charge = await this.paystack<{ status: string; display_text?: string; url?: string }>(`/charge/${encodeURIComponent(reference)}`);
       if (charge.status === 'failed' || charge.status === 'timeout') {
+        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt!.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.FAILED } });
         await this.prisma.payment.updateMany({
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
           data: { status: PaymentStatus.FAILED },
@@ -861,6 +949,7 @@ export class PaymentsService {
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
           data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: charge.status, displayText: charge.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(charge.url) || currentData.url || null } },
         });
+        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt!.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.PENDING } });
         return { reference, status: 'pending', nextAction: charge.status };
       }
     }
@@ -912,6 +1001,15 @@ export class PaymentsService {
 
     if (body?.event === 'charge.success' && typeof body?.data?.reference === 'string') {
       await this.reconcile(body.data.reference);
+    } else if (body?.event === 'charge.failed' && typeof body?.data?.reference === 'string') {
+      const attempt = await this.prisma.paymentAttempt.findUnique({ where: { providerRef: body.data.reference } });
+      if (attempt) {
+        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.FAILED } });
+        await this.prisma.payment.updateMany({
+          where: { id: attempt.paymentId, providerRef: body.data.reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+          data: { status: PaymentStatus.FAILED },
+        });
+      }
     }
     return { received: true };
   }

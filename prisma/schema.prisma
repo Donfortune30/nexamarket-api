@@ -426,8 +426,26 @@ model Payment {
   idempotencyKey String        @unique
   refundRequest  RefundRequest?
   ledgerEntries  VendorLedgerEntry[]
+  attempts       PaymentAttempt[]
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+}
+
+model PaymentAttempt {
+  id              String        @id @default(cuid())
+  paymentId       String
+  payment         Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  providerRef     String        @unique
+  providerChannel String
+  status          PaymentStatus @default(INITIATED)
+  amount          Decimal       @db.Decimal(14, 2)
+  currency        String        @default("NGN")
+  providerData    Json?
+  verifiedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  @@index([paymentId, createdAt])
+  @@index([status, createdAt])
 }
 
 model RefundRequest {
