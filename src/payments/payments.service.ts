@@ -41,6 +41,21 @@ export class PaymentsService {
     if (!['card', 'bank_transfer', 'ussd', 'pay_with_bank'].includes(channel)) {
       throw new BadRequestException('Choose card, bank transfer, USSD, or Pay with Bank.');
     }
+    let payWithBankPayload: Record<string, string> | undefined;
+    if (channel === 'pay_with_bank') {
+      const bankCode = typeof bankDetails?.bankCode === 'string' ? bankDetails.bankCode.trim() : '';
+      if (!/^\d{2,8}$/.test(bankCode)) throw new BadRequestException('Select a valid supported bank.');
+      if (bankCode === '50211') {
+        const phone = typeof bankDetails?.phone === 'string' ? bankDetails.phone.trim().replace(/[\s-]/g, '') : '';
+        const token = typeof bankDetails?.token === 'string' ? bankDetails.token.trim() : '';
+        if (!/^\+?234\d{10}$/.test(phone) || !/^\d{6}$/.test(token)) throw new BadRequestException('Enter the phone number and 6-digit Kuda app token.');
+        payWithBankPayload = { code: bankCode, phone, token };
+      } else {
+        const accountNumber = typeof bankDetails?.accountNumber === 'string' ? bankDetails.accountNumber.replace(/\s/g, '') : '';
+        if (!/^\d{10}$/.test(accountNumber)) throw new BadRequestException('Enter a valid 10-digit bank account number.');
+        payWithBankPayload = { code: bankCode, account_number: accountNumber };
+      }
+    }
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, customerId },
       include: { customer: { select: { email: true, firstName: true, lastName: true } }, payment: true },
@@ -125,20 +140,7 @@ export class PaymentsService {
       });
     } else {
       if (channel === 'pay_with_bank') {
-        const bankCode = typeof bankDetails?.bankCode === 'string' ? bankDetails.bankCode.trim() : '';
-        if (!/^\d{2,8}$/.test(bankCode)) throw new BadRequestException('Select a valid supported bank.');
-        let bank: Record<string, string>;
-        if (bankCode === '50211') {
-          const phone = typeof bankDetails?.phone === 'string' ? bankDetails.phone.trim().replace(/[\s-]/g, '') : '';
-          const token = typeof bankDetails?.token === 'string' ? bankDetails.token.trim() : '';
-          if (!/^\+?234\d{10}$/.test(phone) || !/^\d{6}$/.test(token)) throw new BadRequestException('Enter the phone number and 6-digit Kuda app token.');
-          bank = { code: bankCode, phone, token };
-        } else {
-          const accountNumber = typeof bankDetails?.accountNumber === 'string' ? bankDetails.accountNumber.replace(/\s/g, '') : '';
-          if (!/^\d{10}$/.test(accountNumber)) throw new BadRequestException('Enter a valid 10-digit bank account number.');
-          bank = { code: bankCode, account_number: accountNumber };
-        }
-        result = await this.paystack<typeof result>('/charge', { method: 'POST', body: JSON.stringify({ email: order.customer.email, amount: String(amountKobo), currency: 'NGN', reference, metadata, bank }) });
+        result = await this.paystack<typeof result>('/charge', { method: 'POST', body: JSON.stringify({ email: order.customer.email, amount: String(amountKobo), currency: 'NGN', reference, metadata, bank: payWithBankPayload }) });
       } else {
       const chargeBody = {
         email: order.customer.email,
