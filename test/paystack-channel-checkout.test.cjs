@@ -11,11 +11,17 @@ const schema = read('prisma/schema.prisma');
 const migration = read('prisma/migrations/20261224010000_paystack_channel_checkout/migration.sql');
 
 test('Paystack checkout exposes only supported channel choices and rejects unknown methods', () => {
-  assert.match(payments, /\['card', 'bank_transfer', 'ussd'\]\.includes\(channel\)/);
+  assert.match(payments, /\['card', 'bank_transfer', 'ussd', 'pay_with_bank'\]\.includes\(channel\)/);
   assert.match(controller, /body\?\.method \?\? 'card'/);
+  assert.match(controller, /pay-with-bank\/banks/);
+  assert.match(controller, /pay-with-bank\/otp/);
   assert.match(payments, /channels: \['card'\]/);
   assert.match(payments, /ussd: \{ type: '737' \}/);
   assert.match(payments, /bank_transfer: \{ account_expires_at:/);
+  assert.match(payments, /payWithBankPayload = \{ code: bankCode, account_number: accountNumber \}/);
+  assert.match(payments, /listPayWithBankBanks/);
+  assert.match(payments, /pay_with_bank=true/);
+  assert.match(payments, /`\/charge\/\$\{encodeURIComponent\(reference\)\}`/);
 });
 
 test('non-card Paystack instructions are persisted for order refresh and never contain card data', () => {
@@ -27,6 +33,9 @@ test('non-card Paystack instructions are persisted for order refresh and never c
   assert.match(payments, /accountNumber: result\.account_number/);
   assert.match(payments, /ussdCode: result\.ussd_code/);
   assert.doesNotMatch(payments, /cardNumber|card_number|cvv|expiry_month/);
+  assert.match(payments, /submit_otp/);
+  assert.match(payments, /submitPayWithBankOtp/);
+  assert.match(payments, /providerChannel: 'pay_with_bank'/);
 });
 
 test('all payment channels use the same backend reference and idempotent reconciliation pipeline', () => {
