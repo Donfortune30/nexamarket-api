@@ -176,3 +176,68 @@ test('refund completion is blocked when seller earnings have already been paid o
   );
   assert.equal(paymentWrites, 0);
 });
+
+
+test('customers can request a refund only for their own successfully paid order', async () => {
+  const payment = {
+    id: 'payment-customer', status: 'SUCCESS', amount: 4800, currency: 'NGN',
+    order: { id: 'order-customer', orderNumber: 'NXM-CUSTOMER', customerId: 'buyer-7', status: 'DELIVERED' },
+  };
+  let created;
+  let notifications;
+  const prisma = {
+    $transaction: async callback => callback({
+      payment: { findFirst: async args => {
+        assert.deepEqual(args.where, { orderId: 'order-customer', order: { customerId: 'buyer-7' } });
+        return payment;
+      } },
+      refundRequest: {
+        findUnique: async () => null,
+        create: async args => { created = args.data; return { id: 'refund-customer', status: 'REQUESTED', ...args.data }; },
+      },
+      user: { findMany: async () => [{ id: 'admin-1' }, { id: 'admin-2' }] },
+      notification: { createMany: async args => { notifications = args.data; } },
+    }),
+  };
+  const result = await new PaymentsService(prisma).requestRefundForCustomer('buyer-7', 'order-customer', 'The delivered item was damaged.');
+  assert.equal(result.status, 'REQUESTED');
+  assert.equal(created.paymentId, 'payment-customer');
+  assert.equal(created.requestedById, 'buyer-7');
+  assert.equal(created.amount, 4800);
+  assert.equal(notifications.length, 3);
+  assert.ok(notifications.some(item => item.userId === 'buyer-7'));
+  assert.ok(notifications.some(item => item.userId === 'admin-1'));
+});
+
+test('customer refund requests reject another customer order and unpaid payments', async () => {
+  const service = new PaymentsService({
+    $transaction: async callback => callback({
+      payment: { findFirst: async () => null },
+    }),
+  });
+  await assert.rejects(service.requestRefundForCustomer('buyer-other', 'order-customer', 'The delivered item was damaged.'),
+    error => error instanceof require('@nestjs/common').NotFoundException);
+  const unpaid = new PaymentsService({
+    $transaction: async callback => callback({
+      payment: { findFirst: async () => ({
+        id: 'payment-unpaid', status: 'PENDING', amount: 100, currency: 'NGN',
+        order: { id: 'order-unpaid', orderNumber: 'NXM-U', customerId: 'buyer-1', status: 'PENDING' },
+      }) },
+    }),
+  });
+  await assert.rejects(unpaid.requestRefundForCustomer('buyer-1', 'order-unpaid', 'I no longer want this item.'),
+    error => error instanceof ConflictException);
+});
+
+test('customer refund request status is scoped to the authenticated customer and returns safe fields', async () => {
+  const prisma = { payment: { findFirst: async args => {
+    assert.deepEqual(args.where, { orderId: 'order-1', order: { customerId: 'buyer-1' } });
+    assert.deepEqual(args.select.refundRequest.select, {
+      id: true, status: true, amount: true, currency: true, reason: true,
+      resolutionNote: true, requestedAt: true, processedAt: true,
+    });
+    return { refundRequest: { id: 'refund-1', status: 'PROCESSING', reason: 'Item damaged' } };
+  } } };
+  const result = await new PaymentsService(prisma).getCustomerRefundRequest('buyer-1', 'order-1');
+  assert.equal(result.status, 'PROCESSING');
+});
