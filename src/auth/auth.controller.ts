@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers, Patch } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards, Headers, Patch, Param } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { Throttle } from '@nestjs/throttler';
 import { LoginDto } from './dto/login.dto';
@@ -124,6 +124,13 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   updatePreferences(@Req() req: { user: { id: string } }, @Body() dto: UpdatePreferencesDto) {
     return this.auth.updatePreferences(req.user.id, dto);
+  }
+
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('admin/customers/:id/password-reset')
+  @Roles(UserRole.ADMIN)
+  requestCustomerPasswordReset(@Param('id') id: string) {
+    return this.passwordReset.requestForCustomer(id);
   }
 
   @Patch('admin/profile')

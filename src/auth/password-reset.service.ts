@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes } from 'node:crypto';
 import { hash } from 'bcryptjs';
@@ -74,6 +74,34 @@ export class PasswordResetService {
       return generic;
     }
     return generic;
+  }
+
+  async requestForCustomer(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, role: true, isActive: true },
+    });
+    if (!user || user.role !== 'CUSTOMER' || !user.isActive) {
+      throw new NotFoundException('Active customer account not found.');
+    }
+    const recent = await this.prisma.passwordResetToken.findFirst({
+      where: { userId: user.id, createdAt: { gt: new Date(Date.now() - 60_000) } },
+      select: { id: true },
+    });
+    if (recent) throw new ConflictException('A password reset email was recently requested for this customer.');
+    const token = randomBytes(32).toString('base64url');
+    const record = await this.prisma.passwordResetToken.create({
+      data: { userId: user.id, tokenHash: this.digest(token), expiresAt: new Date(Date.now() + 30 * 60_000) },
+      select: { id: true },
+    });
+    try {
+      await this.sendResetEmail(user.email, token);
+    } catch {
+      await this.prisma.passwordResetToken.deleteMany({ where: { id: record.id, consumedAt: null } });
+      this.logger.warn('Administrator-triggered customer password reset email delivery failed.');
+      throw new ServiceUnavailableException('The password reset email could not be sent. Check the email delivery configuration.');
+    }
+    return { message: 'Password reset email sent to the customer. The secure link expires in 30 minutes.' };
   }
 
   async confirm(token: string, newPassword: string) {

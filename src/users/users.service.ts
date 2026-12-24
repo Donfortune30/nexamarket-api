@@ -8,6 +8,11 @@ import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async customerRegistrationSummary() {
+    const total = await this.prisma.user.count({ where: { role: UserRole.CUSTOMER } });
+    return { total };
+  }
+
   async listCustomers(query?: string, status?: string, pageValue?: string) {
     if (status && !['ACTIVE', 'SUSPENDED'].includes(status)) throw new BadRequestException('Invalid customer account status.');
     const parsedPage = Number(pageValue ?? 1);
