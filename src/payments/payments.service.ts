@@ -31,10 +31,15 @@ export class PaymentsService {
     return payload.data;
   }
 
-  async initialize(customerId: string, orderId: string, requestedChannel: string = 'card') {
+  async listPayWithBankBanks() {
+    const response = await this.paystack<Array<{ name: string; code: string; active?: boolean }>>('/bank?pay_with_bank=true');
+    return response.filter(bank => bank && typeof bank.name === 'string' && typeof bank.code === 'string' && bank.active !== false).map(bank => ({ name: bank.name, code: bank.code }));
+  }
+
+  async initialize(customerId: string, orderId: string, requestedChannel: string = 'card', bankDetails?: { bankCode?: string; accountNumber?: string; phone?: string; token?: string }) {
     const channel = typeof requestedChannel === 'string' ? requestedChannel.trim().toLowerCase() : '';
-    if (!['card', 'bank_transfer', 'ussd'].includes(channel)) {
-      throw new BadRequestException('Choose card, bank transfer, or USSD.');
+    if (!['card', 'bank_transfer', 'ussd', 'pay_with_bank'].includes(channel)) {
+      throw new BadRequestException('Choose card, bank transfer, USSD, or Pay with Bank.');
     }
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, customerId },
@@ -119,6 +124,22 @@ export class PaymentsService {
         }),
       });
     } else {
+      if (channel === 'pay_with_bank') {
+        const bankCode = typeof bankDetails?.bankCode === 'string' ? bankDetails.bankCode.trim() : '';
+        if (!/^\d{2,8}$/.test(bankCode)) throw new BadRequestException('Select a valid supported bank.');
+        let bank: Record<string, string>;
+        if (bankCode === '50211') {
+          const phone = typeof bankDetails?.phone === 'string' ? bankDetails.phone.trim().replace(/[\s-]/g, '') : '';
+          const token = typeof bankDetails?.token === 'string' ? bankDetails.token.trim() : '';
+          if (!/^\+?234\d{10}$/.test(phone) || !/^\d{6}$/.test(token)) throw new BadRequestException('Enter the phone number and 6-digit Kuda app token.');
+          bank = { code: bankCode, phone, token };
+        } else {
+          const accountNumber = typeof bankDetails?.accountNumber === 'string' ? bankDetails.accountNumber.replace(/\s/g, '') : '';
+          if (!/^\d{10}$/.test(accountNumber)) throw new BadRequestException('Enter a valid 10-digit bank account number.');
+          bank = { code: bankCode, account_number: accountNumber };
+        }
+        result = await this.paystack<typeof result>('/charge', { method: 'POST', body: JSON.stringify({ email: order.customer.email, amount: String(amountKobo), currency: 'NGN', reference, metadata, bank }) });
+      } else {
       const chargeBody = {
         email: order.customer.email,
         amount: String(amountKobo),
@@ -135,6 +156,7 @@ export class PaymentsService {
         method: 'POST',
         body: JSON.stringify(chargeBody),
       });
+      }
     }
     if (result.reference !== reference) {
       throw new ConflictException('Payment provider returned a different transaction reference. Contact marketplace support.');
@@ -149,7 +171,9 @@ export class PaymentsService {
         }
       : channel === 'ussd'
         ? { displayText: result.display_text || 'Complete the payment using your bank USSD code.', ussdCode: result.ussd_code || null }
-        : null;
+        : channel === 'pay_with_bank'
+          ? { displayText: result.display_text || 'Complete the bank authorization steps shown below.', nextAction: result.status || 'pending' }
+          : null;
     const activated = await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: reference, status: PaymentStatus.INITIATED },
       data: {
@@ -172,6 +196,27 @@ export class PaymentsService {
     };
   }
 
+
+  async submitPayWithBankOtp(customerId: string, orderId: string, otp: string) {
+    const cleanOtp = typeof otp === 'string' ? otp.trim() : '';
+    if (!/^\d{4,8}$/.test(cleanOtp)) throw new BadRequestException('Enter the verification code sent by your bank.');
+    const payment = await this.prisma.payment.findFirst({
+      where: { orderId, provider: PaymentMethod.PAYSTACK, providerChannel: 'pay_with_bank', status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] }, order: { customerId, status: OrderStatus.PENDING } },
+      select: { id: true, providerRef: true, providerData: true },
+    });
+    if (!payment?.providerRef) throw new NotFoundException('Pending Pay with Bank payment not found.');
+    const result = await this.paystack<{ reference: string; status?: string; display_text?: string }>('/charge/submit_otp', {
+      method: 'POST', body: JSON.stringify({ otp: cleanOtp, reference: payment.providerRef }),
+    });
+    if (result.reference !== payment.providerRef) throw new ConflictException('Payment provider returned a different transaction reference.');
+    const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Record<string, unknown> : {};
+    await this.prisma.payment.updateMany({
+      where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.' } },
+    });
+    if (result.status === 'success') await this.reconcile(payment.providerRef);
+    return { reference: payment.providerRef, status: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.' };
+  }
 
   async submitTransferReference(customerId: string, orderId: string, reference: string) {
     if (typeof reference !== 'string') throw new BadRequestException('Enter a valid bank transfer reference.');
