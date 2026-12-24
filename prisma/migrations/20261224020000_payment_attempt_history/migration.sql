@@ -13,6 +13,8 @@ CREATE TABLE "PaymentAttempt" (
   CONSTRAINT "PaymentAttempt_pkey" PRIMARY KEY ("id")
 );
 
+ALTER TABLE "PaymentAttempt" ENABLE ROW LEVEL SECURITY;
+
 CREATE UNIQUE INDEX "PaymentAttempt_providerRef_key" ON "PaymentAttempt"("providerRef");
 CREATE INDEX "PaymentAttempt_paymentId_createdAt_idx" ON "PaymentAttempt"("paymentId", "createdAt");
 CREATE INDEX "PaymentAttempt_status_createdAt_idx" ON "PaymentAttempt"("status", "createdAt");
