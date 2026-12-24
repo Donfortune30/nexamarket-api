@@ -297,6 +297,10 @@ export class PaymentsService {
         providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) || currentData.url || null },
       },
     });
+    await this.prisma.paymentAttempt.updateMany({
+      where: { paymentId: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) || currentData.url || null } },
+    });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
     return { reference: payment.providerRef, status: terminalFailure ? 'failed' : result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.'), url: this.paystackAuthorizationUrl(result.url) || currentData.url || null };
   }
@@ -317,6 +321,10 @@ export class PaymentsService {
     const terminalFailure = result.status === 'failed' || result.status === 'timeout';
     await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
+      data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.') } },
+    });
+    await this.prisma.paymentAttempt.updateMany({
+      where: { paymentId: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
       data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.') } },
     });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
@@ -907,6 +915,7 @@ export class PaymentsService {
     if (payment.providerChannel === 'pay_with_bank') {
       const charge = await this.paystack<{ status: string; display_text?: string; url?: string }>(`/charge/${encodeURIComponent(reference)}`);
       if (charge.status === 'failed' || charge.status === 'timeout') {
+        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt!.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.FAILED } });
         await this.prisma.paymentAttempt.updateMany({ where: { id: attempt!.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.FAILED } });
         await this.prisma.payment.updateMany({
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
