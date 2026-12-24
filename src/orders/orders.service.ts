@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
+import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, UserRole, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -36,6 +36,87 @@ const orderInclude = {
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async listCustomerOrderCases(customerId: string, orderId: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, customerId },
+      select: { id: true },
+    });
+    if (!order) throw new NotFoundException('Order not found.');
+    return this.prisma.orderOperationalCase.findMany({
+      where: { orderId, createdById: customerId },
+      orderBy: { createdAt: 'desc' },
+      include: { history: { orderBy: { createdAt: 'asc' } } },
+    });
+  }
+
+  async createCustomerOrderCase(customerId: string, orderId: string, dto: {
+    caseType: OrderOperationalCaseType;
+    summary: string;
+  }) {
+    const summary = dto.summary.trim();
+    if (summary.length < 8 || summary.length > 1000) {
+      throw new BadRequestException('Please describe the order issue in 8–1000 characters.');
+    }
+    if (dto.caseType !== OrderOperationalCaseType.CUSTOMER_DISPUTE && dto.caseType !== OrderOperationalCaseType.DELIVERY_EXCEPTION) {
+      throw new BadRequestException('Invalid customer issue type.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const order = await tx.order.findFirst({
+        where: { id: orderId, customerId },
+        select: { id: true, orderNumber: true, status: true },
+      });
+      if (!order) throw new NotFoundException('Order not found.');
+      if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REFUNDED) {
+        throw new ConflictException('A case cannot be opened for a cancelled or refunded order.');
+      }
+      const activeCase = await tx.orderOperationalCase.findFirst({
+        where: { orderId, createdById: customerId, status: { in: [OrderOperationalCaseStatus.OPEN, OrderOperationalCaseStatus.IN_REVIEW] } },
+        select: { id: true },
+      });
+      if (activeCase) throw new ConflictException('You already have an open issue for this order. View its status below.');
+      const created = await tx.orderOperationalCase.create({
+        data: {
+          orderId,
+          caseType: dto.caseType,
+          priority: OrderOperationalCasePriority.NORMAL,
+          summary,
+          createdById: customerId,
+          updatedById: customerId,
+        },
+      });
+      await tx.orderOperationalCaseHistory.create({
+        data: {
+          caseId: created.id,
+          fromStatus: null,
+          toStatus: OrderOperationalCaseStatus.OPEN,
+          fromPriority: null,
+          toPriority: OrderOperationalCasePriority.NORMAL,
+          note: 'Customer submitted an order issue.',
+          changedById: customerId,
+        },
+      });
+      const admins = await tx.user.findMany({
+        where: { role: UserRole.ADMIN, isActive: true },
+        select: { id: true },
+      });
+      if (admins.length) {
+        await tx.notification.createMany({
+          data: admins.map(admin => ({
+            userId: admin.id,
+            type: 'ORDER_DISPUTE',
+            title: 'Customer order issue reported',
+            message: `A customer reported an issue with order ${order.orderNumber}. Review it in the Admin order workspace.`,
+            href: '/admin',
+          })),
+        });
+      }
+      return tx.orderOperationalCase.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
 
   async listAdminOrderCases(orderId: string) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: { id: true } });
