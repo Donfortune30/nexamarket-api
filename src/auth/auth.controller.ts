@@ -133,6 +133,12 @@ export class AuthController {
     return this.passwordReset.requestForCustomer(id);
   }
 
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Patch('password')
+  changeOwnPassword(@Req() req: { user: { id: string } }, @Body() dto: ChangeAdminPasswordDto) {
+    return this.auth.changeOwnPassword(req.user.id, dto);
+  }
+
   @Patch('admin/profile')
   @UseGuards(JwtAuthGuard)
   @Roles(UserRole.ADMIN)
