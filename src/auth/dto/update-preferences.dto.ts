@@ -1,4 +1,4 @@
-import { IsIn, IsOptional } from 'class-validator';
+import { IsIn, IsOptional, Matches } from 'class-validator';
 
 export class UpdatePreferencesDto {
   @IsOptional()
@@ -6,6 +6,6 @@ export class UpdatePreferencesDto {
   language?: string;
 
   @IsOptional()
-  @IsIn(['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'KES', 'ZAR', 'CAD'])
+  @Matches(/^[A-Z]{3}$/)
   currency?: string;
 }
