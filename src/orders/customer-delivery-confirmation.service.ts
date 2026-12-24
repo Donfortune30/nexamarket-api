@@ -37,7 +37,6 @@ export class CustomerDeliveryConfirmationService {
         const activeCase = await tx.orderOperationalCase.findFirst({
           where: {
             orderId,
-            createdById: customerId,
             status: { in: [OrderOperationalCaseStatus.OPEN, OrderOperationalCaseStatus.IN_REVIEW] },
           },
           select: { id: true },
