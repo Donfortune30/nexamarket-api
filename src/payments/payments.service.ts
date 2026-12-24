@@ -251,12 +251,16 @@ export class PaymentsService {
     });
     if (result.reference !== payment.providerRef) throw new ConflictException('Payment provider returned a different transaction reference.');
     const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Prisma.InputJsonObject : {};
+    const terminalFailure = result.status === 'failed' || result.status === 'timeout';
     await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
-      data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) } },
+      data: {
+        status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING,
+        providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) || currentData.url || null },
+      },
     });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
-    return { reference: payment.providerRef, status: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(result.url) };
+    return { reference: payment.providerRef, status: terminalFailure ? 'failed' : result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.'), url: this.paystackAuthorizationUrl(result.url) || currentData.url || null };
   }
 
   async submitPayWithBankOtp(customerId: string, orderId: string, otp: string) {
@@ -272,12 +276,13 @@ export class PaymentsService {
     });
     if (result.reference !== payment.providerRef) throw new ConflictException('Payment provider returned a different transaction reference.');
     const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Prisma.InputJsonObject : {};
+    const terminalFailure = result.status === 'failed' || result.status === 'timeout';
     await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
-      data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.' } },
+      data: { status: terminalFailure ? PaymentStatus.FAILED : PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.') } },
     });
     if (result.status === 'success') await this.reconcile(payment.providerRef);
-    return { reference: payment.providerRef, status: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.' };
+    return { reference: payment.providerRef, status: terminalFailure ? 'failed' : result.status || 'pending', displayText: result.display_text || (terminalFailure ? 'Your bank could not authorize this payment.' : 'Your bank authorization is being processed.') };
   }
 
   async submitTransferReference(customerId: string, orderId: string, reference: string) {

@@ -61,3 +61,11 @@ test('Pay with Bank status refresh preserves validated bank authentication URLs'
   assert.match(payments, /url\?: string/);
   assert.match(payments, /url: this\.paystackAuthorizationUrl\(charge\.url\) \|\| currentData\.url \|\| null/);
 });
+
+test('Pay with Bank follow-up authorization marks terminal failures and preserves secure URLs', () => {
+  assert.match(payments, /const terminalFailure = result\.status === 'failed' \|\| result\.status === 'timeout'/);
+  assert.match(payments, /status: terminalFailure \? PaymentStatus\.FAILED : PaymentStatus\.PENDING/);
+  assert.match(payments, /this\.paystackAuthorizationUrl\(result\.url\) \|\| currentData\.url \|\| null/);
+  assert.match(payments, /terminalFailure \? 'failed' : result\.status/);
+  assert.match(payments, /Your bank could not authorize this payment/);
+});
