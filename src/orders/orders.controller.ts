@@ -3,6 +3,7 @@ import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UpdateVendorOrderStatusDto } from './dto/update-vendor-order-status.dto';
 import { CreateAdminOrderCaseDto } from './dto/create-admin-order-case.dto';
+import { CreateCustomerOrderCaseDto } from './dto/create-customer-order-case.dto';
 import { UpdateAdminOrderCaseDto } from './dto/update-admin-order-case.dto';
 import { isUUID } from 'class-validator';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -44,6 +45,18 @@ export class OrdersController {
   @Roles(UserRole.ADMIN)
   getAdminInventoryReconciliation(@Query('page') page?: string, @Query('limit') limit?: string) {
     return this.orders.getAdminInventoryReconciliation(page, limit);
+  }
+
+  @Get(':orderId/cases')
+  @Roles(UserRole.CUSTOMER)
+  listCustomerOrderCases(@Req() request: AuthenticatedRequest, @Param('orderId') orderId: string) {
+    return this.orders.listCustomerOrderCases(request.user.id, orderId);
+  }
+
+  @Post(':orderId/cases')
+  @Roles(UserRole.CUSTOMER)
+  createCustomerOrderCase(@Req() request: AuthenticatedRequest, @Param('orderId') orderId: string, @Body() dto: CreateCustomerOrderCaseDto) {
+    return this.orders.createCustomerOrderCase(request.user.id, orderId, dto);
   }
 
   @Get('admin/:orderId/cases')
