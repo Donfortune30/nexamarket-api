@@ -18,7 +18,7 @@ test('Paystack checkout exposes only supported channel choices and rejects unkno
   assert.match(payments, /channels: \['card'\]/);
   assert.match(payments, /ussd: \{ type: '737' \}/);
   assert.match(payments, /bank_transfer: \{ account_expires_at:/);
-  assert.match(payments, /bank = \{ code: bankCode, account_number: accountNumber \}/);
+  assert.match(payments, /payWithBankPayload = \{ code: bankCode, account_number: accountNumber \}/);
   assert.match(payments, /listPayWithBankBanks/);
   assert.match(payments, /pay_with_bank=true/);
   assert.match(payments, /`\/charge\/\$\{encodeURIComponent\(reference\)\}`/);
