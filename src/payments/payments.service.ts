@@ -843,7 +843,7 @@ export class PaymentsService {
     if (!payment) throw new NotFoundException('Payment reference not found.');
 
     if (payment.providerChannel === 'pay_with_bank') {
-      const charge = await this.paystack<{ status: string; display_text?: string }>(`/charge/${encodeURIComponent(reference)}`);
+      const charge = await this.paystack<{ status: string; display_text?: string; url?: string }>(`/charge/${encodeURIComponent(reference)}`);
       if (charge.status === 'failed' || charge.status === 'timeout') {
         await this.prisma.payment.updateMany({
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
@@ -854,7 +854,7 @@ export class PaymentsService {
         const currentData = current?.providerData && typeof current.providerData === 'object' && !Array.isArray(current.providerData) ? current.providerData as Prisma.InputJsonObject : {};
         await this.prisma.payment.updateMany({
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
-          data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: charge.status, displayText: charge.display_text || 'Your bank authorization is being processed.' } },
+          data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: charge.status, displayText: charge.display_text || 'Your bank authorization is being processed.', url: this.paystackAuthorizationUrl(charge.url) || currentData.url || null } },
         });
         return { reference, status: 'pending', nextAction: charge.status };
       }
