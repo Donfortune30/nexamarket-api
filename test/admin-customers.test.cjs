@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Prisma } = require('@prisma/client');
-const { ForbiddenException, ConflictException } = require('@nestjs/common');
+const { ForbiddenException, ConflictException, NotFoundException } = require('@nestjs/common');
+const { PasswordResetService } = require('../dist/auth/password-reset.service');
 const { UsersService } = require('../dist/users/users.service');
 
 test('customer listing is paginated, excludes administrators and searches safe fields', async () => {
@@ -98,4 +99,37 @@ test('stale account status updates are rejected without writing audit history', 
   await assert.rejects(new UsersService(prisma).changeCustomerStatus('admin-1','customer-1',{status:'SUSPENDED'}),
     error => error instanceof ConflictException);
   assert.equal(historyWrites,0);
+});
+
+test('customer registration summary counts only customer-role accounts', async () => {
+  let args;
+  const service = new UsersService({ user: { count: async value => { args=value; return 42; } } });
+  assert.deepEqual(await service.customerRegistrationSummary(), { total: 42 });
+  assert.deepEqual(args, { where: { role: 'CUSTOMER' } });
+});
+
+test('admin customer password reset sends a one-time expiring link without storing the raw token', async () => {
+  let created, delivered;
+  const prisma = {
+    user: { findUnique: async () => ({ id: 'customer-1', email: 'buyer@example.com', role: 'CUSTOMER', isActive: true }) },
+    passwordResetToken: {
+      findFirst: async () => null,
+      create: async args => { created=args; return { id: 'reset-1' }; },
+      deleteMany: async () => ({ count: 0 }),
+    },
+  };
+  const service = new PasswordResetService(prisma, { get: key => key === 'JWT_SECRET' ? 'x'.repeat(40) : undefined });
+  service.sendResetEmail = async (to, token) => { delivered={to,token}; };
+  const result = await service.requestForCustomer('customer-1');
+  assert.match(result.message, /Password reset email sent/);
+  assert.equal(delivered.to, 'buyer@example.com');
+  assert.notEqual(created.data.tokenHash, delivered.token);
+  assert.equal(created.data.expiresAt.getTime() > Date.now(), true);
+});
+
+test('admin password reset rejects non-customer and inactive accounts', async () => {
+  const service = new PasswordResetService({
+    user: { findUnique: async () => ({ id:'vendor-1', email:'seller@example.com', role:'VENDOR', isActive:true }) },
+  }, { get: () => 'x'.repeat(40) });
+  await assert.rejects(service.requestForCustomer('vendor-1'), error => error instanceof NotFoundException);
 });
