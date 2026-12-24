@@ -12,8 +12,8 @@ export class PaymentsController {
   constructor(private readonly payments: PaymentsService, @Optional() private readonly payouts?: PayoutsService) {}
 
   @Post('orders/:orderId/initialize')
-  initialize(@Req() req: RequestWithUser, @Param('orderId') orderId: string) {
-    return this.payments.initialize(req.user.id, orderId);
+  initialize(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { method?: string }) {
+    return this.payments.initialize(req.user.id, orderId, body?.method ?? 'card');
   }
 
   @Post('orders/:orderId/bank-transfer-reference')
