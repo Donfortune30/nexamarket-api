@@ -154,9 +154,12 @@ test('Paystack initialization reserves a reference only while its order remains 
     },
     storeSettings: { findUnique: async () => ({ platformCommissionPercent: 2.5 }) },
   };
-  global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
-    authorization_url: 'https://checkout.example.test', access_code: 'access', reference: 'NXM-TEST',
-  } }) });
+  global.fetch = async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    return { ok: true, json: async () => ({ status: true, message: 'ok', data: {
+      authorization_url: 'https://checkout.example.test', access_code: 'access', reference: payload.reference,
+    } }) };
+  };
   const result = await new PaymentsService(prisma).initialize('buyer-1', 'order-1');
   assert.equal(result.accessCode, 'access');
   assert.equal(result.reference, reservation.data.providerRef);
