@@ -8,6 +8,27 @@ import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async updateOwnProfile(userId: string, dto: UpdateCustomerProfileDto) {
+    const current = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, isActive: true } });
+    if (!current || !current.isActive) throw new NotFoundException('Account not found.');
+    if (current.role !== UserRole.CUSTOMER && current.role !== UserRole.VENDOR) {
+      throw new ForbiddenException('This profile cannot be changed through customer account settings.');
+    }
+    try {
+      const user = await this.prisma.user.update({
+        where: { id: userId },
+        data: { firstName: dto.firstName.trim(), lastName: dto.lastName.trim(), ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}) },
+        select: { id: true, email: true, phone: true, firstName: true, lastName: true, role: true },
+      });
+      return { message: 'Your profile has been updated.', user };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('That phone number is already assigned to another account.');
+      }
+      throw error;
+    }
+  }
+
   async customerRegistrationSummary() {
     const total = await this.prisma.user.count({ where: { role: UserRole.CUSTOMER } });
     return { total };

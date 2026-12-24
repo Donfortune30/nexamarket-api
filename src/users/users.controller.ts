@@ -9,6 +9,11 @@ import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
+  @Patch('me')
+  updateOwnProfile(@Req() req: { user: { id: string } }, @Body() dto: UpdateCustomerProfileDto) {
+    return this.users.updateOwnProfile(req.user.id, dto);
+  }
+
   @Get('admin/customers/summary')
   @Roles(UserRole.ADMIN)
   customerRegistrationSummary() {
