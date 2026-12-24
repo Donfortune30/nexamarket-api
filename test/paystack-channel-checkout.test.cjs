@@ -21,6 +21,7 @@ test('Paystack checkout exposes only supported channel choices and rejects unkno
   assert.match(payments, /bank = \{ code: bankCode, account_number: accountNumber \}/);
   assert.match(payments, /listPayWithBankBanks/);
   assert.match(payments, /pay_with_bank=true/);
+  assert.match(payments, /`\/charge\/\$\{encodeURIComponent\(reference\)\}`/);
 });
 
 test('non-card Paystack instructions are persisted for order refresh and never contain card data', () => {
