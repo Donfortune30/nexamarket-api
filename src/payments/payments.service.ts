@@ -831,7 +831,7 @@ export class PaymentsService {
     }
 
     await this.prisma.$transaction(async tx => {
-      await tx.paymentAttempt.updateMany({
+      const attemptChanged = await tx.paymentAttempt.updateMany({
         where: { id: attempt.id, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
         data: { status: PaymentStatus.SUCCESS, verifiedAt: new Date() },
       });
@@ -848,7 +848,7 @@ export class PaymentsService {
             payment.order.status !== OrderStatus.REFUNDED) {
           await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
         }
-        if (duplicateSuccessfulAttempt) {
+        if (duplicateSuccessfulAttempt && attemptChanged.count === 1) {
           const admins = await tx.user.findMany({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } });
           if (admins.length) await tx.notification.createMany({ data: admins.map(admin => ({
             userId: admin.id,
@@ -912,10 +912,9 @@ export class PaymentsService {
     const payment = attempt ? await this.prisma.payment.findUnique({ where: { id: attempt.paymentId }, select: { id: true, providerChannel: true } }) : null;
     if (!payment) throw new NotFoundException('Payment reference not found.');
 
-    if (payment.providerChannel === 'pay_with_bank') {
+    if (attempt!.providerChannel === 'pay_with_bank') {
       const charge = await this.paystack<{ status: string; display_text?: string; url?: string }>(`/charge/${encodeURIComponent(reference)}`);
       if (charge.status === 'failed' || charge.status === 'timeout') {
-        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt!.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.FAILED } });
         await this.prisma.paymentAttempt.updateMany({ where: { id: attempt!.id, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } }, data: { status: PaymentStatus.FAILED } });
         await this.prisma.payment.updateMany({
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
