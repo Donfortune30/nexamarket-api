@@ -79,6 +79,7 @@ test('payment attempt history keeps every Paystack reference and allows retry on
   assert.match(payments, /status: PaymentStatus\.FAILED/);
   assert.match(payments, /paymentAttempt\.findUnique\(\{ where: \{ providerRef: reference \} \}\)/);
   assert.match(payments, /duplicateSuccessfulAttempt/);
+  assert.match(payments, /unresolvedAttempts = await this\.prisma\.paymentAttempt\.count/);
   assert.match(orders, /attempts: \{ select:/);
   assert.doesNotMatch(payments, /cardNumber|card_number|cvv|expiry_month/);
 });
