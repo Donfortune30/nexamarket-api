@@ -211,7 +211,7 @@ export class PaymentsService {
       method: 'POST', body: JSON.stringify({ otp: cleanOtp, reference: payment.providerRef }),
     });
     if (result.reference !== payment.providerRef) throw new ConflictException('Payment provider returned a different transaction reference.');
-    const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Record<string, unknown> : {};
+    const currentData = payment.providerData && typeof payment.providerData === 'object' && !Array.isArray(payment.providerData) ? payment.providerData as Prisma.InputJsonObject : {};
     await this.prisma.payment.updateMany({
       where: { id: payment.id, providerRef: payment.providerRef, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
       data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: result.status || 'pending', displayText: result.display_text || 'Your bank authorization is being processed.' } },
@@ -791,7 +791,7 @@ export class PaymentsService {
         });
       } else if (charge.status !== 'success') {
         const current = await this.prisma.payment.findUnique({ where: { id: payment.id }, select: { providerData: true } });
-        const currentData = current?.providerData && typeof current.providerData === 'object' && !Array.isArray(current.providerData) ? current.providerData as Record<string, unknown> : {};
+        const currentData = current?.providerData && typeof current.providerData === 'object' && !Array.isArray(current.providerData) ? current.providerData as Prisma.InputJsonObject : {};
         await this.prisma.payment.updateMany({
           where: { id: payment.id, providerRef: reference, status: { in: [PaymentStatus.INITIATED, PaymentStatus.PENDING] } },
           data: { status: PaymentStatus.PENDING, providerData: { ...currentData, nextAction: charge.status, displayText: charge.display_text || 'Your bank authorization is being processed.' } },
