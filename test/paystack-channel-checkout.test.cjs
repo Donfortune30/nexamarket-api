@@ -56,3 +56,8 @@ test('Pay with Bank supports server-mediated multi-step authorization without pe
   assert.match(payments, /terminalFailure \? PaymentStatus\.FAILED/);
   assert.doesNotMatch(payments, /providerData: \{[^}]*\b(?:otp|phone|birthday|address):\s*(?:value|cleanOtp|phone|address)/);
 });
+
+test('Pay with Bank status refresh preserves validated bank authentication URLs', () => {
+  assert.match(payments, /url\?: string/);
+  assert.match(payments, /url: this\.paystackAuthorizationUrl\(charge\.url\) \|\| currentData\.url \|\| null/);
+});
