@@ -36,6 +36,18 @@ export class PaymentsController {
     return this.payments.submitTransferReference(req.user.id, orderId, body.reference ?? '');
   }
 
+  @Post('orders/:orderId/refund-request')
+  @Roles(UserRole.CUSTOMER)
+  requestCustomerRefund(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { reason?: string }) {
+    return this.payments.requestRefundForCustomer(req.user.id, orderId, body?.reason ?? '');
+  }
+
+  @Get('orders/:orderId/refund-request')
+  @Roles(UserRole.CUSTOMER)
+  getCustomerRefundRequest(@Req() req: RequestWithUser, @Param('orderId') orderId: string) {
+    return this.payments.getCustomerRefundRequest(req.user.id, orderId);
+  }
+
   @Get('admin/stale-paystack')
   @Roles(UserRole.ADMIN)
   listStalePaystackPayments() {
