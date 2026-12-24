@@ -51,7 +51,7 @@ test('Pay with Bank supports server-mediated multi-step authorization without pe
   assert.match(payments, /\['otp', 'phone', 'birthday', 'address'\]\.includes\(action\)/);
   assert.match(payments, /'\/charge\/submit_' \+ action/);
   assert.match(payments, /providerData: \{ \.\.\.currentData, nextAction: result\.status/);
-  assert.match(payments, /url: result\.url \|\| null/);
+  assert.match(payments, /url: this\.paystackAuthorizationUrl\(result\.url\)/);
   assert.match(payments, /if \(result\.status === 'success'\) await this\.reconcile/);
   assert.match(payments, /terminalFailure \? PaymentStatus\.FAILED/);
   assert.doesNotMatch(payments, /providerData: \{[^}]*\b(?:otp|phone|birthday|address):\s*(?:value|cleanOtp|phone|address)/);
