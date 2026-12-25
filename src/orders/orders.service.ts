@@ -58,9 +58,9 @@ export class OrdersService {
         { lastName: { contains: query, mode: 'insensitive' } },
         { email: { contains: query, mode: 'insensitive' } },
       ] } } } },
-      { order: { is: { vendorOrders: { some: { vendor: { name: { contains: query, mode: 'insensitive' } } } } } },
+      { order: { is: { vendorOrders: { some: { vendor: { is: { name: { contains: query, mode: 'insensitive' } } } } } } } },
     ];
-    const [items, total, counts] = await this.prisma.$transaction([
+    const [items, total, openCount, reviewCount, resolvedCount, closedCount] = await this.prisma.$transaction([
       this.prisma.orderOperationalCase.findMany({
         where, orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
         skip: (page - 1) * limit, take: limit,
@@ -74,11 +74,14 @@ export class OrdersService {
         },
       }),
       this.prisma.orderOperationalCase.count({ where }),
-      this.prisma.orderOperationalCase.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.OPEN } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.IN_REVIEW } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.RESOLVED } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.CLOSED } }),
     ]);
     return {
       items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)),
-      counts: Object.fromEntries(Object.values(OrderOperationalCaseStatus).map(value => [value, counts.find(row => row.status === value)?._count._all ?? 0])),
+      counts: { OPEN: openCount, IN_REVIEW: reviewCount, RESOLVED: resolvedCount, CLOSED: closedCount },
     };
   }
 
@@ -115,7 +118,7 @@ export class OrdersService {
         include: { order: { select: { orderNumber: true, customerId: true } } },
       });
       if (!current) throw new NotFoundException('Order issue not found for this seller.');
-      if ([OrderOperationalCaseStatus.RESOLVED, OrderOperationalCaseStatus.CLOSED].includes(current.status)) {
+      if (current.status === OrderOperationalCaseStatus.RESOLVED || current.status === OrderOperationalCaseStatus.CLOSED) {
         throw new ConflictException('This order issue is closed. Contact marketplace support if further action is needed.');
       }
       await tx.orderOperationalCaseHistory.create({
