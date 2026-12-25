@@ -40,11 +40,11 @@ test('customer rewards are private and program changes are administrator-only', 
 
 test('rewards module is wired to the API and payment confirmation paths', () => {
   const app = read('src/app.module.ts');
-  const payments = read('src/payments/payments.module.ts');
   const service = read('src/payments/payments.service.ts');
   assert.match(app, /RewardsModule/);
   const delivery = read('src/orders/customer-delivery-confirmation.service.ts');
   assert.match(delivery, /awardForCompletedOrder/);
-  assert.match(payments, /RewardsModule/);
+  const orders = read('src/orders/orders.module.ts');
+  assert.match(orders, /RewardsModule/);
   assert.match(service, /awardForPaidOrder/);
 });
