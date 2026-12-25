@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: nexamail
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: nexamail
+    buildCommand: npm install --omit=dev --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: nexamarket-api
+          envVarKey: DATABASE_URL
+      - key: EMAIL_FROM
+        fromService:
+          type: web
+          name: nexamarket-api
+          envVarKey: EMAIL_FROM
+      - key: EMAIL_FROM_NAME
+        value: NexaMarket
+      - key: NEXAMAIL_API_KEY
+        sync: false
+      - key: NEXAMAIL_ADMIN_KEY
+        sync: false
+      - key: NEXAMAIL_WEBHOOK_SECRET
+        sync: false
