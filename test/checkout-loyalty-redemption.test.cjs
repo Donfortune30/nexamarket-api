@@ -25,6 +25,7 @@ test('points deduction, order discount and payment amount are committed in the s
   assert.match(service, /amount: subtotal\.add\(shippingRate\.fee\)\.sub\(rewardDiscount\)/);
   assert.match(service, /isolationLevel: Prisma\.TransactionIsolationLevel\.Serializable/);
   assert.match(service, /CHECKOUT_REDEMPTION_REVERSAL/);
+  assert.match(service, /sourceOrderId: order\.id/);
   assert.match(service, /order:\x27 \+ order\.id \+ \x27:redeem-reversal/);
 });
 
