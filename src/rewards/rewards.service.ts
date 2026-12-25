@@ -113,7 +113,7 @@ export class RewardsService {
       await tx.rewardLedgerEntry.createMany({
         data: [{
           userId: order.customerId, pointsDelta: orderPoints, entryType: 'ORDER_EARN',
-          sourceKey: `order:${order.id}:earn`,
+          sourceKey: `order:${order.id}:earn`, sourceOrderId: order.id,
           description: `Loyalty points earned on order ${order.id}.`,
         }],
         skipDuplicates: true,
@@ -130,12 +130,12 @@ export class RewardsService {
     const rewards = [];
     if (program.referrerBonusPoints > 0) rewards.push({
       userId: customer.referredById, pointsDelta: program.referrerBonusPoints, entryType: 'REFERRAL_BONUS',
-      sourceKey: `referral:${order.customerId}:referrer`,
+      sourceKey: `referral:${order.customerId}:referrer`, sourceOrderId: order.id,
       description: 'Referral reward: a customer you invited completed a paid order.',
     });
     if (program.referredBonusPoints > 0) rewards.push({
       userId: order.customerId, pointsDelta: program.referredBonusPoints, entryType: 'REFERRAL_WELCOME',
-      sourceKey: `referral:${order.customerId}:referred`,
+      sourceKey: `referral:${order.customerId}:referred`, sourceOrderId: order.id,
       description: 'Welcome reward for joining NexaMarket through a referral.',
     });
     if (rewards.length) await tx.rewardLedgerEntry.createMany({ data: rewards, skipDuplicates: true });
