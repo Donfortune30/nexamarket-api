@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { AdminCreateProductDto } from './dto/admin-create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { notifyBackInStockSubscribers } from './back-in-stock.util';
 
 const productRelations = {
   vendor: { select: { id: true, name: true, slug: true } },
@@ -215,7 +216,7 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, vendorId: vendor.id },
-      select: { id: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
+      select: { id: true, name: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
     await this.validateCategory(dto.categoryId);
@@ -257,6 +258,9 @@ export class ProductsService {
           quantityDelta: dto.stock - existing.stock, changedById: ownerId, actorRole: 'VENDOR',
           reason: 'Seller product edit.',
         }});
+      }
+      if ((dto.stock != null && existing.stock <= 0 && dto.stock > 0) || (existing.status !== ProductStatus.ACTIVE && nextStatus === ProductStatus.ACTIVE && (dto.stock ?? existing.stock) > 0)) {
+        await notifyBackInStockSubscribers(tx, productId);
       }
       if (existing.status !== nextStatus) {
         await tx.productModerationHistory.create({ data: {
@@ -310,6 +314,7 @@ export class ProductsService {
             },
           });
         }
+        if (existing.stock <= 0 && stock > 0) await notifyBackInStockSubscribers(tx, productId);
       }
       return tx.product.findUniqueOrThrow({
         where: { id: productId },
@@ -451,7 +456,7 @@ export class ProductsService {
   async updateForAdmin(adminId: string, productId: string, dto: UpdateProductDto) {
     const existing = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, status: true, vendorId: true, stock: true },
+      select: { id: true, name: true, status: true, vendorId: true, stock: true },
     });
     if (!existing) throw new NotFoundException('Product listing not found.');
     if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
@@ -476,6 +481,7 @@ export class ProductsService {
           quantityDelta: dto.stock - existing.stock, changedById: adminId, actorRole: 'ADMIN',
           reason: 'Administrator product stock adjustment.',
         }});
+        if (existing.stock <= 0 && dto.stock > 0) await notifyBackInStockSubscribers(tx, productId);
       }
       return tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -520,7 +526,7 @@ export class ProductsService {
   async moderateProduct(adminId: string, productId: string, dto: { status: 'ACTIVE' | 'ARCHIVED'; note?: string }) {
     const current = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, status: true, vendorId: true, vendor: { select: { status: true, ownerId: true } } },
+      select: { id: true, name: true, status: true, stock: true, vendorId: true, vendor: { select: { status: true, ownerId: true } } },
     });
     if (!current) throw new NotFoundException('Product listing not found.');
     const nextStatus = dto.status as ProductStatus;
@@ -536,6 +542,9 @@ export class ProductsService {
           data: { status: nextStatus },
         });
         if (changed.count !== 1) throw new ConflictException('This listing changed while you were working. Refresh and try again.');
+        if (nextStatus === ProductStatus.ACTIVE && current.stock > 0) {
+          await notifyBackInStockSubscribers(tx, productId);
+        }
         await tx.productModerationHistory.create({ data: {
           productId, fromStatus: current.status, toStatus: nextStatus, note, changedById: adminId,
         }});
