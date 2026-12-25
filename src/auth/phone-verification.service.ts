@@ -49,7 +49,7 @@ export class PhoneVerificationService {
     if (!apiKey || !senderId) {
       throw new ServiceUnavailableException('SMS delivery is not configured yet. Phone verification cannot be completed.');
     }
-    const endpoint = this.config.get<string>('TERMII_SMS_URL') || 'https://v3.api.termii.com/api/sms/send';
+    const endpoint = this.config.get<string>('TERMII_SMS_URL') || 'https://api.ng.termii.com/api/sms/send';
     let response: Response;
     try {
       response = await fetch(endpoint, {
