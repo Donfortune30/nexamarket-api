@@ -30,3 +30,8 @@ The queue is persisted in PostgreSQL and retried with exponential backoff (six a
 ## Important production boundary
 
 This service is not production-ready for real delivery until a persistent Postal host, outbound mail IP, sending domain, SPF, DKIM, DMARC, and webhook configuration are provisioned and tested. Render's application web service is not the SMTP delivery host. Never send OTPs until a controlled recipient confirms delivery and the event lifecycle is verified.
+
+
+### Admin Console operations
+
+The NexaMarket Admin Console uses the authenticated API proxy for health, paginated message reporting, and retries of failed messages. Configure `NEXAMAIL_ADMIN_KEY` only in the NexaMail service environment and the matching server-side API environment; never expose it to browser code. The retry endpoint accepts failed message IDs only and records an administrative event.
