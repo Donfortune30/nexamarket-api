@@ -8,6 +8,7 @@ import {
 import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, UserRole, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { notifyBackInStockSubscribers } from '../products/back-in-stock.util';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { normalizeShippingState } from '../shipping/shipping-destination';
 
@@ -1128,7 +1129,7 @@ export class OrdersService {
           const released = await tx.product.update({
             where: { id: item.productId },
             data: { stock: { increment: item.quantity } },
-            select: { stock: true, vendorId: true },
+            select: { stock: true, vendorId: true, name: true },
           });
           await tx.inventoryStockMovement.create({
             data: {
@@ -1145,6 +1146,9 @@ export class OrdersService {
               sourceKey: `order-release:${order.id}:${item.productId}`,
             },
           });
+            if (released.stock - item.quantity <= 0 && released.stock > 0) {
+              await notifyBackInStockSubscribers(tx, item.productId);
+            }
           if (item.flashSaleItemId) {
             await tx.flashSaleItem.updateMany({
               where: { id: item.flashSaleItemId, soldQuantity: { gte: item.quantity } },
