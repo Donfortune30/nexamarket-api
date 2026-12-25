@@ -26,10 +26,16 @@ export class PhoneVerificationService {
     const accessKey = this.config.get<string>('NUMVERIFY_ACCESS_KEY');
     if (!accessKey) return phone;
 
-    const url = new URL('https://apilayer.net/api/validate');
+    const endpoint = this.config.get<string>('NUMVERIFY_API_URL') || 'https://apilayer.net/api/validate';
+    let url: URL;
+    try {
+      url = new URL(endpoint);
+      if (url.protocol !== 'https:') throw new Error('HTTPS is required');
+    } catch {
+      throw new ServiceUnavailableException('Phone number validation is not configured securely.');
+    }
     url.searchParams.set('access_key', accessKey);
     url.searchParams.set('number', phone);
-    url.searchParams.set('format', '1');
     let response: Response;
     try {
       response = await fetch(url, { signal: AbortSignal.timeout(8000) });
@@ -37,9 +43,10 @@ export class PhoneVerificationService {
       throw new ServiceUnavailableException('Phone number validation is temporarily unavailable. Please try again.');
     }
     if (!response.ok) throw new ServiceUnavailableException('Phone number validation is temporarily unavailable.');
-    const result = await response.json() as { valid?: boolean; international_format?: string; error?: { info?: string } };
-    if (result.error || result.valid !== true) throw new BadRequestException('This phone number could not be validated. Check the number and try again.');
-    const normalized = result.international_format || phone;
+    const result = await response.json() as { valid?: boolean; international_format?: string; error?: { info?: string; type?: string; code?: number } };
+    if (result.error) throw new ServiceUnavailableException('The phone validation provider returned an error. Please try again later.');
+    if (result.valid !== true) throw new BadRequestException('This phone number could not be validated. Check the number and try again.');
+    const normalized = (result.international_format || phone).replace(/[^\\d+]/g, '');
     if (!/^\+[1-9]\d{7,14}$/.test(normalized)) throw new BadRequestException('The phone number format is invalid.');
     return normalized;
   }
@@ -51,6 +58,11 @@ export class PhoneVerificationService {
       throw new ServiceUnavailableException('SMS delivery is not configured yet. Phone verification cannot be completed.');
     }
     const endpoint = this.config.get<string>('TERMII_SMS_URL') || 'https://api.ng.termii.com/api/sms/send';
+    try {
+      if (new URL(endpoint).protocol !== 'https:') throw new Error('HTTPS is required');
+    } catch {
+      throw new ServiceUnavailableException('SMS delivery is not configured securely.');
+    }
     let response: Response;
     try {
       response = await fetch(endpoint, {
