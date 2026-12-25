@@ -84,7 +84,7 @@ test('stock replenishment from zero triggers back-in-stock notifications in the 
   let notified = false;
   let productLookup = 0;
   const prisma = {
-    vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
     $transaction: async callback => callback({
       product: {
         findFirst: async () => {
