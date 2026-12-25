@@ -972,7 +972,9 @@ export class PaymentsService {
         });
       }
 
-      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
+      if (!cancelled) {
+        await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
+      }
 
       await tx.notification.create({ data: {
         userId: payment.order.customerId,

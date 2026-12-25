@@ -173,6 +173,11 @@ model User {
   preferredLanguage String  @default("en")
   preferredCurrency String  @default("NGN")
   emailVerifiedAt DateTime?
+  referralCode String? @unique
+  referredById String?
+  referredBy User? @relation("UserReferrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals User[] @relation("UserReferrals")
+  rewardEntries RewardLedgerEntry[]
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
@@ -199,6 +204,7 @@ model User {
   statusHistory   CustomerStatusHistory[]
   supportTickets  SupportTicket[]
   supportMessages SupportMessage[]
+  @@index([referredById, createdAt])
 }
 
 model Vendor {
@@ -1075,4 +1081,33 @@ model PhoneVerificationChallenge {
   createdAt DateTime @default(now())
   @@index([userId, createdAt])
   @@index([phone, createdAt])
+}
+
+
+model RewardProgram {
+  id String @id @default("default")
+  isActive Boolean @default(false)
+  pointsPerHundredNaira Int @default(1)
+  referrerBonusPoints Int @default(500)
+  referredBonusPoints Int @default(250)
+  redemptionEnabled Boolean @default(false)
+  pointsPerNaira Int @default(0)
+  minimumRedemptionPoints Int @default(1000)
+  maximumRedemptionPercent Int @default(20)
+  updatedById String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RewardLedgerEntry {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pointsDelta Int
+  entryType String @db.VarChar(40)
+  sourceKey String @unique @db.VarChar(180)
+  description String @db.VarChar(500)
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([entryType, createdAt])
 }

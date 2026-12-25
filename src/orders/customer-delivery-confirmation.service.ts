@@ -1,12 +1,13 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { OrderOperationalCaseStatus, Prisma, VendorOrderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RewardsService } from '../rewards/rewards.service';
 
 const confirmationNote = 'Customer confirmed receipt of this shipment.';
 
 @Injectable()
 export class CustomerDeliveryConfirmationService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly rewards: RewardsService) {}
 
   async confirm(customerId: string, orderId: string, vendorOrderId: string) {
     try {
@@ -71,6 +72,7 @@ export class CustomerDeliveryConfirmationService {
             },
           });
         }
+        await this.rewards.awardForCompletedOrder(tx, orderId);
         return { confirmed: true, alreadyConfirmed: false, confirmedAt: event.createdAt };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {

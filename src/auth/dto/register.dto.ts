@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsString, IsStrongPassword, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString, IsStrongPassword, MaxLength, MinLength, Matches } from 'class-validator';
 
 export class RegisterDto {
   @IsEmail() email!: string;
@@ -8,4 +8,5 @@ export class RegisterDto {
   @IsBoolean() acceptPrivacy!: boolean;
   @IsString() @MinLength(1) @MaxLength(80) firstName!: string;
   @IsString() @MinLength(1) @MaxLength(80) lastName!: string;
+  @IsOptional() @IsString() @MaxLength(24) @Matches(/^[A-Za-z0-9_-]+$/) referralCode?: string;
 }
