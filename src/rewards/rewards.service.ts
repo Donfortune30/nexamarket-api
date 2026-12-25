@@ -27,17 +27,18 @@ export class RewardsService {
 
   async dashboard(userId: string) {
     const referralCode = await this.ensureReferralCode(userId);
-    const [user, entries, referrals, program] = await Promise.all([
+    const [user, entries, balance, referrals, program] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, referredBy: { select: { firstName: true, lastName: true } } } }),
       this.prisma.rewardLedgerEntry.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 100 }),
+      this.prisma.rewardLedgerEntry.aggregate({ where: { userId }, _sum: { pointsDelta: true } }),
       this.prisma.user.findMany({
         where: { referredById: userId },
-        select: { id: true, firstName: true, lastName: true, createdAt: true, rewardEntries: { where: { entryType: 'REFERRAL_BONUS' }, select: { id: true }, take: 1 } },
+        select: { id: true, firstName: true, lastName: true, createdAt: true, rewardEntries: { where: { entryType: 'REFERRAL_WELCOME' }, select: { id: true }, take: 1 } },
         orderBy: { createdAt: 'desc' }, take: 100,
       }),
       this.prisma.rewardProgram.findUnique({ where: { id: 'default' } }),
     ]);
-    const pointsBalance = entries.reduce((total, entry) => total + entry.pointsDelta, 0);
+    const pointsBalance = balance._sum.pointsDelta ?? 0;
     return {
       referralCode,
       referralLink: `/register?ref=${encodeURIComponent(referralCode)}`,
