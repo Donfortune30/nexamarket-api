@@ -18,6 +18,7 @@ import { ShippingModule } from './shipping/shipping.module';
 import { PaymentsModule } from './payments/payments.module';
 import { MerchandisingModule } from './merchandising/merchandising.module';
 import { PayoutsModule } from './payouts/payouts.module';
+import { RenderEnvironmentModule } from './render-environment/render-environment.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { PayoutsModule } from './payouts/payouts.module';
     PaymentsModule,
     MerchandisingModule,
     PayoutsModule,
+    RenderEnvironmentModule,
   ],
   controllers: [HealthController],
 })
