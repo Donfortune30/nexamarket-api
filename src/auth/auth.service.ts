@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, UnauthorizedExceptio
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { MarketplaceAgreementType, Prisma, UserRole } from '@prisma/client';
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { AuthSessionService } from './auth-session.service';
 import { AuthAuditService } from './auth-audit.service';
 import { AdminMfaService } from './admin-mfa.service';
@@ -30,10 +30,22 @@ export class AuthService {
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (existing) throw new ConflictException('An account with this email already exists.');
 
+    let referrerId: string | undefined;
+    if (dto.referralCode?.trim()) {
+      const referrer = await this.prisma.user.findUnique({
+        where: { referralCode: dto.referralCode.trim().toUpperCase() },
+        select: { id: true, role: true, isActive: true },
+      });
+      if (!referrer || !referrer.isActive || referrer.role !== UserRole.CUSTOMER) {
+        throw new ConflictException('That referral code is invalid or unavailable.');
+      }
+      referrerId = referrer.id;
+    }
     const passwordHash = await hash(dto.password, 12);
+    const referralCode = randomBytes(8).toString('hex').slice(0, 10).toUpperCase();
     const user = await this.prisma.user.create({
       data: {
-        email, passwordHash,
+        email, passwordHash, referralCode, ...(referrerId ? { referredById: referrerId } : {}),
         firstName: dto.firstName.trim(),
         lastName: dto.lastName.trim(),
         role: UserRole.CUSTOMER,
