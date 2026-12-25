@@ -204,6 +204,7 @@ model User {
   statusHistory   CustomerStatusHistory[]
   supportTickets  SupportTicket[]
   supportMessages SupportMessage[]
+  @@index([referredById, createdAt])
 }
 
 model Vendor {
