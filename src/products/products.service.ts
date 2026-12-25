@@ -30,6 +30,57 @@ export class ProductsService {
     return { page, limit, skip: (page - 1) * limit };
   }
 
+  async getBackInStockStatus(userId: string, productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        status: ProductStatus.ACTIVE,
+        OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
+        vendor: { status: VendorStatus.APPROVED },
+      },
+      select: { id: true, stock: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    const subscription = await this.prisma.backInStockSubscription.findUnique({
+      where: { userId_productId: { userId, productId } },
+      select: { active: true },
+    });
+    return { subscribed: Boolean(subscription?.active), inStock: product.stock > 0 };
+  }
+
+  async subscribeBackInStock(userId: string, productId: string) {
+    const customer = await this.prisma.user.findFirst({
+      where: { id: userId, role: 'CUSTOMER', isActive: true },
+      select: { id: true },
+    });
+    if (!customer) throw new ForbiddenException('An active customer account is required for restock alerts.');
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        status: ProductStatus.ACTIVE,
+        OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
+        vendor: { status: VendorStatus.APPROVED },
+      },
+      select: { id: true, stock: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    if (product.stock > 0) return { subscribed: false, inStock: true, message: 'This product is already available.' };
+    await this.prisma.backInStockSubscription.upsert({
+      where: { userId_productId: { userId, productId } },
+      create: { userId, productId, active: true },
+      update: { active: true, notifiedAt: null },
+    });
+    return { subscribed: true, inStock: false };
+  }
+
+  async unsubscribeBackInStock(userId: string, productId: string) {
+    await this.prisma.backInStockSubscription.updateMany({
+      where: { userId, productId, active: true },
+      data: { active: false },
+    });
+    return { subscribed: false };
+  }
+
   async listPublic(query: Record<string, string | undefined>) {
     const { page, limit, skip } = this.pageOptions(query);
     const where: Prisma.ProductWhereInput = {
