@@ -5,6 +5,7 @@ import { UpdateVendorOrderStatusDto } from './dto/update-vendor-order-status.dto
 import { CreateAdminOrderCaseDto } from './dto/create-admin-order-case.dto';
 import { CreateCustomerOrderCaseDto } from './dto/create-customer-order-case.dto';
 import { UpdateAdminOrderCaseDto } from './dto/update-admin-order-case.dto';
+import { RespondVendorOrderCaseDto } from './dto/respond-vendor-order-case.dto';
 import { isUUID } from 'class-validator';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersService } from './orders.service';
@@ -39,6 +40,24 @@ export class OrdersController {
     @Query('to') to?: string,
   ) {
     return this.orders.listForAdmin({ status, paymentStatus, from, to, query, page, limit });
+  }
+
+  @Get('admin/cases')
+  @Roles(UserRole.ADMIN)
+  listAdminDisputeQueue(@Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string, @Query('q') query?: string) {
+    return this.orders.listAdminDisputeQueue({ status, page, limit, query });
+  }
+
+  @Get('vendor/cases')
+  @Roles(UserRole.VENDOR)
+  listVendorOrderCases(@Req() request: AuthenticatedRequest) {
+    return this.orders.listVendorOrderCases(request.user.id);
+  }
+
+  @Post('vendor/cases/:caseId/respond')
+  @Roles(UserRole.VENDOR)
+  respondToOrderCase(@Req() request: AuthenticatedRequest, @Param('caseId') caseId: string, @Body() dto: RespondVendorOrderCaseDto) {
+    return this.orders.respondToOrderCase(request.user.id, caseId, dto.message);
   }
 
   @Get('admin/inventory-reconciliation')
