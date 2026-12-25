@@ -13,6 +13,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { AdminMfaService } from './admin-mfa.service';
 import { PhoneVerificationService } from './phone-verification.service';
+import { MailboxlayerService } from './mailboxlayer.service';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { PhoneVerificationService } from './phone-verification.service';
     AuthAuditService,
     AdminMfaService,
     PhoneVerificationService,
+    MailboxlayerService,
     JwtAuthGuard,
     RolesGuard,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
