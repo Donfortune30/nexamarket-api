@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, Prisma, ProductDisplaySection, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
+import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, PaymentStatus, Prisma, ProductDisplaySection, ProductStatus, UserRole, VendorOrderStatus, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
@@ -174,6 +174,8 @@ export class VendorsService {
     const previousPeriodStart = new Date(currentPeriodStart);
     previousPeriodStart.setDate(previousPeriodStart.getDate() - 30);
 
+    const performanceWindowStart = new Date(today);
+    performanceWindowStart.setDate(performanceWindowStart.getDate() - 89);
     const [productCount, activeProductCount, lowStockProductCount, outOfStockProductCount, orderStatuses, paidSales, trendOrders] = await Promise.all([
       this.prisma.product.count({ where: { vendorId: vendor.id } }),
       this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE } }),
@@ -208,6 +210,37 @@ export class VendorsService {
       }),
     ]);
 
+    const [completedVendorOrders, deliveredVendorOrders, returnRequests, reviewSummary] = await Promise.all([
+      this.prisma.vendorOrder.count({
+        where: {
+          vendorId: vendor.id,
+          status: { in: [VendorOrderStatus.DELIVERED, VendorOrderStatus.CANCELLED] },
+          updatedAt: { gte: performanceWindowStart },
+          order: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] }, payment: { is: { status: PaymentStatus.SUCCESS } } },
+        },
+      }),
+      this.prisma.vendorOrder.count({
+        where: {
+          vendorId: vendor.id,
+          status: VendorOrderStatus.DELIVERED,
+          updatedAt: { gte: performanceWindowStart },
+          order: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] }, payment: { is: { status: PaymentStatus.SUCCESS } } },
+        },
+      }),
+      this.prisma.returnRequest.count({
+        where: {
+          vendorOrder: { vendorId: vendor.id },
+          requestedAt: { gte: performanceWindowStart },
+          order: { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] }, payment: { is: { status: PaymentStatus.SUCCESS } } },
+        },
+      }),
+      this.prisma.productReview.aggregate({
+        where: { product: { vendorId: vendor.id }, status: 'APPROVED', createdAt: { gte: performanceWindowStart } },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+    ]);
+
     const dailySales = new Map<string, number>();
     let currentPeriodGross = 0;
     let previousPeriodGross = 0;
@@ -229,6 +262,15 @@ export class VendorsService {
     });
     const salesChangePercent = previousPeriodGross > 0
       ? Number((((currentPeriodGross - previousPeriodGross) / previousPeriodGross) * 100).toFixed(1))
+      : null;
+
+    const cancelledVendorOrders = Math.max(0, completedVendorOrders - deliveredVendorOrders);
+    const completionRate = completedVendorOrders > 0 ? deliveredVendorOrders / completedVendorOrders : null;
+    const returnRate = deliveredVendorOrders > 0 ? Math.min(1, returnRequests / deliveredVendorOrders) : null;
+    const averageRating = reviewSummary._avg.rating == null ? null : Number(reviewSummary._avg.rating.toFixed(2));
+    const hasPerformanceSample = completedVendorOrders >= 5 && reviewSummary._count._all >= 3;
+    const performanceScore = hasPerformanceSample
+      ? Math.round(((completionRate ?? 0) * 40) + ((1 - (returnRate ?? 0)) * 30) + (((averageRating ?? 0) / 5) * 30))
       : null;
 
     const fulfilment = { PENDING: 0, PROCESSING: 0, SHIPPED: 0, DELIVERED: 0, CANCELLED: 0 };
@@ -254,6 +296,20 @@ export class VendorsService {
         previousPeriodGross: Number(previousPeriodGross.toFixed(2)),
         changePercent: salesChangePercent,
         dailyGross: salesTrend,
+      },
+      performanceInsights: {
+        periodDays: 90,
+        score: performanceScore,
+        scoreStatus: hasPerformanceSample ? 'READY' : 'BUILDING_DATA',
+        completedOrders: completedVendorOrders,
+        deliveredOrders: deliveredVendorOrders,
+        cancelledOrders: cancelledVendorOrders,
+        fulfilmentRatePercent: completionRate == null ? null : Number((completionRate * 100).toFixed(1)),
+        returnRequests,
+        returnRatePercent: returnRate == null ? null : Number((returnRate * 100).toFixed(1)),
+        approvedReviewCount: reviewSummary._count._all,
+        averageRating,
+        scoreNote: 'The score is an operational indicator based on paid order completion (40%), return-request rate (30%), and approved product ratings (30%). It is shown only after at least five completed paid orders and three approved reviews in the 90-day window. It does not determine payouts or account status.',
       },
       currency: 'NGN',
       revenueNote: 'Gross value of orders with confirmed successful payment. This is not a payout or settlement balance.',

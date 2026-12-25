@@ -14,8 +14,11 @@ test('vendor dashboard reports stock, fulfilment and confirmed paid order totals
   let aggregateArgs;
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
-    product: { count: async () => productCounts.shift() },
+    product: { count: async () => productCounts.shift(), review: undefined },
+    returnRequest: { count: async () => 0 },
+    productReview: { aggregate: async () => ({ _avg: { rating: null }, _count: { _all: 0 } }) },
     vendorOrder: {
+      count: async () => 0,
       groupBy: async () => [
         { status: 'PENDING', _count: { _all: 3 } },
         { status: 'PROCESSING', _count: { _all: 2 } },
