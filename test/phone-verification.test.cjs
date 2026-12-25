@@ -21,6 +21,9 @@ test('phone verification stores only an HMAC digest and expires one-time codes',
   assert.match(service, /OTP_TTL_MS = 10 \* 60 \* 1000/);
   assert.match(service, /MAX_ATTEMPTS = 5/);
   assert.match(service, /timingSafeEqual/);
+  assert.match(service, /PHONE_VERIFICATION_CODE_SENT/);
+  assert.match(service, /PHONE_VERIFICATION_FAILED/);
+  assert.match(service, /PHONE_VERIFICATION_SUCCEEDED/);
   assert.doesNotMatch(service, /console\.(log|info|debug).*code/);
 });
 
