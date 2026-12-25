@@ -806,6 +806,45 @@ export class OrdersService {
         }
 
         const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
+        const redeemRequested = dto.redeemPoints ?? 0;
+        if (!Number.isSafeInteger(redeemRequested) || redeemRequested < 0 || redeemRequested > 1000000) {
+          throw new BadRequestException('Choose a valid whole number of loyalty points to redeem.');
+        }
+        let pointsRedeemed = 0;
+        let rewardDiscount = new Prisma.Decimal(0);
+        if (redeemRequested > 0) {
+          const program = await tx.rewardProgram.findUnique({ where: { id: 'default' } });
+          if (!program?.isActive || !program.redemptionEnabled || program.pointsPerNaira < 1) {
+            throw new BadRequestException('Loyalty points redemption is not currently available.');
+          }
+          if (shippingAddress.country.toLowerCase() !== 'nigeria') {
+            throw new BadRequestException('Loyalty points can currently be redeemed on Nigerian naira orders only.');
+          }
+          if (redeemRequested < program.minimumRedemptionPoints) {
+            throw new BadRequestException('Redeem at least ' + program.minimumRedemptionPoints.toLocaleString() + ' points.');
+          }
+          const balance = await tx.rewardLedgerEntry.aggregate({ where: { userId: customerId }, _sum: { pointsDelta: true } });
+          const availablePoints = balance._sum.pointsDelta ?? 0;
+          if (redeemRequested > availablePoints) {
+            throw new BadRequestException('You do not have enough loyalty points for this redemption.');
+          }
+          const policyDiscountCap = subtotal.mul(program.maximumRedemptionPercent).div(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_DOWN);
+          const paymentMinimumCap = subtotal.add(shippingRate.fee).sub(100);
+          const maxDiscount = paymentMethod === PaymentMethod.PAYSTACK && paymentMinimumCap.lt(policyDiscountCap)
+            ? paymentMinimumCap.toDecimalPlaces(0, Prisma.Decimal.ROUND_DOWN)
+            : policyDiscountCap;
+          const maxPoints = Math.floor(Number(maxDiscount) * program.pointsPerNaira);
+          pointsRedeemed = Math.min(redeemRequested, maxPoints);
+          pointsRedeemed -= pointsRedeemed % program.pointsPerNaira;
+          if (pointsRedeemed < program.minimumRedemptionPoints) {
+            throw new BadRequestException('This order does not qualify for the minimum points redemption.');
+          }
+          rewardDiscount = new Prisma.Decimal(Math.floor(pointsRedeemed / program.pointsPerNaira));
+          if (rewardDiscount.gte(subtotal)) {
+            throw new BadRequestException('Loyalty redemption cannot reduce the items subtotal to zero.');
+          }
+        }
+
         if (paymentMethod === PaymentMethod.BANK_TRANSFER) {
           const bank = await tx.storeSettings.findUnique({ where: { id: 'default' }, select: { bankName: true, bankAccountName: true, bankAccountNumber: true } });
           if (!bank?.bankName || !bank.bankAccountName || !bank.bankAccountNumber) {
@@ -821,7 +860,9 @@ export class OrdersService {
             paymentMethod,
             subtotal,
             deliveryFee: shippingRate.fee,
-            total: subtotal.add(shippingRate.fee),
+            rewardDiscount,
+            pointsRedeemed,
+            total: subtotal.add(shippingRate.fee).sub(rewardDiscount),
             currency: 'NGN',
             shippingAddress: shippingAddress as Prisma.InputJsonValue,
             idempotencyKey: scopedKey,
@@ -834,11 +875,23 @@ export class OrdersService {
             orderId: order.id,
             provider: paymentMethod,
             status: PaymentStatus.PENDING,
-            amount: subtotal.add(shippingRate.fee),
+            amount: subtotal.add(shippingRate.fee).sub(rewardDiscount),
             currency: 'NGN',
             idempotencyKey: `checkout:${scopedKey}`,
           },
         });
+        if (pointsRedeemed > 0) {
+          await tx.rewardLedgerEntry.create({
+            data: {
+              userId: customerId,
+              pointsDelta: -pointsRedeemed,
+              entryType: 'CHECKOUT_REDEMPTION',
+              sourceOrderId: order.id,
+              sourceKey: 'order:' + order.id + ':redeem',
+              description: 'Redeemed ' + pointsRedeemed.toLocaleString() + ' loyalty points on order ' + order.id + '.',
+            },
+          });
+        }
         await tx.inventoryStockMovement.createMany({
           data: Array.from(stockReservations.entries()).map(([productId, stock]) => ({
             productId,
@@ -1090,6 +1143,7 @@ export class OrdersService {
           id: true,
           orderNumber: true,
           status: true,
+          pointsRedeemed: true,
           payment: { select: { status: true, provider: true, providerRef: true, transferReference: true } },
           vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } },
         },
@@ -1122,6 +1176,19 @@ export class OrdersService {
       });
       if (vendorChanges.count !== order.vendorOrders.length) {
         throw new ConflictException('Seller fulfilment changed while cancellation was being requested. Refresh and try again.');
+      }
+      if (order.pointsRedeemed > 0) {
+        await tx.rewardLedgerEntry.createMany({
+          data: [{
+            userId: customerId,
+            pointsDelta: order.pointsRedeemed,
+            entryType: 'CHECKOUT_REDEMPTION_REVERSAL',
+            sourceOrderId: order.id,
+            sourceKey: 'order:' + order.id + ':redeem-reversal',
+            description: 'Returned ' + order.pointsRedeemed.toLocaleString() + ' loyalty points after order cancellation.',
+          }],
+          skipDuplicates: true,
+        });
       }
       // Release the stock reservation for every line in this unpaid cancelled order.
       for (const vendorOrder of order.vendorOrders) {

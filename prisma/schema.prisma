@@ -343,6 +343,8 @@ model Order {
   status          OrderStatus @default(PENDING)
   subtotal        Decimal     @db.Decimal(14, 2)
   deliveryFee     Decimal     @default(0) @db.Decimal(14, 2)
+  rewardDiscount  Decimal     @default(0) @db.Decimal(14, 2)
+  pointsRedeemed  Int         @default(0)
   total           Decimal     @db.Decimal(14, 2)
   currency        String      @default("NGN")
   shippingAddress Json
@@ -1106,8 +1108,10 @@ model RewardLedgerEntry {
   pointsDelta Int
   entryType String @db.VarChar(40)
   sourceKey String @unique @db.VarChar(180)
+  sourceOrderId String? @db.VarChar(100)
   description String @db.VarChar(500)
   createdAt DateTime @default(now())
   @@index([userId, createdAt])
   @@index([entryType, createdAt])
+  @@index([sourceOrderId, entryType])
 }

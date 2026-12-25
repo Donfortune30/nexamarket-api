@@ -722,7 +722,7 @@ export class PaymentsService {
     return this.prisma.$transaction(async tx => {
       const refund = await tx.refundRequest.findUnique({
         where: { id: refundId },
-        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, vendorId: true, subtotal: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
+        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, pointsRedeemed: true, vendorOrders: { select: { id: true, vendorId: true, subtotal: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
       });
       if (!refund) throw new NotFoundException('Refund request not found.');
       const vendorOrders = refund.payment.order.vendorOrders || [];
@@ -862,6 +862,41 @@ export class PaymentsService {
               });
             }
           }
+        }
+
+        const earnedRewardCredits = await tx.rewardLedgerEntry.findMany({
+          where: {
+            sourceOrderId: refund.payment.orderId,
+            entryType: { in: ['ORDER_EARN', 'REFERRAL_BONUS', 'REFERRAL_WELCOME'] },
+            pointsDelta: { gt: 0 },
+          },
+          select: { id: true, userId: true, pointsDelta: true, sourceKey: true },
+        });
+        if (earnedRewardCredits.length) {
+          await tx.rewardLedgerEntry.createMany({
+            data: earnedRewardCredits.map(entry => ({
+              userId: entry.userId,
+              pointsDelta: -entry.pointsDelta,
+              entryType: 'REFUND_REWARD_REVERSAL',
+              sourceOrderId: refund.payment.orderId,
+              sourceKey: 'refund-reward-reversal:' + entry.id,
+              description: 'Reversed reward credit ' + entry.sourceKey + ' after the originating order refund.',
+            })),
+            skipDuplicates: true,
+          });
+        }
+        if (refund.payment.order.pointsRedeemed > 0) {
+          await tx.rewardLedgerEntry.createMany({
+            data: [{
+              userId: refund.payment.order.customerId,
+              pointsDelta: refund.payment.order.pointsRedeemed,
+              entryType: 'CHECKOUT_REDEMPTION_REVERSAL',
+              sourceOrderId: refund.payment.orderId,
+              sourceKey: 'order:' + refund.payment.orderId + ':redeem-reversal',
+              description: 'Returned ' + refund.payment.order.pointsRedeemed.toLocaleString() + ' loyalty points after the order refund.',
+            }],
+            skipDuplicates: true,
+          });
         }
 
         // Preserve CANCELLED as the order lifecycle outcome for late-settled

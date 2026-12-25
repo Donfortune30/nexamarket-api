@@ -45,6 +45,11 @@ export class RewardsService {
       pointsBalance,
       rewardsEnabled: Boolean(program?.isActive),
       redemptionEnabled: Boolean(program?.isActive && program?.redemptionEnabled && program.pointsPerNaira > 0),
+      redemptionTerms: program ? {
+        pointsPerNaira: program.pointsPerNaira,
+        minimumRedemptionPoints: program.minimumRedemptionPoints,
+        maximumRedemptionPercent: program.maximumRedemptionPercent,
+      } : null,
       referredBy: user?.referredBy ?? null,
       referrals: referrals.map(({ rewardEntries: earned, ...referral }) => ({
         ...referral, status: earned.length ? 'REWARDED' : 'PENDING_QUALIFYING_ORDER',
@@ -79,7 +84,12 @@ export class RewardsService {
       }
     }
     if (input.redemptionEnabled === true) {
-      throw new BadRequestException('Checkout redemption is not released yet. Keep redemption disabled until the checkout integration is available.');
+      const pointsPerNaira = data.pointsPerNaira ?? current.pointsPerNaira;
+      const minimumRedemptionPoints = data.minimumRedemptionPoints ?? current.minimumRedemptionPoints;
+      const maximumRedemptionPercent = data.maximumRedemptionPercent ?? current.maximumRedemptionPercent;
+      if (pointsPerNaira < 1 || minimumRedemptionPoints < 1 || maximumRedemptionPercent < 1) {
+        throw new BadRequestException('Set a positive points-to-naira rate, minimum redemption, and maximum discount before enabling checkout redemption.');
+      }
     }
     return this.prisma.rewardProgram.upsert({
       where: { id: 'default' }, create: { id: 'default', ...data }, update: data,
@@ -90,19 +100,20 @@ export class RewardsService {
     const [order, program] = await Promise.all([
       tx.order.findUnique({
         where: { id: orderId },
-        select: { id: true, customerId: true, subtotal: true, currency: true, status: true, payment: { select: { status: true } }, vendorOrders: { select: { status: true, statusHistory: { where: { actorRole: 'CUSTOMER', note: 'Customer confirmed receipt of this shipment.' }, select: { id: true }, take: 1 } } }, returnRequests: { where: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT', 'RECEIVED'] } }, select: { id: true }, take: 1 } },
+        select: { id: true, customerId: true, subtotal: true, rewardDiscount: true, currency: true, status: true, payment: { select: { status: true } }, vendorOrders: { select: { status: true, statusHistory: { where: { actorRole: 'CUSTOMER', note: 'Customer confirmed receipt of this shipment.' }, select: { id: true }, take: 1 } } }, returnRequests: { where: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT', 'RECEIVED'] } }, select: { id: true }, take: 1 } },
       }),
       tx.rewardProgram.findUnique({ where: { id: 'default' } }),
     ]);
     if (!order || !program?.isActive || order.currency !== 'NGN' || order.payment?.status !== PaymentStatus.SUCCESS ||
         order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REFUNDED ||
         order.vendorOrders.length === 0 || order.vendorOrders.some(shipment => shipment.status !== 'DELIVERED' || shipment.statusHistory.length === 0) || order.returnRequests.length > 0) return;
-    const orderPoints = Math.floor(Number(order.subtotal) / 100) * program.pointsPerHundredNaira;
+    const eligibleSpend = Math.max(0, Number(order.subtotal) - Number(order.rewardDiscount ?? 0));
+    const orderPoints = Math.floor(eligibleSpend / 100) * program.pointsPerHundredNaira;
     if (orderPoints > 0) {
       await tx.rewardLedgerEntry.createMany({
         data: [{
           userId: order.customerId, pointsDelta: orderPoints, entryType: 'ORDER_EARN',
-          sourceKey: `order:${order.id}:earn`,
+          sourceKey: `order:${order.id}:earn`, sourceOrderId: order.id,
           description: `Loyalty points earned on order ${order.id}.`,
         }],
         skipDuplicates: true,
@@ -119,12 +130,12 @@ export class RewardsService {
     const rewards = [];
     if (program.referrerBonusPoints > 0) rewards.push({
       userId: customer.referredById, pointsDelta: program.referrerBonusPoints, entryType: 'REFERRAL_BONUS',
-      sourceKey: `referral:${order.customerId}:referrer`,
+      sourceKey: `referral:${order.customerId}:referrer`, sourceOrderId: order.id,
       description: 'Referral reward: a customer you invited completed a paid order.',
     });
     if (program.referredBonusPoints > 0) rewards.push({
       userId: order.customerId, pointsDelta: program.referredBonusPoints, entryType: 'REFERRAL_WELCOME',
-      sourceKey: `referral:${order.customerId}:referred`,
+      sourceKey: `referral:${order.customerId}:referred`, sourceOrderId: order.id,
       description: 'Welcome reward for joining NexaMarket through a referral.',
     });
     if (rewards.length) await tx.rewardLedgerEntry.createMany({ data: rewards, skipDuplicates: true });
