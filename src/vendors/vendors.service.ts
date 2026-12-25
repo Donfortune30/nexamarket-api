@@ -945,7 +945,7 @@ export class VendorsService {
           type: nextStatus === VendorStatus.APPROVED ? 'VENDOR_APPLICATION_APPROVED' : 'VENDOR_APPLICATION_REJECTED',
           title: nextStatus === VendorStatus.APPROVED ? 'Seller application approved' : 'Seller application needs changes',
           message: nextStatus === VendorStatus.APPROVED
-            ? 'Your seller application for "' + updated.name + '" has been approved. You can now access your seller workspace and submit product listings for review.'
+            ? 'Your seller application for "' + updated.name + '" has been approved. You can now access your seller workspace and publish your own product listings. Marketplace administrators may intervene only when a listing breaches marketplace standards.'
             : 'Your seller application for "' + updated.name + '" was not approved. ' + (dto.reviewNote?.trim() || 'Please contact marketplace support for guidance before resubmitting.'),
           href: '/vendor',
         },
