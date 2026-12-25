@@ -20,7 +20,7 @@ test('reward ledger is idempotent and only awards for successful, non-terminal N
   assert.match(service, /OrderStatus\.REFUNDED/);
   assert.match(service, /skipDuplicates: true/);
   assert.match(service, /order:\$\{order\.id\}:earn/);
-  assert.match(service, /vendorOrders\.some\(shipment => shipment\.status !== 'DELIVERED'\)/);
+  assert.match(service, /vendorOrders\.some\(shipment => shipment\.status !== 'DELIVERED' \|\| shipment\.statusHistory\.length === 0\)/);
   assert.match(service, /order\.returnRequests\.length > 0/);
 });
 
