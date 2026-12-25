@@ -22,8 +22,8 @@ export class UsersController {
 
   @Get('admin/customers')
   @Roles(UserRole.ADMIN)
-  listCustomers(@Query('q') query?: string, @Query('status') status?: string, @Query('page') page?: string) {
-    return this.users.listCustomers(query, status, page);
+  listCustomers(@Query('q') query?: string, @Query('status') status?: string, @Query('page') page?: string, @Query('role') role?: string) {
+    return this.users.listCustomers(query, status, page, role);
   }
 
   @Patch('admin/customers/:id')
