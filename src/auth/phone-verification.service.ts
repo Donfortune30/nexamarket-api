@@ -57,7 +57,7 @@ export class PhoneVerificationService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           api_key: apiKey,
-          to: phone.replace(/^\\+/, ''),
+          to: phone.replace(/^\+/, ''),
           from: senderId,
           sms: `Your NexaMarket verification code is ${code}. It expires in 10 minutes. Do not share this code.`,
           type: 'plain',
