@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, Prisma, ProductDisplaySection, ProductStatus, UserRole, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
+import { BusinessVerificationStatus, MarketplaceAgreementType, OrderStatus, PaymentStatus, Prisma, ProductDisplaySection, ProductStatus, UserRole, VendorOrderStatus, VendorStatus, VendorLedgerEntryType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplyVendorDto } from './dto/apply-vendor.dto';
