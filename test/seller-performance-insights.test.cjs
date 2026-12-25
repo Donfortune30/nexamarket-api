@@ -16,3 +16,14 @@ test('seller dashboard exposes evidence-based performance indicators', () => {
   assert.match(source, /scoreNote: 'The score is an operational indicator/);
   assert.match(source, /does not determine payouts or account status/);
 });
+
+
+test('seller dashboard ranks product performance using only successful paid non-cancelled orders', () => {
+  assert.match(source, /orderItem\.groupBy\(\{[\s\S]*by: \['productId'\]/);
+  assert.match(source, /payment: \{ is: \{ status: PaymentStatus\.SUCCESS \} \}/);
+  assert.match(source, /status: \{ notIn: \[OrderStatus\.CANCELLED, OrderStatus\.REFUNDED\] \}/);
+  assert.match(source, /productPerformance: \{ periodDays: 30, topProducts \}/);
+  assert.match(source, /unitsSold: item\._sum\.quantity/);
+  assert.match(source, /grossSales: Number\(item\._sum\.lineTotal/);
+  assert.match(source, /\.slice\(0, 10\)/);
+});

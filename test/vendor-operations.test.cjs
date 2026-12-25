@@ -8,7 +8,8 @@ test('seller dashboard excludes cancelled and refunded orders from gross paid sa
   let aggregateArgs;
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
-    product: { count: async () => 0 },
+    product: { count: async () => 0, findMany: async () => [] },
+    orderItem: { groupBy: async () => [] },
     vendorOrder: {
       groupBy: async () => [],
       aggregate: async args => {
@@ -264,7 +265,8 @@ test('seller dashboard returns a 30-day paid sales trend and prior-period compar
   let trendQuery;
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
-    product: { count: async () => 0 },
+    product: { count: async () => 0, findMany: async () => [] },
+    orderItem: { groupBy: async () => [] },
     vendorOrder: {
       groupBy: async () => [],
       aggregate: async () => ({ _sum: { subtotal: '300.00' }, _count: { _all: 2 } }),
