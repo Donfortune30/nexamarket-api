@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsDefined, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { IsDefined, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, Max, ValidateNested } from 'class-validator';
 
 export class ShippingAddressDto {
   @IsString()
@@ -43,6 +43,11 @@ export class ShippingAddressDto {
 }
 
 export class CreateOrderDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000000)
+  redeemPoints?: number;
   @IsOptional()
   @IsIn(['PAYSTACK', 'BANK_TRANSFER', 'CASH_ON_DELIVERY'])
   paymentMethod?: 'PAYSTACK' | 'BANK_TRANSFER' | 'CASH_ON_DELIVERY';
