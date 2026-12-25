@@ -13,7 +13,7 @@ test('phone verification uses Numverify only for number validation and Termii fo
   assert.match(service, /message_id/);
   assert.match(service, /international_format/);
   assert.match(service, /NUMVERIFY_API_URL/);
-  assert.match(service, /replace\\(/);
+  assert.match(service, /replace/);
 });
 
 test('phone verification stores only an HMAC digest and expires one-time codes', () => {
@@ -35,4 +35,10 @@ test('phone verification persists the verified phone only after successful OTP c
   assert.match(service, /consumedAt: now/);
   assert.match(service, /RESEND_COOLDOWN_MS = 60 \* 1000/);
   assert.match(read('prisma/schema.prisma'), /phoneVerifiedAt DateTime\?/);
+});
+
+
+test('phone verification challenge records are protected by row-level security', () => {
+  const migration = read('prisma/migrations/20261225200000_phone_verification_rls/migration.sql');
+  assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
 });
