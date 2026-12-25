@@ -59,7 +59,7 @@ export class RewardsService {
   async updateProgram(adminId: string, input: Record<string, unknown>) {
     const current = await this.getProgram();
     const integerFields = ['pointsPerHundredNaira', 'referrerBonusPoints', 'referredBonusPoints', 'pointsPerNaira', 'minimumRedemptionPoints', 'maximumRedemptionPercent'];
-    const data: Record<string, unknown> = { updatedById: adminId };
+    const data: any = { updatedById: adminId };
     for (const field of integerFields) {
       if (input[field] === undefined) continue;
       const value = input[field];
