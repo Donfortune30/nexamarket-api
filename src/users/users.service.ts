@@ -30,18 +30,22 @@ export class UsersService {
   }
 
   async customerRegistrationSummary() {
-    const total = await this.prisma.user.count({ where: { role: UserRole.CUSTOMER } });
-    return { total };
+    const [total, sellersTotal] = await Promise.all([
+      this.prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
+      this.prisma.user.count({ where: { role: UserRole.VENDOR } }),
+    ]);
+    return { total, sellersTotal };
   }
 
-  async listCustomers(query?: string, status?: string, pageValue?: string) {
-    if (status && !['ACTIVE', 'SUSPENDED'].includes(status)) throw new BadRequestException('Invalid customer account status.');
+  async listCustomers(query?: string, status?: string, pageValue?: string, role?: string) {
+    if (status && !['ACTIVE', 'SUSPENDED'].includes(status)) throw new BadRequestException('Invalid account status.');
+    if (role && !['ALL', 'CUSTOMER', 'VENDOR'].includes(role)) throw new BadRequestException('Invalid account type.');
     const parsedPage = Number(pageValue ?? 1);
     const page = Number.isInteger(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 100000) : 1;
     const limit = 25;
     const term = query?.trim().slice(0, 100);
     const where: Prisma.UserWhereInput = {
-      role: { in: [UserRole.CUSTOMER, UserRole.VENDOR] },
+      role: role === 'CUSTOMER' ? UserRole.CUSTOMER : role === 'VENDOR' ? UserRole.VENDOR : { in: [UserRole.CUSTOMER, UserRole.VENDOR] },
       ...(status ? { isActive: status === 'ACTIVE' } : {}),
       ...(term ? { OR: [
         { email: { contains: term, mode: 'insensitive' } },
