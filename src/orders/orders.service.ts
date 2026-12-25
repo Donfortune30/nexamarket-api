@@ -805,6 +805,7 @@ export class OrdersService {
           throw new BadRequestException('Delivery is not yet available for this destination. Please choose another address or contact marketplace support.');
         }
 
+        const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
         const redeemRequested = dto.redeemPoints ?? 0;
         if (!Number.isSafeInteger(redeemRequested) || redeemRequested < 0 || redeemRequested > 1000000) {
           throw new BadRequestException('Choose a valid whole number of loyalty points to redeem.');
@@ -827,7 +828,11 @@ export class OrdersService {
           if (redeemRequested > availablePoints) {
             throw new BadRequestException('You do not have enough loyalty points for this redemption.');
           }
-          const maxDiscount = subtotal.mul(program.maximumRedemptionPercent).div(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_DOWN);
+          const policyDiscountCap = subtotal.mul(program.maximumRedemptionPercent).div(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_DOWN);
+          const paymentMinimumCap = subtotal.add(shippingRate.fee).sub(100);
+          const maxDiscount = paymentMethod === PaymentMethod.PAYSTACK && paymentMinimumCap.lt(policyDiscountCap)
+            ? paymentMinimumCap.toDecimalPlaces(0, Prisma.Decimal.ROUND_DOWN)
+            : policyDiscountCap;
           const maxPoints = Math.floor(Number(maxDiscount) * program.pointsPerNaira);
           pointsRedeemed = Math.min(redeemRequested, maxPoints);
           pointsRedeemed -= pointsRedeemed % program.pointsPerNaira;
@@ -840,7 +845,6 @@ export class OrdersService {
           }
         }
 
-        const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
         if (paymentMethod === PaymentMethod.BANK_TRANSFER) {
           const bank = await tx.storeSettings.findUnique({ where: { id: 'default' }, select: { bankName: true, bankAccountName: true, bankAccountNumber: true } });
           if (!bank?.bankName || !bank.bankAccountName || !bank.bankAccountNumber) {
