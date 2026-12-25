@@ -11,7 +11,7 @@ test('seller dashboard exposes evidence-based performance indicators', () => {
   assert.match(source, /deliveredVendorOrders/);
   assert.match(source, /returnRequests/);
   assert.match(source, /reviewSummary/);
-  assert.match(source, /scoreStatus: hasPerformanceSample ? 'READY' : 'BUILDING_DATA'/);
+  assert.match(source, /scoreStatus:\\s*hasPerformanceSample\\s*\\?\\s*'READY'\\s*:\\s*'BUILDING_DATA'/);
   assert.match(source, /completedVendorOrders >= 5 && reviewSummary\._count\._all >= 3/);
   assert.match(source, /scoreNote: 'The score is an operational indicator/);
   assert.match(source, /does not determine payouts or account status/);
