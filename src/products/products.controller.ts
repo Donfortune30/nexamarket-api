@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ModerateProductDto } from './dto/moderate-product.dto';
@@ -103,6 +103,24 @@ export class ProductsController {
   @Post(':id/reviews')
   saveReview(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: SaveProductReviewDto) {
     return this.products.saveReview(request.user.id, id, dto);
+  }
+
+  @Get(':id/back-in-stock')
+  @Roles(UserRole.CUSTOMER)
+  getBackInStockStatus(@Req() request: { user: { id: string } }, @Param('id') id: string) {
+    return this.products.getBackInStockStatus(request.user.id, id);
+  }
+
+  @Post(':id/back-in-stock')
+  @Roles(UserRole.CUSTOMER)
+  subscribeBackInStock(@Req() request: { user: { id: string } }, @Param('id') id: string) {
+    return this.products.subscribeBackInStock(request.user.id, id);
+  }
+
+  @Delete(':id/back-in-stock')
+  @Roles(UserRole.CUSTOMER)
+  unsubscribeBackInStock(@Req() request: { user: { id: string } }, @Param('id') id: string) {
+    return this.products.unsubscribeBackInStock(request.user.id, id);
   }
 
   @Get(':id')

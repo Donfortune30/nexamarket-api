@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException, Injectable
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus, VendorLedgerEntryType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { notifyBackInStockSubscribers } from '../products/back-in-stock.util';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
 @Injectable()
@@ -834,7 +835,7 @@ export class PaymentsService {
             const released = await tx.product.update({
               where: { id: item.productId },
               data: { stock: { increment: item.quantity } },
-              select: { stock: true, vendorId: true },
+              select: { stock: true, vendorId: true, name: true },
             });
             await tx.inventoryStockMovement.create({
               data: {
@@ -851,6 +852,9 @@ export class PaymentsService {
                 sourceKey: `refund-release:${refund.id}:${item.productId}`,
               },
             });
+            if (released.stock - item.quantity <= 0 && released.stock > 0) {
+              await notifyBackInStockSubscribers(tx, item.productId);
+            }
             if (item.flashSaleItemId) {
               await tx.flashSaleItem.updateMany({
                 where: { id: item.flashSaleItemId, soldQuantity: { gte: item.quantity } },

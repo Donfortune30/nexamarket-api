@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { AdminCreateProductDto } from './dto/admin-create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { notifyBackInStockSubscribers } from './back-in-stock.util';
 
 const productRelations = {
   vendor: { select: { id: true, name: true, slug: true } },
@@ -27,6 +28,57 @@ export class ProductsService {
     const page = Number.isInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 100000) : 1;
     const limit = Number.isInteger(limitValue) && limitValue > 0 ? Math.min(limitValue, 50) : 20;
     return { page, limit, skip: (page - 1) * limit };
+  }
+
+  async getBackInStockStatus(userId: string, productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        status: ProductStatus.ACTIVE,
+        OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
+        vendor: { status: VendorStatus.APPROVED },
+      },
+      select: { id: true, stock: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    const subscription = await this.prisma.backInStockSubscription.findUnique({
+      where: { userId_productId: { userId, productId } },
+      select: { active: true },
+    });
+    return { subscribed: Boolean(subscription?.active), inStock: product.stock > 0 };
+  }
+
+  async subscribeBackInStock(userId: string, productId: string) {
+    const customer = await this.prisma.user.findFirst({
+      where: { id: userId, role: 'CUSTOMER', isActive: true },
+      select: { id: true },
+    });
+    if (!customer) throw new ForbiddenException('An active customer account is required for restock alerts.');
+    const product = await this.prisma.product.findFirst({
+      where: {
+        id: productId,
+        status: ProductStatus.ACTIVE,
+        OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }],
+        vendor: { status: VendorStatus.APPROVED },
+      },
+      select: { id: true, stock: true },
+    });
+    if (!product) throw new NotFoundException('Product not found.');
+    if (product.stock > 0) return { subscribed: false, inStock: true, message: 'This product is already available.' };
+    await this.prisma.backInStockSubscription.upsert({
+      where: { userId_productId: { userId, productId } },
+      create: { userId, productId, active: true },
+      update: { active: true, notifiedAt: null },
+    });
+    return { subscribed: true, inStock: false };
+  }
+
+  async unsubscribeBackInStock(userId: string, productId: string) {
+    await this.prisma.backInStockSubscription.updateMany({
+      where: { userId, productId, active: true },
+      data: { active: false },
+    });
+    return { subscribed: false };
   }
 
   async listPublic(query: Record<string, string | undefined>) {
@@ -215,7 +267,7 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, vendorId: vendor.id },
-      select: { id: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
+      select: { id: true, name: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
     await this.validateCategory(dto.categoryId);
@@ -257,6 +309,9 @@ export class ProductsService {
           quantityDelta: dto.stock - existing.stock, changedById: ownerId, actorRole: 'VENDOR',
           reason: 'Seller product edit.',
         }});
+      }
+      if ((dto.stock != null && existing.stock <= 0 && dto.stock > 0) || (existing.status !== ProductStatus.ACTIVE && nextStatus === ProductStatus.ACTIVE && (dto.stock ?? existing.stock) > 0)) {
+        await notifyBackInStockSubscribers(tx, productId);
       }
       if (existing.status !== nextStatus) {
         await tx.productModerationHistory.create({ data: {
@@ -310,6 +365,7 @@ export class ProductsService {
             },
           });
         }
+        if (existing.stock <= 0 && stock > 0) await notifyBackInStockSubscribers(tx, productId);
       }
       return tx.product.findUniqueOrThrow({
         where: { id: productId },
@@ -451,7 +507,7 @@ export class ProductsService {
   async updateForAdmin(adminId: string, productId: string, dto: UpdateProductDto) {
     const existing = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, status: true, vendorId: true, stock: true },
+      select: { id: true, name: true, status: true, vendorId: true, stock: true },
     });
     if (!existing) throw new NotFoundException('Product listing not found.');
     if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
@@ -476,6 +532,7 @@ export class ProductsService {
           quantityDelta: dto.stock - existing.stock, changedById: adminId, actorRole: 'ADMIN',
           reason: 'Administrator product stock adjustment.',
         }});
+        if (existing.stock <= 0 && dto.stock > 0) await notifyBackInStockSubscribers(tx, productId);
       }
       return tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -520,7 +577,7 @@ export class ProductsService {
   async moderateProduct(adminId: string, productId: string, dto: { status: 'ACTIVE' | 'ARCHIVED'; note?: string }) {
     const current = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, status: true, vendorId: true, vendor: { select: { status: true, ownerId: true } } },
+      select: { id: true, name: true, status: true, stock: true, vendorId: true, vendor: { select: { status: true, ownerId: true } } },
     });
     if (!current) throw new NotFoundException('Product listing not found.');
     const nextStatus = dto.status as ProductStatus;
@@ -536,6 +593,9 @@ export class ProductsService {
           data: { status: nextStatus },
         });
         if (changed.count !== 1) throw new ConflictException('This listing changed while you were working. Refresh and try again.');
+        if (nextStatus === ProductStatus.ACTIVE && current.stock > 0) {
+          await notifyBackInStockSubscribers(tx, productId);
+        }
         await tx.productModerationHistory.create({ data: {
           productId, fromStatus: current.status, toStatus: nextStatus, note, changedById: adminId,
         }});
