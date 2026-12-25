@@ -933,7 +933,8 @@ export class OrdersService {
         item.order.status !== OrderStatus.CANCELLED &&
         item.order.status !== OrderStatus.REFUNDED
       );
-      const currentStatusEvent = [...item.statusHistory].reverse().find(event => event.toStatus === item.status);
+      const statusHistory = Array.isArray(item.statusHistory) ? item.statusHistory : [];
+      const currentStatusEvent = [...statusHistory].reverse().find(event => event.toStatus === item.status);
       const currentStatusSince = currentStatusEvent?.createdAt ?? item.createdAt;
       return {
         ...item,
