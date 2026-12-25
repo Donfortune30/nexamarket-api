@@ -37,6 +37,111 @@ const orderInclude = {
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
 
+
+  async listAdminDisputeQueue(filters: { status?: string; page?: string; limit?: string; query?: string } = {}) {
+    const status = filters.status?.trim().toUpperCase();
+    if (status && status !== 'ALL' && !Object.values(OrderOperationalCaseStatus).includes(status as OrderOperationalCaseStatus)) {
+      throw new BadRequestException('Invalid case status filter.');
+    }
+    const page = Number.parseInt(filters.page || '1', 10);
+    const limit = Number.parseInt(filters.limit || '25', 10);
+    if (!Number.isSafeInteger(page) || page < 1) throw new BadRequestException('Page must be a positive integer.');
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('Limit must be between 1 and 100.');
+    const query = filters.query?.trim().slice(0, 120);
+    const where: Prisma.OrderOperationalCaseWhereInput = {};
+    if (status && status !== 'ALL') where.status = status as OrderOperationalCaseStatus;
+    if (query) where.OR = [
+      { summary: { contains: query, mode: 'insensitive' } },
+      { order: { is: { orderNumber: { contains: query, mode: 'insensitive' } } } },
+    ];
+    const [items, total, openCount, reviewCount, resolvedCount, closedCount] = await this.prisma.$transaction([
+      this.prisma.orderOperationalCase.findMany({
+        where, orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+        skip: (page - 1) * limit, take: limit,
+        include: {
+          history: { orderBy: { createdAt: 'asc' } },
+          order: { select: {
+            id: true, orderNumber: true, status: true, createdAt: true, total: true, currency: true,
+            customer: { select: { firstName: true, lastName: true, email: true } },
+            vendorOrders: { select: { id: true, status: true, vendor: { select: { name: true } } } },
+          } },
+        },
+      }),
+      this.prisma.orderOperationalCase.count({ where }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.OPEN } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.IN_REVIEW } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.RESOLVED } }),
+      this.prisma.orderOperationalCase.count({ where: { ...where, status: OrderOperationalCaseStatus.CLOSED } }),
+    ]);
+    return {
+      items, total, page, limit, pages: Math.max(1, Math.ceil(total / limit)),
+      counts: { OPEN: openCount, IN_REVIEW: reviewCount, RESOLVED: resolvedCount, CLOSED: closedCount },
+    };
+  }
+
+  async listVendorOrderCases(userId: string) {
+    const vendor = await this.prisma.vendor.findFirst({
+      where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true },
+    });
+    if (!vendor) throw new ForbiddenException('An approved seller account is required to view order issues.');
+    return this.prisma.orderOperationalCase.findMany({
+      where: { order: { is: { vendorOrders: { some: { vendorId: vendor.id } } } } },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        history: { where: { OR: [{ changedById: userId }, { note: { startsWith: 'Customer submitted an order issue.' } }] }, orderBy: { createdAt: 'asc' } },
+        order: { select: {
+          orderNumber: true, status: true,
+          vendorOrders: { where: { vendorId: vendor.id }, select: { id: true, status: true } },
+        } },
+      },
+    });
+  }
+
+  async respondToOrderCase(userId: string, caseId: string, messageInput: string) {
+    const message = messageInput?.trim();
+    if (!message || message.length < 8 || message.length > 2000) {
+      throw new BadRequestException('Seller response must contain 8–2000 characters.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const vendor = await tx.vendor.findFirst({
+        where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true },
+      });
+      if (!vendor) throw new ForbiddenException('An approved seller account is required to respond to order issues.');
+      const current = await tx.orderOperationalCase.findFirst({
+        where: { id: caseId, order: { is: { vendorOrders: { some: { vendorId: vendor.id } } } } },
+        include: { order: { select: { orderNumber: true, customerId: true } } },
+      });
+      if (!current) throw new NotFoundException('Order issue not found for this seller.');
+      if (current.status === OrderOperationalCaseStatus.RESOLVED || current.status === OrderOperationalCaseStatus.CLOSED) {
+        throw new ConflictException('This order issue is closed. Contact marketplace support if further action is needed.');
+      }
+      await tx.orderOperationalCaseHistory.create({
+        data: {
+          caseId, fromStatus: current.status, toStatus: current.status,
+          fromPriority: current.priority, toPriority: current.priority,
+          note: `Seller response: ${message}`, changedById: userId,
+        },
+      });
+      await tx.orderOperationalCase.update({ where: { id: caseId }, data: { updatedById: userId } });
+      const admins = await tx.user.findMany({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } });
+      if (admins.length) await tx.notification.createMany({ data: admins.map(admin => ({
+        userId: admin.id, type: 'ORDER_DISPUTE', title: 'Seller responded to an order issue',
+        message: `A seller responded to the issue for order ${current.order.orderNumber}.`, href: '/admin',
+      })) });
+      await tx.notification.create({
+        data: {
+          userId: current.order.customerId, type: 'ORDER_DISPUTE',
+          title: 'Seller responded to your order issue',
+          message: `A seller has responded to the issue for order ${current.order.orderNumber}.`,
+          href: `/orders`,
+        },
+      });
+      return tx.orderOperationalCase.findUniqueOrThrow({
+        where: { id: caseId }, include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async listCustomerOrderCases(customerId: string, orderId: string) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, customerId },
@@ -46,7 +151,7 @@ export class OrdersService {
     return this.prisma.orderOperationalCase.findMany({
       where: { orderId, createdById: customerId },
       orderBy: { createdAt: 'desc' },
-      include: { history: { orderBy: { createdAt: 'asc' } } },
+      include: { history: { where: { OR: [{ changedById: customerId }, { note: { startsWith: 'Seller response:' } }] }, orderBy: { createdAt: 'asc' } } },
     });
   }
 
