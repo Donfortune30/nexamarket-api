@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS admin_render_integrations (
   id text PRIMARY KEY,
   token_ciphertext text NOT NULL,
-  updated_by_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  updated_by_id text NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT,
   updated_at timestamptz NOT NULL DEFAULT NOW()
 );
 ALTER TABLE admin_render_integrations ENABLE ROW LEVEL SECURITY;
