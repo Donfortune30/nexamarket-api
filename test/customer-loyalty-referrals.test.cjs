@@ -48,3 +48,8 @@ test('rewards module is wired to the API and payment confirmation paths', () => 
   assert.match(orders, /RewardsModule/);
   assert.match(service, /awardForPaidOrder/);
 });
+
+test('checkout redemption cannot be enabled before checkout integration is released', () => {
+  const service = read('src/rewards/rewards.service.ts');
+  assert.match(service, /Checkout redemption is not released yet/);
+});
