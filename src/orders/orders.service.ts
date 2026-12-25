@@ -1138,6 +1138,7 @@ export class OrdersService {
           id: true,
           orderNumber: true,
           status: true,
+          pointsRedeemed: true,
           payment: { select: { status: true, provider: true, providerRef: true, transferReference: true } },
           vendorOrders: { select: { id: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } },
         },
@@ -1170,6 +1171,18 @@ export class OrdersService {
       });
       if (vendorChanges.count !== order.vendorOrders.length) {
         throw new ConflictException('Seller fulfilment changed while cancellation was being requested. Refresh and try again.');
+      }
+      if (order.pointsRedeemed > 0) {
+        await tx.rewardLedgerEntry.createMany({
+          data: [{
+            userId: customerId,
+            pointsDelta: order.pointsRedeemed,
+            entryType: 'CHECKOUT_REDEMPTION_REVERSAL',
+            sourceKey: 'order:' + order.id + ':redeem-reversal',
+            description: 'Returned ' + order.pointsRedeemed.toLocaleString() + ' loyalty points after order cancellation.',
+          }],
+          skipDuplicates: true,
+        });
       }
       // Release the stock reservation for every line in this unpaid cancelled order.
       for (const vendorOrder of order.vendorOrders) {
