@@ -54,6 +54,12 @@ export class OrdersController {
     return this.orders.updateVendorReturn(request.user.id, returnId, dto);
   }
 
+  @Get('admin/fulfilment-monitoring')
+  @Roles(UserRole.ADMIN)
+  getAdminFulfilmentMonitoring(@Query('status') status?: string, @Query('limit') limit?: string) {
+    return this.orders.getAdminFulfilmentMonitoring(status, limit);
+  }
+
   @Get('admin/returns')
   @Roles(UserRole.ADMIN)
   listAdminReturns(@Query('status') status?: string) {
