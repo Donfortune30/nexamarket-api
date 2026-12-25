@@ -58,7 +58,6 @@ export class OrdersService {
         { lastName: { contains: query, mode: 'insensitive' } },
         { email: { contains: query, mode: 'insensitive' } },
       ] } } } },
-      { order: { is: { vendorOrders: { some: { vendor: { is: { name: { contains: query, mode: 'insensitive' } } } } } } } },
     ];
     const [items, total, openCount, reviewCount, resolvedCount, closedCount] = await this.prisma.$transaction([
       this.prisma.orderOperationalCase.findMany({
