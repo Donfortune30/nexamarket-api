@@ -78,6 +78,9 @@ export class RewardsService {
         data[field] = input[field];
       }
     }
+    if (input.redemptionEnabled === true) {
+      throw new BadRequestException('Checkout redemption is not released yet. Keep redemption disabled until the checkout integration is available.');
+    }
     if (input.redemptionEnabled === true && (Number(data.pointsPerNaira ?? current.pointsPerNaira) < 1)) {
       throw new BadRequestException('Set a valid pointsPerNaira conversion before enabling redemption.');
     }
