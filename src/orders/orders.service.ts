@@ -805,6 +805,41 @@ export class OrdersService {
           throw new BadRequestException('Delivery is not yet available for this destination. Please choose another address or contact marketplace support.');
         }
 
+        const redeemRequested = dto.redeemPoints ?? 0;
+        if (!Number.isSafeInteger(redeemRequested) || redeemRequested < 0 || redeemRequested > 1000000) {
+          throw new BadRequestException('Choose a valid whole number of loyalty points to redeem.');
+        }
+        let pointsRedeemed = 0;
+        let rewardDiscount = new Prisma.Decimal(0);
+        if (redeemRequested > 0) {
+          const program = await tx.rewardProgram.findUnique({ where: { id: 'default' } });
+          if (!program?.isActive || !program.redemptionEnabled || program.pointsPerNaira < 1) {
+            throw new BadRequestException('Loyalty points redemption is not currently available.');
+          }
+          if (shippingAddress.country.toLowerCase() !== 'nigeria') {
+            throw new BadRequestException('Loyalty points can currently be redeemed on Nigerian naira orders only.');
+          }
+          if (redeemRequested < program.minimumRedemptionPoints) {
+            throw new BadRequestException('Redeem at least ' + program.minimumRedemptionPoints.toLocaleString() + ' points.');
+          }
+          const balance = await tx.rewardLedgerEntry.aggregate({ where: { userId: customerId }, _sum: { pointsDelta: true } });
+          const availablePoints = balance._sum.pointsDelta ?? 0;
+          if (redeemRequested > availablePoints) {
+            throw new BadRequestException('You do not have enough loyalty points for this redemption.');
+          }
+          const maxDiscount = subtotal.mul(program.maximumRedemptionPercent).div(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_DOWN);
+          const maxPoints = Math.floor(Number(maxDiscount) * program.pointsPerNaira);
+          pointsRedeemed = Math.min(redeemRequested, maxPoints);
+          pointsRedeemed -= pointsRedeemed % program.pointsPerNaira;
+          if (pointsRedeemed < program.minimumRedemptionPoints) {
+            throw new BadRequestException('This order does not qualify for the minimum points redemption.');
+          }
+          rewardDiscount = new Prisma.Decimal(Math.floor(pointsRedeemed / program.pointsPerNaira));
+          if (rewardDiscount.gte(subtotal)) {
+            throw new BadRequestException('Loyalty redemption cannot reduce the items subtotal to zero.');
+          }
+        }
+
         const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
         if (paymentMethod === PaymentMethod.BANK_TRANSFER) {
           const bank = await tx.storeSettings.findUnique({ where: { id: 'default' }, select: { bankName: true, bankAccountName: true, bankAccountNumber: true } });
@@ -821,7 +856,9 @@ export class OrdersService {
             paymentMethod,
             subtotal,
             deliveryFee: shippingRate.fee,
-            total: subtotal.add(shippingRate.fee),
+            rewardDiscount,
+            pointsRedeemed,
+            total: subtotal.add(shippingRate.fee).sub(rewardDiscount),
             currency: 'NGN',
             shippingAddress: shippingAddress as Prisma.InputJsonValue,
             idempotencyKey: scopedKey,
@@ -834,11 +871,22 @@ export class OrdersService {
             orderId: order.id,
             provider: paymentMethod,
             status: PaymentStatus.PENDING,
-            amount: subtotal.add(shippingRate.fee),
+            amount: subtotal.add(shippingRate.fee).sub(rewardDiscount),
             currency: 'NGN',
             idempotencyKey: `checkout:${scopedKey}`,
           },
         });
+        if (pointsRedeemed > 0) {
+          await tx.rewardLedgerEntry.create({
+            data: {
+              userId: customerId,
+              pointsDelta: -pointsRedeemed,
+              entryType: 'CHECKOUT_REDEMPTION',
+              sourceKey: 'order:' + order.id + ':redeem',
+              description: 'Redeemed ' + pointsRedeemed.toLocaleString() + ' loyalty points on order ' + order.id + '.',
+            },
+          });
+        }
         await tx.inventoryStockMovement.createMany({
           data: Array.from(stockReservations.entries()).map(([productId, stock]) => ({
             productId,
