@@ -38,7 +38,7 @@ async function migrate() {
 }
 function authorized(req, expected) { return safeEqual(req.headers.authorization?.replace(/^Bearer\s+/i,''), expected); }
 function emailValid(s) { return typeof s==='string' && s.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
-function postalEventStatus(payload) { const event=String(payload?.event||payload?.type||payload?.status||'').toLowerCase(); if(event.includes('sent')||event.includes('deliver')) return 'delivered'; if(event.includes('delay')) return 'delayed'; if(event.includes('fail')||event.includes('bounce')) return 'failed'; if(event.includes('held')) return 'held'; return null; }
+function postalEventStatus(payload) { const event=String(payload?.event||payload?.type||payload?.status||'').toLowerCase(); if(event.includes('fail')||event.includes('bounce')) return 'failed'; if(event.includes('delay')) return 'delayed'; if(event.includes('held')) return 'held'; if(event.includes('sent')||event==='delivered'||event==='sent') return 'delivered'; return null; }
 async function sendViaPostal(message) {
   if(!POSTAL_BASE_URL || !POSTAL_SERVER_API_KEY) throw new Error('Postal transport is not configured');
   const response=await fetch(POSTAL_BASE_URL+'/api/v1/send/message',{method:'POST',headers:{'content-type':'application/json','X-Server-API-Key':POSTAL_SERVER_API_KEY},body:JSON.stringify({to:[message.recipient],from:message.sender,subject:message.subject,plain_body:message.text_body||undefined,html_body:message.html_body||undefined,tag:message.tag||'nexamail'}) ,signal:AbortSignal.timeout(20000)});
