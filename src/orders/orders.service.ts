@@ -319,6 +319,316 @@ export class OrdersService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+
+  async listCustomerReturns(customerId: string) {
+    return this.prisma.returnRequest.findMany({
+      where: { customerId },
+      orderBy: { requestedAt: 'desc' },
+      include: {
+        order: { select: { orderNumber: true } },
+        vendorOrder: { select: { status: true, vendor: { select: { name: true } } } },
+        history: {
+          where: { actorRole: { in: ['CUSTOMER', 'VENDOR'] } },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+  }
+
+  async createCustomerReturn(customerId: string, orderId: string, vendorOrderId: string, dto: {
+    requestType: 'RETURN' | 'EXCHANGE';
+    reason: string;
+    items: { orderItemId: string; quantity: number }[];
+  }) {
+    const reason = dto.reason?.trim();
+    if (!reason || reason.length < 8 || reason.length > 1000) {
+      throw new BadRequestException('Please explain the return or exchange reason in 8–1000 characters.');
+    }
+    if (!Array.isArray(dto.items) || dto.items.length < 1 || dto.items.length > 20) {
+      throw new BadRequestException('Select between 1 and 20 order items.');
+    }
+    const itemIds = dto.items.map(item => item.orderItemId);
+    if (new Set(itemIds).size !== itemIds.length || dto.items.some(item =>
+      !item.orderItemId || !Number.isSafeInteger(item.quantity) || item.quantity < 1)) {
+      throw new BadRequestException('Each selected order item must be unique and have a valid quantity.');
+    }
+
+    return this.prisma.$transaction(async tx => {
+      const shipment = await tx.vendorOrder.findFirst({
+        where: {
+          id: vendorOrderId,
+          orderId,
+          order: { is: { customerId, payment: { is: { status: PaymentStatus.SUCCESS } } } },
+        },
+        include: {
+          order: { select: { id: true, orderNumber: true, customerId: true, status: true } },
+          vendor: { select: { id: true, name: true, ownerId: true, status: true } },
+          items: { select: { id: true, quantity: true, product: { select: { name: true } } } },
+        },
+      });
+      if (!shipment) throw new NotFoundException('Delivered shipment not found for this order.');
+      if (shipment.status !== VendorOrderStatus.DELIVERED || !shipment.deliveredAt) {
+        throw new ConflictException('Returns and exchanges can only be requested for delivered shipments.');
+      }
+      if (shipment.vendor.status !== VendorStatus.APPROVED) {
+        throw new ConflictException('This seller is not currently eligible to process a return or exchange.');
+      }
+      const orderItems = new Map(shipment.items.map(item => [item.id, item]));
+      const selectedItems = dto.items.map(item => {
+        const purchased = orderItems.get(item.orderItemId);
+        if (!purchased) throw new BadRequestException('A selected item does not belong to this delivered seller shipment.');
+        if (item.quantity > purchased.quantity) {
+          throw new BadRequestException(`Requested quantity exceeds the purchased quantity for ${purchased.product.name}.`);
+        }
+        return {
+          orderItemId: purchased.id,
+          productName: purchased.product.name,
+          quantity: item.quantity,
+        };
+      });
+      const active = await tx.returnRequest.findFirst({
+        where: {
+          vendorOrderId,
+          status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT', 'RECEIVED'] },
+        },
+        select: { id: true },
+      });
+      if (active) throw new ConflictException('A return or exchange request is already active for this shipment.');
+      const created = await tx.returnRequest.create({
+        data: {
+          orderId,
+          vendorOrderId,
+          customerId,
+          requestType: dto.requestType,
+          status: 'REQUESTED',
+          reason,
+          items: selectedItems as unknown as Prisma.InputJsonValue,
+          history: {
+            create: {
+              fromStatus: null,
+              toStatus: 'REQUESTED',
+              note: `Customer requested a ${dto.requestType.toLowerCase()}.`,
+              changedById: customerId,
+              actorRole: 'CUSTOMER',
+            },
+          },
+        },
+        include: {
+          history: { orderBy: { createdAt: 'asc' } },
+          order: { select: { orderNumber: true } },
+          vendorOrder: { select: { vendor: { select: { name: true } } } },
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: shipment.vendor.ownerId,
+          type: 'RETURN_REQUEST',
+          title: `New ${dto.requestType.toLowerCase()} request`,
+          message: `A customer requested a ${dto.requestType.toLowerCase()} for order ${shipment.order.orderNumber}.`,
+          href: '/vendor/returns',
+        },
+      });
+      const admins = await tx.user.findMany({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } });
+      if (admins.length) await tx.notification.createMany({
+        data: admins.map(admin => ({
+          userId: admin.id,
+          type: 'RETURN_REQUEST',
+          title: 'Customer return or exchange requested',
+          message: `A customer submitted a ${dto.requestType.toLowerCase()} request for order ${shipment.order.orderNumber}.`,
+          href: '/admin',
+        })),
+      });
+      return created;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async dispatchCustomerReturn(customerId: string, returnId: string) {
+    return this.prisma.$transaction(async tx => {
+      const current = await tx.returnRequest.findFirst({
+        where: { id: returnId, customerId },
+        include: { order: { select: { orderNumber: true } }, vendorOrder: { include: { vendor: { select: { ownerId: true } } } } },
+      });
+      if (!current) throw new NotFoundException('Return or exchange request not found.');
+      if (current.status !== 'APPROVED') throw new ConflictException('Only an approved request can be marked as dispatched.');
+      const changed = await tx.returnRequest.updateMany({
+        where: { id: returnId, customerId, status: 'APPROVED' },
+        data: { status: 'IN_TRANSIT' },
+      });
+      if (changed.count !== 1) throw new ConflictException('This request changed. Refresh and try again.');
+      await tx.returnRequestHistory.create({
+        data: {
+          returnRequestId: returnId, fromStatus: current.status, toStatus: 'IN_TRANSIT',
+          note: 'Customer marked the approved item as dispatched to the seller.',
+          changedById: customerId, actorRole: 'CUSTOMER',
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: current.vendorOrder.vendor.ownerId, type: 'RETURN_REQUEST',
+          title: 'Returned item is on its way',
+          message: `The customer has dispatched the item for order ${current.order.orderNumber}.`,
+          href: '/vendor/returns',
+        },
+      });
+      return tx.returnRequest.findUniqueOrThrow({
+        where: { id: returnId },
+        include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async listVendorReturns(userId: string) {
+    const vendor = await this.prisma.vendor.findFirst({
+      where: { ownerId: userId, status: VendorStatus.APPROVED },
+      select: { id: true },
+    });
+    if (!vendor) throw new ForbiddenException('An approved seller account is required to view returns and exchanges.');
+    return this.prisma.returnRequest.findMany({
+      where: { vendorOrder: { is: { vendorId: vendor.id } } },
+      orderBy: { requestedAt: 'desc' },
+      include: {
+        order: { select: { orderNumber: true } },
+        vendorOrder: { select: { status: true } },
+        history: {
+          where: { actorRole: { in: ['CUSTOMER', 'VENDOR'] } },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+  }
+
+  async updateVendorReturn(userId: string, returnId: string, dto: {
+    status: 'APPROVED' | 'REJECTED' | 'RECEIVED';
+    response?: string;
+  }) {
+    const response = dto.response?.trim();
+    if (dto.response !== undefined && (!response || response.length < 3 || response.length > 1000)) {
+      throw new BadRequestException('Seller response must contain 3–1000 characters.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const current = await tx.returnRequest.findFirst({
+        where: { id: returnId, vendorOrder: { is: { vendor: { is: { ownerId: userId, status: VendorStatus.APPROVED } } } } },
+        include: { order: { select: { orderNumber: true, customerId: true } }, vendorOrder: { select: { status: true } } },
+      });
+      if (!current) throw new NotFoundException('Return or exchange request not found for this seller.');
+      const allowed = (current.status === 'REQUESTED' && ['APPROVED', 'REJECTED'].includes(dto.status)) ||
+        (current.status === 'IN_TRANSIT' && dto.status === 'RECEIVED');
+      if (!allowed) throw new ConflictException('This return request cannot make that status transition.');
+      const changed = await tx.returnRequest.updateMany({
+        where: { id: returnId, status: current.status },
+        data: {
+          status: dto.status,
+          ...(response ? { sellerResponse: response } : {}),
+          ...(dto.status === 'REJECTED' || dto.status === 'RECEIVED' ? { processedAt: new Date() } : {}),
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException('This request changed. Refresh and try again.');
+      await tx.returnRequestHistory.create({
+        data: {
+          returnRequestId: returnId, fromStatus: current.status, toStatus: dto.status,
+          note: response || `Seller updated the request to ${dto.status.toLowerCase()}.`,
+          changedById: userId, actorRole: 'VENDOR',
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: current.order.customerId, type: 'RETURN_REQUEST',
+          title: `Return or exchange request ${dto.status.toLowerCase()}`,
+          message: `The seller updated your request for order ${current.order.orderNumber} to ${dto.status.toLowerCase()}.`,
+          href: '/account/returns',
+        },
+      });
+      const admins = await tx.user.findMany({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } });
+      if (admins.length) await tx.notification.createMany({
+        data: admins.map(admin => ({
+          userId: admin.id, type: 'RETURN_REQUEST', title: 'Seller updated a return request',
+          message: `A seller updated the return request for order ${current.order.orderNumber} to ${dto.status.toLowerCase()}.`,
+          href: '/admin',
+        })),
+      });
+      return tx.returnRequest.findUniqueOrThrow({
+        where: { id: returnId }, include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async listAdminReturns(status?: string) {
+    if (status && status !== 'ALL' && !['REQUESTED', 'APPROVED', 'REJECTED', 'IN_TRANSIT', 'RECEIVED', 'EXCHANGE_COMPLETED', 'CLOSED'].includes(status)) {
+      throw new BadRequestException('Invalid return request status filter.');
+    }
+    return this.prisma.returnRequest.findMany({
+      where: status && status !== 'ALL' ? { status: status as any } : {},
+      orderBy: [{ requestedAt: 'desc' }],
+      take: 200,
+      include: {
+        order: {
+          select: {
+            orderNumber: true,
+            customer: { select: { firstName: true, lastName: true, email: true } },
+          },
+        },
+        vendorOrder: { select: { status: true, vendor: { select: { name: true } } } },
+        history: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+  }
+
+  async updateAdminReturn(adminId: string, returnId: string, dto: {
+    status: 'APPROVED' | 'REJECTED' | 'IN_TRANSIT' | 'RECEIVED' | 'EXCHANGE_COMPLETED' | 'CLOSED';
+    note?: string;
+  }) {
+    const note = dto.note?.trim();
+    if (dto.note !== undefined && (!note || note.length < 3 || note.length > 1000)) {
+      throw new BadRequestException('Admin note must contain 3–1000 characters.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const current = await tx.returnRequest.findUnique({
+        where: { id: returnId },
+        include: { order: { select: { orderNumber: true, customerId: true } } },
+      });
+      if (!current) throw new NotFoundException('Return or exchange request not found.');
+      const allowedTransitions: Record<string, string[]> = {
+        REQUESTED: ['APPROVED', 'REJECTED'],
+        APPROVED: ['IN_TRANSIT', 'RECEIVED'],
+        IN_TRANSIT: ['RECEIVED'],
+        RECEIVED: current.requestType === 'EXCHANGE' ? ['EXCHANGE_COMPLETED', 'CLOSED'] : ['CLOSED'],
+        EXCHANGE_COMPLETED: ['CLOSED'],
+        REJECTED: [],
+        CLOSED: [],
+      };
+      if (!allowedTransitions[current.status]?.includes(dto.status)) {
+        throw new ConflictException(`Return request cannot transition from ${current.status} to ${dto.status}.`);
+      }
+      const changed = await tx.returnRequest.updateMany({
+        where: { id: returnId, status: current.status },
+        data: {
+          status: dto.status,
+          ...(note ? { resolutionNote: note } : {}),
+          ...(['REJECTED', 'RECEIVED', 'EXCHANGE_COMPLETED', 'CLOSED'].includes(dto.status) ? { processedAt: new Date() } : {}),
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException('This request changed. Refresh and try again.');
+      await tx.returnRequestHistory.create({
+        data: {
+          returnRequestId: returnId, fromStatus: current.status, toStatus: dto.status,
+          note: note || `Admin updated the request to ${dto.status.toLowerCase()}.`,
+          changedById: adminId, actorRole: 'ADMIN',
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: current.order.customerId, type: 'RETURN_REQUEST',
+          title: `Return or exchange request ${dto.status.toLowerCase()}`,
+          message: `Marketplace support updated your request for order ${current.order.orderNumber} to ${dto.status.toLowerCase()}.`,
+          href: '/account/returns',
+        },
+      });
+      return tx.returnRequest.findUniqueOrThrow({
+        where: { id: returnId }, include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async create(customerId: string, idempotencyKey: string, dto: CreateOrderDto) {
     const scopedKey = `${customerId}:${idempotencyKey}`;
     const existing = await this.prisma.order.findUnique({
