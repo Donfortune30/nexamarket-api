@@ -1168,7 +1168,7 @@ export class OrdersService {
   async getAdminFulfilmentMonitoring(statusInput?: string, limitInput?: string) {
     const status = statusInput?.trim().toUpperCase() || 'ALL';
     const allowedStatuses = [VendorOrderStatus.PENDING, VendorOrderStatus.PROCESSING, VendorOrderStatus.SHIPPED];
-    if (status !== 'ALL' && !allowedStatuses.includes(status as VendorOrderStatus)) {
+    if (status !== 'ALL' && !allowedStatuses.includes(status as (typeof allowedStatuses)[number])) {
       throw new BadRequestException('Fulfilment monitoring supports PENDING, PROCESSING, SHIPPED, or ALL.');
     }
     const limit = Number.parseInt(limitInput || '50', 10);
