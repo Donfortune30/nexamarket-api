@@ -71,3 +71,16 @@ test('seller settlement eligibility requires customer confirmation, no active or
   assert.match(service, /NEXAMARKET_SETTLEMENT_HOLD_HOURS/);
   assert.match(service, /deliveredAt:\s*\{\s*lte:\s*eligibleAfter\s*\}/);
 });
+
+
+test('settlement eligibility visibility is read-only and role-scoped', () => {
+  const controller = read('src/payouts/payouts.controller.ts');
+  const service = read('src/payouts/payouts.service.ts');
+  assert.match(controller, /@Get\('payouts\/eligibility'\)[\s\S]*?@Roles\(UserRole\.VENDOR\)/);
+  assert.match(controller, /@Get\('admin\/payouts\/eligibility'\)[\s\S]*?@Roles\(UserRole\.ADMIN\)/);
+  assert.match(service, /async getEligibility\(userId: string\)/);
+  assert.match(service, /async getAdminEligibility\(\)/);
+  assert.match(service, /availableToRequest/);
+  assert.match(service, /Read-only settlement eligibility overview/);
+  assert.match(service, /This list includes only customer-confirmed delivered shipments/);
+});
