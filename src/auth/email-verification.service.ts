@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException, Injectable
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { sendNexaMail } from './nexamail.client';
 
 @Injectable()
 export class EmailVerificationService {
@@ -14,55 +15,10 @@ export class EmailVerificationService {
   }
 
   private async sendVerificationEmail(to: string, code: string) {
-    const from = this.config.get<string>('EMAIL_FROM');
-    const configuredFromName = this.config.get<string>('EMAIL_FROM_NAME');
-    const senderMatch = from?.match(/^(.*?)<([^<>]+)>$/);
-    const fromName = configuredFromName || senderMatch?.[1].trim().replace(/^['\"]|['\"]$/g, '') || 'NexaMarket';
-    const fromEmail = senderMatch ? senderMatch[2].trim() : from?.trim();
     const subject = 'Verify your NexaMarket email address';
     const text = 'Your NexaMarket verification code is ' + code + '. It expires in 10 minutes. If you did not request this code, you can ignore this email.';
     const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#172033"><h2>Verify your NexaMarket email</h2><p>Use this one-time code to verify your registered email address:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f2f5f9;border-radius:12px;text-align:center">' + code + '</div><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p></div>';
-    const mailjetApiKey = this.config.get<string>('MAILJET_API_KEY');
-    const mailjetSecretKey = this.config.get<string>('MAILJET_SECRET_KEY');
-    const resendApiKey = this.config.get<string>('RESEND_API_KEY');
-
-    if (!from) throw new Error('Email sender is not configured.');
-
-    if (mailjetApiKey && mailjetSecretKey) {
-      const response = await fetch('https://api.mailjet.com/v3.1/send', {
-        method: 'POST',
-        headers: {
-          Authorization: 'Basic ' + Buffer.from(mailjetApiKey + ':' + mailjetSecretKey).toString('base64'),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          Messages: [{
-            From: { Email: fromEmail, Name: fromName },
-            To: [{ Email: to }],
-            Subject: subject,
-            TextPart: text,
-            HTMLPart: html,
-          }],
-        }),
-      });
-      const result = await response.json().catch(() => ({})) as { Messages?: Array<{ Status?: string }> };
-      if (!response.ok || result.Messages?.[0]?.Status !== 'success') {
-        throw new Error('Mailjet rejected the verification email (HTTP ' + response.status + ').');
-      }
-      return;
-    }
-
-    if (resendApiKey) {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + resendApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to: [to], subject, text, html }),
-      });
-      if (!response.ok) throw new Error('Resend rejected the verification email (HTTP ' + response.status + ').');
-      return;
-    }
-
-    throw new Error('No email provider credentials are configured.');
+    await sendNexaMail(this.config, { to, subject, text, html, tag: 'email-verification' });
   }
 
   async request(userId: string) {
@@ -76,9 +32,7 @@ export class EmailVerificationService {
     if (user.emailVerificationRequestedAt && now.getTime() - user.emailVerificationRequestedAt.getTime() < 60_000) {
       throw new ConflictException('A verification code was sent recently. Check your inbox before requesting another.');
     }
-    const hasMailjet = !!this.config.get<string>('MAILJET_API_KEY') && !!this.config.get<string>('MAILJET_SECRET_KEY');
-    const hasResend = !!this.config.get<string>('RESEND_API_KEY');
-    if (!this.config.get<string>('EMAIL_FROM') || (!hasMailjet && !hasResend)) {
+    if (!this.config.get<string>('NEXAMAIL_API_URL') || !this.config.get<string>('NEXAMAIL_API_KEY') || !this.config.get<string>('EMAIL_FROM')) {
       throw new BadGatewayException('Email delivery is not configured yet. Please contact marketplace support.');
     }
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
