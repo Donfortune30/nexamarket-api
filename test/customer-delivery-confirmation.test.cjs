@@ -4,7 +4,7 @@ const { ConflictException, NotFoundException } = require('@nestjs/common');
 const { CustomerDeliveryConfirmationService } = require('../dist/orders/customer-delivery-confirmation.service');
 
 function harness({ shipment = { id: 'shipment-1', status: 'DELIVERED', order: { id: 'order-1', customerId: 'customer-1' } }, previous = null, activeCase = null } = {}) {
-  const writes = { history: [], notifications: [] };
+  const writes = { history: [], notifications: [], rewards: [] };
   const tx = {
     vendorOrder: {
       findFirst: async () => shipment,
@@ -18,7 +18,8 @@ function harness({ shipment = { id: 'shipment-1', status: 'DELIVERED', order: { 
     notification: { create: async ({ data }) => { writes.notifications.push(data); } },
   };
   const prisma = { $transaction: async (callback, options) => { assert.equal(options.isolationLevel, 'Serializable'); return callback(tx); } };
-  return { service: new CustomerDeliveryConfirmationService(prisma), writes };
+  const rewards = { awardForCompletedOrder: async (transaction, orderId) => { writes.rewards.push({ transaction, orderId }); } };
+  return { service: new CustomerDeliveryConfirmationService(prisma, rewards), writes };
 }
 
 test('customer confirms only their delivered shipment and creates an auditable event', async () => {
@@ -30,6 +31,8 @@ test('customer confirms only their delivered shipment and creates an auditable e
   assert.equal(writes.history[0].toStatus, 'DELIVERED');
   assert.equal(writes.history[0].actorRole, 'CUSTOMER');
   assert.equal(writes.notifications.length, 1);
+  assert.equal(writes.rewards.length, 1);
+  assert.equal(writes.rewards[0].orderId, 'order-1');
 });
 
 test('customer cannot confirm a shipment that is not delivered', async () => {
@@ -54,4 +57,5 @@ test('repeat confirmation is idempotent and does not duplicate history or notifi
   assert.equal(result.alreadyConfirmed, true);
   assert.equal(writes.history.length, 0);
   assert.equal(writes.notifications.length, 0);
+  assert.equal(writes.rewards.length, 0);
 });
