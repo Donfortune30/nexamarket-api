@@ -22,6 +22,7 @@ test('NexaMail maps legacy Postal status webhook events', () => {
   assert.equal(postalEventStatus({status:'Delayed'}), 'delayed');
   assert.equal(postalEventStatus({status:'Failed'}), 'failed');
   assert.equal(postalEventStatus({type:'MessageBounced'}), 'failed');
+  assert.equal(postalEventStatus({type:'MessageDeliveryFailed'}), 'failed');
   assert.equal(postalEventStatus({type:'MessageHeld'}), 'held');
   assert.equal(postalEventStatus({type:'MessageLoaded'}), null);
 });
