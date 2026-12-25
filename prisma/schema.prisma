@@ -175,7 +175,7 @@ model User {
   emailVerifiedAt DateTime?
   referralCode String? @unique
   referredById String?
-  referrer User? @relation("UserReferrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referredBy User? @relation("UserReferrals", fields: [referredById], references: [id], onDelete: SetNull)
   referrals User[] @relation("UserReferrals")
   rewardEntries RewardLedgerEntry[]
   emailVerificationRequestedAt DateTime?
