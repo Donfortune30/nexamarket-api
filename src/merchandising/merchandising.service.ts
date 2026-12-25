@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ProductStatus, VendorStatus, Prisma, OrderStatus } from '@prisma/client';
+import { ProductStatus, VendorStatus, Prisma, OrderStatus, PaymentStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -68,7 +68,7 @@ export class MerchandisingService {
 
   async listRecommendations(customerId: string) {
     const purchaseLines = await this.prisma.orderItem.findMany({
-      where: { order: { customerId, status: { in: [OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED] } } },
+      where: { order: { customerId, status: { in: [OrderStatus.PAID, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED] }, payment: { is: { status: PaymentStatus.SUCCESS } } } },
       select: { productId: true, product: { select: { categoryId: true } } },
       take: 500,
     });
@@ -92,7 +92,7 @@ export class MerchandisingService {
       const popular = await this.prisma.orderItem.groupBy({
         by: ['productId'],
         where: {
-          order: { customerId: { not: customerId }, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] } },
+          order: { customerId: { not: customerId }, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] }, payment: { is: { status: PaymentStatus.SUCCESS } } },
           product: { status: ProductStatus.ACTIVE, stock: { gt: 0 }, OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }], vendor: { status: VendorStatus.APPROVED } },
           ...(purchasedIds.length ? { productId: { notIn: purchasedIds } } : {}),
         },
