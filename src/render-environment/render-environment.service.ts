@@ -5,8 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 
 const RENDER_SERVICES = [
   { id: 'srv-dcii1nuk1f9s73b3hb10', name: 'NexaMarket API', kind: 'API' },
-  { id: 'srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Admin Console', kind: 'Admin' },
-  { id: 'srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Storefront', kind: 'Web' },
+  { id: 'srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Admin Console', kind: 'Admin' },
+  { id: 'srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Storefront', kind: 'Web' },
 ] as const;
 
 @Injectable()
@@ -69,7 +69,11 @@ export class RenderEnvironmentService {
       headers: { Authorization: 'Bearer ' + clean, Accept: 'application/json' },
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw new BadRequestException('Render could not validate this API key. Check its workspace and permissions.');
+    if (!response.ok) {
+      if (response.status === 401) throw new BadRequestException('Render rejected this API key (401). Create a new, active API key and try again.');
+      if (response.status === 403) throw new BadRequestException('Render denied access (403). Create the key in the NexaMarket workspace and grant Services: Read permission.');
+      throw new BadRequestException('Render API key validation failed (' + response.status + '). Check the key and workspace, then try again.');
+    }
     await this.prisma.$executeRaw`INSERT INTO admin_render_integrations (id, token_ciphertext, updated_by_id, updated_at) VALUES ('render', ${this.encrypt(clean)}, ${adminId}, NOW()) ON CONFLICT (id) DO UPDATE SET token_ciphertext = EXCLUDED.token_ciphertext, updated_by_id = EXCLUDED.updated_by_id, updated_at = NOW()`;
     await this.audit(adminId, 'RENDER_API_KEY_CONNECTED', null, null);
     return { connected: true, message: 'Render connection secured.' };
