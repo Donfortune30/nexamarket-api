@@ -5,7 +5,8 @@ const { EmailVerificationService } = require('../dist/auth/email-verification.se
 
 const baseConfig = {
   JWT_SECRET: 'x'.repeat(40),
-  RESEND_API_KEY: 're_test_key',
+  NEXAMAIL_API_URL: 'https://nexamail.example.com',
+  NEXAMAIL_API_KEY: 'nexamail-test-key',
   EMAIL_FROM: 'verified@example.com',
   EMAIL_FROM_NAME: 'NexaMarket',
 };
@@ -26,42 +27,37 @@ function makePrisma(overrides = {}) {
   };
 }
 
-test('email verification uses Mailjet when both Mailjet credentials are configured', async () => {
+test('email verification submits OTP through NexaMail', async () => {
   let sent;
   const previousFetch = global.fetch;
   global.fetch = async (url, init) => {
     sent = { url, headers: init.headers, body: JSON.parse(init.body) };
-    return { ok: true, status: 200, json: async () => ({ Messages: [{ Status: 'success' }] }) };
-  };
-  const mailjetConfig = { get: key => ({
-    ...baseConfig,
-    MAILJET_API_KEY: 'mailjet-public-key',
-    MAILJET_SECRET_KEY: 'mailjet-secret-key',
-  })[key] };
-  try {
-    const result = await new EmailVerificationService(makePrisma(), mailjetConfig).request('user-1');
-    assert.equal(result.sent, true);
-    assert.equal(sent.url, 'https://api.mailjet.com/v3.1/send');
-    assert.equal(sent.body.Messages[0].From.Email, 'verified@example.com');
-    assert.equal(sent.body.Messages[0].From.Name, 'NexaMarket');
-    assert.deepEqual(sent.body.Messages[0].To, [{ Email: 'seller@example.com' }]);
-    assert.match(sent.body.Messages[0].TextPart, /\d{6}/);
-    assert.match(sent.headers.Authorization, /^Basic /);
-  } finally { global.fetch = previousFetch; }
-});
-
-test('email verification retains Resend as fallback when Mailjet is not configured', async () => {
-  let sent;
-  const previousFetch = global.fetch;
-  global.fetch = async (url, init) => {
-    sent = { url, body: JSON.parse(init.body) };
-    return { ok: true, status: 200, json: async () => ({ id: 'email-1' }) };
+    return { status: 202 };
   };
   try {
     const result = await new EmailVerificationService(makePrisma(), config).request('user-1');
     assert.equal(result.sent, true);
-    assert.equal(sent.url, 'https://api.resend.com/emails');
-    assert.deepEqual(sent.body.to, ['seller@example.com']);
+    assert.equal(sent.url, 'https://nexamail.example.com/v1/messages');
+    assert.equal(sent.headers.Authorization, 'Bearer nexamail-test-key');
+    assert.equal(sent.body.from, 'NexaMarket <verified@example.com>');
+    assert.equal(sent.body.to, 'seller@example.com');
+    assert.equal(sent.body.tag, 'email-verification');
+    assert.match(sent.body.text, /\d{6}/);
+    assert.match(sent.body.html, /\d{6}/);
+  } finally { global.fetch = previousFetch; }
+});
+
+test('email verification uses only NexaMail and accepts a queued response', async () => {
+  let sent;
+  const previousFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    sent = { url, body: JSON.parse(init.body) };
+    return { status: 202 };
+  };
+  try {
+    const result = await new EmailVerificationService(makePrisma(), config).request('user-1');
+    assert.equal(result.sent, true);
+    assert.equal(sent.body.tag, 'email-verification');
   } finally { global.fetch = previousFetch; }
 });
 
@@ -82,7 +78,7 @@ test('failed provider delivery removes the unusable token and reports a delivery
   global.fetch = async () => ({ ok: false, status: 401, json: async () => ({ ErrorMessage: 'Rejected' }) });
   try {
     await assert.rejects(new EmailVerificationService(prisma, {
-      get: key => ({ ...baseConfig, MAILJET_API_KEY: 'key', MAILJET_SECRET_KEY: 'secret' })[key],
+      get: key => baseConfig[key],
     }).request('user-1'), error => error instanceof BadGatewayException);
     assert.equal(deleted, true);
   } finally { global.fetch = previousFetch; }

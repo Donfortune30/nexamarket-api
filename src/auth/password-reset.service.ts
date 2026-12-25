@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes } from 'node:crypto';
 import { hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
+import { sendNexaMail } from './nexamail.client';
 
 @Injectable()
 export class PasswordResetService {
@@ -16,40 +17,12 @@ export class PasswordResetService {
   }
 
   private async sendResetEmail(to: string, token: string) {
-    const from = this.config.get<string>('EMAIL_FROM');
-    if (!from) throw new Error('Email sender is not configured.');
     const base = (this.config.get<string>('WEB_ORIGIN') || 'https://nexamarket-web.onrender.com').split(',')[0].trim().replace(/\/$/, '');
     const link = base + '/reset-password?token=' + encodeURIComponent(token);
     const subject = 'Reset your NexaMarket password';
     const text = 'We received a request to reset your NexaMarket password. Open this secure link within 30 minutes: ' + link + '. If you did not request this, ignore this email.';
     const html = '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#172033"><h2>Reset your NexaMarket password</h2><p>Use the button below to choose a new password. This link expires in 30 minutes and can only be used once.</p><p><a href="' + link + '" style="display:inline-block;background:#173f76;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px">Reset password</a></p><p>If the button does not work, copy this link:</p><p style="word-break:break-all">' + link + '</p><p>If you did not request a reset, ignore this email. Your current password will remain unchanged.</p></div>';
-    const key = this.config.get<string>('MAILJET_API_KEY');
-    const secret = this.config.get<string>('MAILJET_SECRET_KEY');
-    const resend = this.config.get<string>('RESEND_API_KEY');
-    const senderMatch = from.match(/^(.*?)<([^<>]+)>$/);
-    const fromName = this.config.get<string>('EMAIL_FROM_NAME') || senderMatch?.[1].trim().replace(/^['"]|['"]$/g, '') || 'NexaMarket';
-    const fromEmail = senderMatch ? senderMatch[2].trim() : from.trim();
-    if (key && secret) {
-      try {
-        const response = await fetch('https://api.mailjet.com/v3.1/send', {
-          method: 'POST',
-          headers: { Authorization: 'Basic ' + Buffer.from(key + ':' + secret).toString('base64'), 'Content-Type': 'application/json' },
-          body: JSON.stringify({ Messages: [{ From: { Email: fromEmail, Name: fromName }, To: [{ Email: to }], Subject: subject, TextPart: text, HTMLPart: html }] }),
-        });
-        const result = await response.json().catch(() => ({})) as { Messages?: Array<{ Status?: string }> };
-        if (response.ok && result.Messages?.[0]?.Status === 'success') return;
-      } catch {
-        // Continue to the configured secondary provider.
-      }
-    }
-    if (resend) {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + resend, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to: [to], subject, text, html }),
-      });
-      if (response.ok) return;
-    }
-    throw new Error('No configured email provider accepted the password reset email.');
+    await sendNexaMail(this.config, { to, subject, text, html, tag: 'password-reset' });
   }
 
   async request(emailValue: string) {
