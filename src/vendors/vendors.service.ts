@@ -167,7 +167,14 @@ export class VendorsService {
       throw new ForbiddenException('Your seller account must be approved to view operations metrics.');
     }
 
-    const [productCount, activeProductCount, lowStockProductCount, outOfStockProductCount, orderStatuses, paidSales] = await Promise.all([
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const currentPeriodStart = new Date(today);
+    currentPeriodStart.setDate(currentPeriodStart.getDate() - 29);
+    const previousPeriodStart = new Date(currentPeriodStart);
+    previousPeriodStart.setDate(previousPeriodStart.getDate() - 30);
+
+    const [productCount, activeProductCount, lowStockProductCount, outOfStockProductCount, orderStatuses, paidSales, trendOrders] = await Promise.all([
       this.prisma.product.count({ where: { vendorId: vendor.id } }),
       this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE } }),
       this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE, stock: { gt: 0, lte: 5 } } }),
@@ -188,7 +195,41 @@ export class VendorsService {
         _sum: { subtotal: true },
         _count: { _all: true },
       }),
+      this.prisma.vendorOrder.findMany({
+        where: {
+          vendorId: vendor.id,
+          createdAt: { gte: previousPeriodStart },
+          order: {
+            status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+            payment: { is: { status: 'SUCCESS' } },
+          },
+        },
+        select: { createdAt: true, subtotal: true },
+      }),
     ]);
+
+    const dailySales = new Map<string, number>();
+    let currentPeriodGross = 0;
+    let previousPeriodGross = 0;
+    for (const sale of trendOrders) {
+      const amount = Number(sale.subtotal ?? 0);
+      if (sale.createdAt >= currentPeriodStart) {
+        currentPeriodGross += amount;
+        const day = sale.createdAt.toISOString().slice(0, 10);
+        dailySales.set(day, (dailySales.get(day) ?? 0) + amount);
+      } else {
+        previousPeriodGross += amount;
+      }
+    }
+    const salesTrend = Array.from({ length: 30 }, (_, index) => {
+      const day = new Date(currentPeriodStart);
+      day.setDate(currentPeriodStart.getDate() + index);
+      const date = day.toISOString().slice(0, 10);
+      return { date, amount: Number((dailySales.get(date) ?? 0).toFixed(2)) };
+    });
+    const salesChangePercent = previousPeriodGross > 0
+      ? Number((((currentPeriodGross - previousPeriodGross) / previousPeriodGross) * 100).toFixed(1))
+      : null;
 
     const fulfilment = { PENDING: 0, PROCESSING: 0, SHIPPED: 0, DELIVERED: 0, CANCELLED: 0 };
     for (const group of orderStatuses) {
@@ -207,6 +248,13 @@ export class VendorsService {
       orders: fulfilment,
       paidOrders: paidSales._count._all,
       grossPaidOrderValue: Number(paidSales._sum.subtotal ?? 0),
+      salesPerformance: {
+        periodDays: 30,
+        currentPeriodGross: Number(currentPeriodGross.toFixed(2)),
+        previousPeriodGross: Number(previousPeriodGross.toFixed(2)),
+        changePercent: salesChangePercent,
+        dailyGross: salesTrend,
+      },
       currency: 'NGN',
       revenueNote: 'Gross value of orders with confirmed successful payment. This is not a payout or settlement balance.',
     };
