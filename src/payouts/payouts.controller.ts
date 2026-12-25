@@ -32,6 +32,18 @@ export class PayoutsController {
     return this.payouts.getSummary(req.user.id);
   }
 
+  @Get('payouts/eligibility')
+  @Roles(UserRole.VENDOR)
+  eligibility(@Req() req: AuthRequest) {
+    return this.payouts.getEligibility(req.user.id);
+  }
+
+  @Get('admin/payouts/eligibility')
+  @Roles(UserRole.ADMIN)
+  adminEligibility() {
+    return this.payouts.getAdminEligibility();
+  }
+
   @Get('payouts')
   @Roles(UserRole.VENDOR)
   listMine(@Req() req: AuthRequest) {
