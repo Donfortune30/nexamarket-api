@@ -153,13 +153,30 @@ export class PayoutsService {
     excludeRequestId?: string,
     provider?: PaymentMethod,
   ) {
+    const configuredHoldHours = Number(process.env.NEXAMARKET_SETTLEMENT_HOLD_HOURS ?? 48);
+    const holdHours = Number.isFinite(configuredHoldHours) && configuredHoldHours >= 0
+      ? configuredHoldHours
+      : 48;
+    const eligibleAfter = new Date(Date.now() - holdHours * 60 * 60 * 1000);
     const groups = await db.vendorOrder.findMany({
       where: {
         vendorId,
         status: VendorOrderStatus.DELIVERED,
+        deliveredAt: { lte: eligibleAfter },
+        // Settlement is released only after the customer confirms receipt.
+        statusHistory: {
+          some: {
+            actorRole: 'CUSTOMER',
+            note: 'Customer confirmed receipt of this shipment.',
+          },
+        },
         order: {
           is: {
             status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+            // Any open or in-review issue pauses settlement for every shipment on the order.
+            operationalCases: {
+              none: { status: { in: ['OPEN', 'IN_REVIEW'] } },
+            },
             payment: {
               is: {
                 status: PaymentStatus.SUCCESS,
@@ -261,7 +278,7 @@ export class PayoutsService {
       } : null,
       openRequests: pending,
       recentRequests: recent,
-      note: 'Only delivered orders with confirmed Paystack or bank-transfer payments and posted seller credits are eligible. Cash-on-delivery orders are excluded. Requested and approved payouts reserve funds until rejected or paid.',
+      note: `Only customer-confirmed deliveries with successful Paystack or bank-transfer payments, posted seller credits, no active order issue, and a ${holdHours}-hour post-delivery hold are eligible. Cash-on-delivery orders are excluded. Requested and approved payouts reserve funds until rejected or paid.`,
     };
   }
 
