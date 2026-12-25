@@ -20,6 +20,8 @@ test('reward ledger is idempotent and only awards for successful, non-terminal N
   assert.match(service, /OrderStatus\.REFUNDED/);
   assert.match(service, /skipDuplicates: true/);
   assert.match(service, /order:\$\{order\.id\}:earn/);
+  assert.match(service, /vendorOrders\.some\(shipment => shipment\.status !== 'DELIVERED'\)/);
+  assert.match(service, /order\.returnRequests\.length > 0/);
 });
 
 test('referral bonuses are one-time per referred customer and program-controlled', () => {
@@ -41,6 +43,8 @@ test('rewards module is wired to the API and payment confirmation paths', () => 
   const payments = read('src/payments/payments.module.ts');
   const service = read('src/payments/payments.service.ts');
   assert.match(app, /RewardsModule/);
+  const delivery = read('src/orders/customer-delivery-confirmation.service.ts');
+  assert.match(delivery, /awardForCompletedOrder/);
   assert.match(payments, /RewardsModule/);
   assert.match(service, /awardForPaidOrder/);
 });
