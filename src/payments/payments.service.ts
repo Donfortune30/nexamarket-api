@@ -722,7 +722,7 @@ export class PaymentsService {
     return this.prisma.$transaction(async tx => {
       const refund = await tx.refundRequest.findUnique({
         where: { id: refundId },
-        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, vendorOrders: { select: { id: true, vendorId: true, subtotal: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
+        include: { payment: { include: { order: { select: { id: true, orderNumber: true, customerId: true, status: true, pointsRedeemed: true, vendorOrders: { select: { id: true, vendorId: true, subtotal: true, status: true, items: { select: { productId: true, quantity: true, flashSaleItemId: true } } } } } } } } },
       });
       if (!refund) throw new NotFoundException('Refund request not found.');
       const vendorOrders = refund.payment.order.vendorOrders || [];
@@ -862,6 +862,19 @@ export class PaymentsService {
               });
             }
           }
+        }
+
+        if (refund.payment.order.pointsRedeemed > 0) {
+          await tx.rewardLedgerEntry.createMany({
+            data: [{
+              userId: refund.payment.order.customerId,
+              pointsDelta: refund.payment.order.pointsRedeemed,
+              entryType: 'CHECKOUT_REDEMPTION_REVERSAL',
+              sourceKey: 'order:' + refund.payment.orderId + ':redeem-reversal',
+              description: 'Returned ' + refund.payment.order.pointsRedeemed.toLocaleString() + ' loyalty points after the order refund.',
+            }],
+            skipDuplicates: true,
+          });
         }
 
         // Preserve CANCELLED as the order lifecycle outcome for late-settled
