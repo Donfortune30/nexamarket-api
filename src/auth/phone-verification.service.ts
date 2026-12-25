@@ -69,7 +69,7 @@ export class PhoneVerificationService {
       throw new ServiceUnavailableException('SMS delivery is temporarily unavailable. Please try again.');
     }
     if (!response.ok) throw new ServiceUnavailableException('SMS delivery failed. Please try again shortly.');
-    const result = await response.json().catch(() => ({})) as { message_id?: string; code?: string; message?: string };
+    const result = await response.json().catch(() => ({})) as { message_id?: string; code?: string | number; message?: string };
     if (!result.message_id && result.code !== 'ok' && result.code !== 200) {
       throw new ServiceUnavailableException('SMS delivery could not be confirmed. Please try again.');
     }
