@@ -15,6 +15,7 @@ test('seller dashboard excludes cancelled and refunded orders from gross paid sa
         aggregateArgs = args;
         return { _sum: { subtotal: '12500.00' }, _count: { _all: 2 } };
       },
+      findMany: async () => [],
     },
   };
   const result = await new VendorsService(prisma).getDashboard('seller-1');
@@ -247,4 +248,40 @@ test('public store reputation reports no fabricated rating when verified reviews
     deliveredOrderCount: 0,
     businessVerified: false,
   });
+});
+
+
+test('seller dashboard returns a 30-day paid sales trend and prior-period comparison', async () => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const prior = new Date(today);
+  prior.setDate(prior.getDate() - 35);
+  let trendQuery;
+  const prisma = {
+    vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
+    product: { count: async () => 0 },
+    vendorOrder: {
+      groupBy: async () => [],
+      aggregate: async () => ({ _sum: { subtotal: '300.00' }, _count: { _all: 2 } }),
+      findMany: async args => {
+        trendQuery = args;
+        return [
+          { createdAt: yesterday, subtotal: '200.00' },
+          { createdAt: prior, subtotal: '100.00' },
+        ];
+      },
+    },
+  };
+  const result = await new VendorsService(prisma).getDashboard('seller-1');
+  assert.equal(trendQuery.where.vendorId, 'vendor-1');
+  assert.deepEqual(trendQuery.where.order.status, { notIn: ['CANCELLED', 'REFUNDED'] });
+  assert.deepEqual(trendQuery.where.order.payment, { is: { status: 'SUCCESS' } });
+  assert.equal(result.salesPerformance.periodDays, 30);
+  assert.equal(result.salesPerformance.currentPeriodGross, 200);
+  assert.equal(result.salesPerformance.previousPeriodGross, 100);
+  assert.equal(result.salesPerformance.changePercent, 100);
+  assert.equal(result.salesPerformance.dailyGross.length, 30);
+  assert.equal(result.salesPerformance.dailyGross.find(day => day.date === yesterday.toISOString().slice(0, 10)).amount, 200);
 });
