@@ -9,7 +9,7 @@ ALTER TABLE admin_render_integrations FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS admin_render_environment_audit (
   id bigserial PRIMARY KEY,
-  admin_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  admin_id text NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT,
   action varchar(60) NOT NULL,
   service_id varchar(80),
   variable_key varchar(100),
