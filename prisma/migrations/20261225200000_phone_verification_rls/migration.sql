@@ -1,0 +1,1 @@
+ALTER TABLE "PhoneVerificationChallenge" ENABLE ROW LEVEL SECURITY;

@@ -32,3 +32,12 @@ Configure `ADMIN_MFA_ENCRYPTION_KEY` in the API runtime before administrator enr
 - Use the Paystack test dashboard and test credentials for sandbox verification. No real funds move in test mode.
 - Live processing requires an explicit `PAYSTACK_MODE=live` setting and a matching `sk_live_` secret. Do not enable live mode until business configuration, administrator MFA enrollment, and launch checks are complete.
 - The API launch-readiness report distinguishes sandbox configuration from live payment readiness. Secret values are never returned by the report.
+
+
+## Phone number verification
+
+Phone number format and numbering-plan checks use Numverify when `NUMVERIFY_ACCESS_KEY` is configured. Numverify validates number metadata; it does not prove that the customer controls the number. The API therefore sends a separate one-time code through Termii SMS and only marks the number verified after the customer confirms that code.
+
+Configure `TERMII_API_KEY` and an approved `TERMII_SENDER_ID` to enable SMS delivery. `NUMVERIFY_ACCESS_KEY` and `NUMVERIFY_API_URL` are optional; without a Numverify key, the API still enforces strict E.164 formatting. Set `PHONE_OTP_SECRET` to a dedicated random secret, or the API falls back to `JWT_SECRET`. Keep all provider keys on the server and never expose them to the browser or Android client.
+
+Codes expire after 10 minutes, have a 60-second resend cooldown and a maximum of five confirmation attempts. Only a keyed HMAC digest is stored. Phone verification send, failure and success events are recorded in the authentication audit log.
