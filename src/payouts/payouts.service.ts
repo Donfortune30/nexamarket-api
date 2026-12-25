@@ -278,7 +278,7 @@ export class PayoutsService {
       } : null,
       openRequests: pending,
       recentRequests: recent,
-      note: `Only customer-confirmed deliveries with successful Paystack or bank-transfer payments, posted seller credits, no active order issue, and a ${holdHours}-hour post-delivery hold are eligible. Cash-on-delivery orders are excluded. Requested and approved payouts reserve funds until rejected or paid.`,
+      note: 'Only customer-confirmed deliveries with successful Paystack or bank-transfer payments, posted seller credits, no active order issue, and the configured post-delivery hold period are eligible. Cash-on-delivery orders are excluded. Requested and approved payouts reserve funds until rejected or paid.',
     };
   }
 
