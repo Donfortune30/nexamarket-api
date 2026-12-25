@@ -101,11 +101,20 @@ test('stale account status updates are rejected without writing audit history', 
   assert.equal(historyWrites,0);
 });
 
-test('customer registration summary counts only customer-role accounts', async () => {
+test('registration summary reports customers and sellers separately', async () => {
+  const calls = [];
+  const service = new UsersService({ user: { count: async value => { calls.push(value); return value.where.role === 'CUSTOMER' ? 42 : 13; } } });
+  assert.deepEqual(await service.customerRegistrationSummary(), { total: 42, sellersTotal: 13 });
+  assert.deepEqual(calls, [{ where: { role: 'CUSTOMER' } }, { where: { role: 'VENDOR' } }]);
+});
+
+test('admin account list can filter customers and sellers independently', async () => {
   let args;
-  const service = new UsersService({ user: { count: async value => { args=value; return 42; } } });
-  assert.deepEqual(await service.customerRegistrationSummary(), { total: 42 });
-  assert.deepEqual(args, { where: { role: 'CUSTOMER' } });
+  const prisma = { $transaction: async calls => Promise.all(calls), user: {
+    findMany: async value => { args=value; return []; }, count: async () => 0,
+  }};
+  await new UsersService(prisma).listCustomers(undefined, undefined, '1', 'VENDOR');
+  assert.equal(args.where.role, 'VENDOR');
 });
 
 test('admin customer password reset sends a one-time expiring link without storing the raw token', async () => {
