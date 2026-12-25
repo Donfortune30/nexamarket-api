@@ -1,0 +1,17 @@
+{
+  "name": "nexamail",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NexaMarket-owned transactional email API and Postal delivery worker",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
