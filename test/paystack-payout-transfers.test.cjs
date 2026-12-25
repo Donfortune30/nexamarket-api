@@ -61,3 +61,13 @@ test('Paystack bank verification and transfers require explicit live mode', () =
   assert.match(service, /mode !== 'live'/);
   assert.match(service, /matching live secret is explicitly configured/);
 });
+
+
+test('seller settlement eligibility requires customer confirmation, no active order issues, and a configurable hold', () => {
+  const service = read('src/payouts/payouts.service.ts');
+  assert.match(service, /statusHistory:\s*\{\s*some:\s*\{\s*actorRole: 'CUSTOMER'/);
+  assert.match(service, /Customer confirmed receipt of this shipment\./);
+  assert.match(service, /operationalCases:\s*\{\s*none:\s*\{\s*status:\s*\{\s*in:\s*\['OPEN', 'IN_REVIEW'\]/);
+  assert.match(service, /NEXAMARKET_SETTLEMENT_HOLD_HOURS/);
+  assert.match(service, /deliveredAt:\s*\{\s*lte:\s*eligibleAfter\s*\}/);
+});
