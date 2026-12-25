@@ -94,7 +94,7 @@ export class OrdersService {
       where: { order: { is: { vendorOrders: { some: { vendorId: vendor.id } } } } },
       orderBy: { createdAt: 'desc' },
       include: {
-        history: { orderBy: { createdAt: 'asc' } },
+        history: { where: { OR: [{ changedById: userId }, { note: { startsWith: 'Customer submitted an order issue.' } }] }, orderBy: { createdAt: 'asc' } },
         order: { select: {
           orderNumber: true, status: true,
           vendorOrders: { where: { vendorId: vendor.id }, select: { id: true, status: true } },
@@ -157,7 +157,7 @@ export class OrdersService {
     return this.prisma.orderOperationalCase.findMany({
       where: { orderId, createdById: customerId },
       orderBy: { createdAt: 'desc' },
-      include: { history: { orderBy: { createdAt: 'asc' } } },
+      include: { history: { where: { OR: [{ changedById: customerId }, { note: { startsWith: 'Seller response:' } }] }, orderBy: { createdAt: 'asc' } } },
     });
   }
 
