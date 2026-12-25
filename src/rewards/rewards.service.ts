@@ -85,16 +85,17 @@ export class RewardsService {
     });
   }
 
-  async awardForPaidOrder(tx: Prisma.TransactionClient, orderId: string) {
+  async awardForCompletedOrder(tx: Prisma.TransactionClient, orderId: string) {
     const [order, program] = await Promise.all([
       tx.order.findUnique({
         where: { id: orderId },
-        select: { id: true, customerId: true, subtotal: true, currency: true, status: true, payment: { select: { status: true } } },
+        select: { id: true, customerId: true, subtotal: true, currency: true, status: true, payment: { select: { status: true } }, vendorOrders: { select: { status: true } }, returnRequests: { where: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT', 'RECEIVED'] } }, select: { id: true }, take: 1 } },
       }),
       tx.rewardProgram.findUnique({ where: { id: 'default' } }),
     ]);
     if (!order || !program?.isActive || order.currency !== 'NGN' || order.payment?.status !== PaymentStatus.SUCCESS ||
-        order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REFUNDED) return;
+        order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REFUNDED ||
+        order.vendorOrders.length === 0 || order.vendorOrders.some(shipment => shipment.status !== 'DELIVERED') || order.returnRequests.length > 0) return;
     const orderPoints = Math.floor(Number(order.subtotal) / 100) * program.pointsPerHundredNaira;
     if (orderPoints > 0) {
       await tx.rewardLedgerEntry.createMany({
