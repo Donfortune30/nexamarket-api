@@ -3,11 +3,12 @@ import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus, VendorLedgerEntryType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { notifyBackInStockSubscribers } from '../products/back-in-stock.util';
+import { RewardsService } from '../rewards/rewards.service';
 
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly rewards: RewardsService) {}
 
   private get secret() {
     const key = process.env.PAYSTACK_SECRET_KEY;
@@ -566,6 +567,7 @@ export class PaymentsService {
         if (orderChanged.count !== 1) throw new ConflictException('The order is no longer awaiting payment. Manual settlement was not applied.');
       }
       await this.postSettlementLedgerEntries(tx, payment, payment.order);
+      await this.rewards.awardForPaidOrder(tx, payment.orderId);
       await tx.notification.create({ data: {
         userId: payment.order.customerId, type: 'PAYMENT_SUCCESS',
         title: 'Payment confirmed', message: `Payment for order ${payment.order.orderNumber} has been confirmed.`,
@@ -972,7 +974,10 @@ export class PaymentsService {
         });
       }
 
-      if (!cancelled) await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
+      if (!cancelled) {
+        await this.postSettlementLedgerEntries(tx, payment, payment.order, reconciledById);
+        await this.rewards.awardForPaidOrder(tx, payment.orderId);
+      }
 
       await tx.notification.create({ data: {
         userId: payment.order.customerId,
