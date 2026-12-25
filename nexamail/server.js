@@ -1,7 +1,7 @@
 'use strict';
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { Pool } = require('pg');
+let Pool;
 
 const PORT = Number(process.env.PORT || 10000);
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -12,7 +12,7 @@ const NEXAMAIL_WEBHOOK_SECRET = process.env.NEXAMAIL_WEBHOOK_SECRET;
 const NEXAMAIL_ADMIN_KEY = process.env.NEXAMAIL_ADMIN_KEY;
 const DEFAULT_FROM = process.env.EMAIL_FROM;
 const DEFAULT_FROM_NAME = process.env.EMAIL_FROM_NAME || 'NexaMarket';
-const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false }, max: 5 }) : null;
+let pool = null;
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const safeEqual = (a,b) => { if (!a || !b) return false; const x=Buffer.from(a), y=Buffer.from(b); return x.length===y.length && crypto.timingSafeEqual(x,y); };
 const json = (res,status,data) => { res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}); res.end(JSON.stringify(data)); };
@@ -85,6 +85,6 @@ async function handle(req,res) {
   if(req.method==='GET' && url.pathname==='/admin') { if(!NEXAMAIL_ADMIN_KEY || !authorized(req,NEXAMAIL_ADMIN_KEY)) return json(res,401,{error:'unauthorized'}); const q=await pool.query("SELECT status,count(*)::int AS count FROM nexamail_messages GROUP BY status ORDER BY status"); const recent=await pool.query('SELECT id,recipient,subject,status,attempts,created_at,last_error FROM nexamail_messages ORDER BY created_at DESC LIMIT 100'); return json(res,200,{summary:q.rows,recent:recent.rows}); }
   return json(res,404,{error:'not_found'});
 }
-async function main(){ if(!DATABASE_URL) throw new Error('DATABASE_URL is required'); await migrate(); const server=http.createServer((req,res)=>handle(req,res).catch(e=>{console.error('request_failed',e.message);if(!res.headersSent)json(res,e.status||500,{error:e.status?'request_failed':'internal_error'});})); server.listen(PORT,'0.0.0.0',()=>console.log('NexaMail listening on '+PORT)); setInterval(()=>worker().catch(e=>console.error('worker_failed',e.message)),2000).unref(); }
+async function main(){ if(!DATABASE_URL) throw new Error('DATABASE_URL is required'); ({ Pool } = require('pg')); pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false }, max: 5 }); await migrate(); const server=http.createServer((req,res)=>handle(req,res).catch(e=>{console.error('request_failed',e.message);if(!res.headersSent)json(res,e.status||500,{error:e.status?'request_failed':'internal_error'});})); server.listen(PORT,'0.0.0.0',()=>console.log('NexaMail listening on '+PORT)); setInterval(()=>worker().catch(e=>console.error('worker_failed',e.message)),2000).unref(); }
 if(require.main===module) main().catch(e=>{console.error('startup_failed',e.message);process.exit(1);});
 module.exports={emailValid,safeEqual};
