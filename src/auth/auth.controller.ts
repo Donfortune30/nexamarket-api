@@ -17,10 +17,13 @@ import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
 import { ConfirmPasswordResetDto } from './dto/confirm-password-reset.dto';
 import { AuthSessionService } from './auth-session.service';
 import { AdminMfaService } from './admin-mfa.service';
+import { PhoneVerificationService } from './phone-verification.service';
+import { RequestPhoneVerificationDto } from './dto/request-phone-verification.dto';
+import { ConfirmPhoneVerificationDto } from './dto/confirm-phone-verification.dto';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService, private readonly sessions: AuthSessionService, private readonly adminMfa: AdminMfaService) {}
+  constructor(private readonly auth: AuthService, private readonly emailVerification: EmailVerificationService, private readonly passwordReset: PasswordResetService, private readonly sessions: AuthSessionService, private readonly adminMfa: AdminMfaService, private readonly phoneVerification: PhoneVerificationService) {}
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -151,6 +154,24 @@ export class AuthController {
   @Roles(UserRole.ADMIN)
   changeAdminPassword(@Req() req: { user: { id: string } }, @Body() dto: ChangeAdminPasswordDto) {
     return this.auth.changeAdminPassword(req.user.id, dto);
+  }
+
+  @Get('phone-verification/status')
+  phoneVerificationStatus(@Req() req: { user: { id: string } }) {
+    return this.phoneVerification.status(req.user.id);
+  }
+
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Post('phone-verification/request')
+  requestPhoneVerification(@Req() req: { user: { id: string } }, @Body() dto: RequestPhoneVerificationDto) {
+    return this.phoneVerification.request(req.user.id, dto.phone);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('phone-verification/confirm')
+  @HttpCode(HttpStatus.OK)
+  confirmPhoneVerification(@Req() req: { user: { id: string } }, @Body() dto: ConfirmPhoneVerificationDto) {
+    return this.phoneVerification.confirm(req.user.id, dto.code);
   }
 
   @Get('me')
