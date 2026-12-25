@@ -282,6 +282,57 @@ export class PayoutsService {
     };
   }
 
+  async getEligibility(userId: string) {
+    const vendor = await this.approvedVendor(userId);
+    const balance = await this.calculateBalance(this.prisma, vendor.id);
+    const configured = Number(process.env.NEXAMARKET_SETTLEMENT_HOLD_HOURS ?? 48);
+    const holdHours = Number.isFinite(configured) && configured >= 0 ? configured : 48;
+    return {
+      currency: 'NGN',
+      holdHours,
+      eligibleCount: balance.eligibleGroups.length,
+      eligibleAmount: this.money(balance.grossAvailableKobo),
+      availableToRequest: this.money(balance.availableKobo),
+      shipments: balance.eligibleGroups.map(group => ({
+        vendorOrderId: group.id,
+        orderId: group.orderId,
+        amount: this.money(group.netKobo),
+        status: 'ELIGIBLE',
+      })),
+      note: 'This list includes only customer-confirmed delivered shipments after the configured hold period, with successful eligible payment, no active order issue, and a posted seller credit. It is read-only; no transfer or payout is initiated.',
+    };
+  }
+
+  async getAdminEligibility() {
+    const vendors = await this.prisma.vendor.findMany({
+      where: { status: VendorStatus.APPROVED },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+    const configured = Number(process.env.NEXAMARKET_SETTLEMENT_HOLD_HOURS ?? 48);
+    const holdHours = Number.isFinite(configured) && configured >= 0 ? configured : 48;
+    const sellers = await Promise.all(vendors.map(async vendor => {
+      const balance = await this.calculateBalance(this.prisma, vendor.id);
+      return {
+        vendorId: vendor.id,
+        vendorName: vendor.name,
+        eligibleCount: balance.eligibleGroups.length,
+        eligibleAmount: this.money(balance.grossAvailableKobo),
+        availableToRequest: this.money(balance.availableKobo),
+        reserved: this.money(balance.reservedKobo),
+      };
+    }));
+    return {
+      currency: 'NGN',
+      holdHours,
+      sellerCount: sellers.length,
+      eligibleShipmentCount: sellers.reduce((sum, seller) => sum + seller.eligibleCount, 0),
+      eligibleAmount: Number(sellers.reduce((sum, seller) => sum + seller.eligibleAmount, 0).toFixed(2)),
+      sellers,
+      note: 'Read-only settlement eligibility overview. This endpoint does not approve requests, initiate transfers, or move funds.',
+    };
+  }
+
   async listMyRequests(userId: string) {
     const vendor = await this.approvedVendor(userId);
     return this.prisma.vendorPayoutRequest.findMany({
