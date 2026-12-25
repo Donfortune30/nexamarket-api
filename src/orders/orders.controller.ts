@@ -6,6 +6,9 @@ import { CreateAdminOrderCaseDto } from './dto/create-admin-order-case.dto';
 import { CreateCustomerOrderCaseDto } from './dto/create-customer-order-case.dto';
 import { UpdateAdminOrderCaseDto } from './dto/update-admin-order-case.dto';
 import { RespondVendorOrderCaseDto } from './dto/respond-vendor-order-case.dto';
+import { CreateCustomerReturnDto } from './dto/create-customer-return.dto';
+import { UpdateVendorReturnDto } from './dto/update-vendor-return.dto';
+import { UpdateAdminReturnDto } from './dto/update-admin-return.dto';
 import { isUUID } from 'class-validator';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersService } from './orders.service';
@@ -15,6 +18,53 @@ type AuthenticatedRequest = { user: { id: string } };
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
+
+  @Get('returns')
+  @Roles(UserRole.CUSTOMER)
+  listCustomerReturns(@Req() request: AuthenticatedRequest) {
+    return this.orders.listCustomerReturns(request.user.id);
+  }
+
+  @Post(':orderId/vendor-orders/:vendorOrderId/returns')
+  @Roles(UserRole.CUSTOMER)
+  createCustomerReturn(
+    @Req() request: AuthenticatedRequest,
+    @Param('orderId') orderId: string,
+    @Param('vendorOrderId') vendorOrderId: string,
+    @Body() dto: CreateCustomerReturnDto,
+  ) {
+    return this.orders.createCustomerReturn(request.user.id, orderId, vendorOrderId, dto);
+  }
+
+  @Patch('returns/:returnId/dispatch')
+  @Roles(UserRole.CUSTOMER)
+  dispatchCustomerReturn(@Req() request: AuthenticatedRequest, @Param('returnId') returnId: string) {
+    return this.orders.dispatchCustomerReturn(request.user.id, returnId);
+  }
+
+  @Get('vendor/returns')
+  @Roles(UserRole.VENDOR)
+  listVendorReturns(@Req() request: AuthenticatedRequest) {
+    return this.orders.listVendorReturns(request.user.id);
+  }
+
+  @Patch('vendor/returns/:returnId')
+  @Roles(UserRole.VENDOR)
+  updateVendorReturn(@Req() request: AuthenticatedRequest, @Param('returnId') returnId: string, @Body() dto: UpdateVendorReturnDto) {
+    return this.orders.updateVendorReturn(request.user.id, returnId, dto);
+  }
+
+  @Get('admin/returns')
+  @Roles(UserRole.ADMIN)
+  listAdminReturns(@Query('status') status?: string) {
+    return this.orders.listAdminReturns(status);
+  }
+
+  @Patch('admin/returns/:returnId')
+  @Roles(UserRole.ADMIN)
+  updateAdminReturn(@Req() request: AuthenticatedRequest, @Param('returnId') returnId: string, @Body() dto: UpdateAdminReturnDto) {
+    return this.orders.updateAdminReturn(request.user.id, returnId, dto);
+  }
 
   @Get('vendor')
   @Roles(UserRole.VENDOR)

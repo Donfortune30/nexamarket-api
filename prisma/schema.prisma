@@ -109,6 +109,21 @@ enum RefundStatus {
   REJECTED
 }
 
+enum ReturnRequestType {
+  RETURN
+  EXCHANGE
+}
+
+enum ReturnRequestStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  IN_TRANSIT
+  RECEIVED
+  EXCHANGE_COMPLETED
+  CLOSED
+}
+
 enum VendorLedgerEntryType {
   SELLER_CREDIT
   MARKETPLACE_COMMISSION
@@ -170,6 +185,7 @@ model User {
   updatedAt       DateTime @updatedAt
   vendor          Vendor?
   orders          Order[]
+  returnRequests  ReturnRequest[] @relation("ReturnRequestCustomer")
   wishlistItems   WishlistItem[]
   productReviews  ProductReview[]
   productQuestions ProductQuestion[] @relation("ProductQuestionCustomer")
@@ -323,6 +339,7 @@ model Order {
   items           OrderItem[]
   vendorOrders    VendorOrder[]
   operationalCases OrderOperationalCase[]
+  returnRequests   ReturnRequest[]
   idempotencyKey  String?     @unique
   paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
@@ -395,6 +412,7 @@ model VendorOrder {
   subtotal  Decimal           @db.Decimal(14, 2)
   items     OrderItem[]
   statusHistory VendorOrderStatusHistory[]
+  returnRequests ReturnRequest[]
   ledgerEntries VendorLedgerEntry[]
   supportTicket SupportTicket?
   carrierName String?          @db.VarChar(80)
@@ -446,6 +464,44 @@ model PaymentAttempt {
   updatedAt       DateTime      @updatedAt
   @@index([paymentId, createdAt])
   @@index([status, createdAt])
+}
+
+model ReturnRequest {
+  id                String   @id @default(cuid())
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  vendorOrderId     String
+  vendorOrder       VendorOrder @relation(fields: [vendorOrderId], references: [id], onDelete: Restrict)
+  customerId        String
+  customer          User     @relation("ReturnRequestCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  requestType       ReturnRequestType
+  status            ReturnRequestStatus @default(REQUESTED)
+  reason            String   @db.VarChar(1000)
+  items             Json
+  sellerResponse    String?  @db.VarChar(1000)
+  resolutionNote    String?  @db.VarChar(1000)
+  history           ReturnRequestHistory[]
+  requestedAt       DateTime @default(now())
+  processedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@index([customerId, requestedAt])
+  @@index([vendorOrderId, status, requestedAt])
+  @@index([status, requestedAt])
+}
+
+model ReturnRequestHistory {
+  id              String @id @default(cuid())
+  returnRequestId String
+  returnRequest   ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  fromStatus      ReturnRequestStatus?
+  toStatus        ReturnRequestStatus
+  note            String? @db.VarChar(2000)
+  changedById     String
+  actorRole       String @db.VarChar(20)
+  createdAt       DateTime @default(now())
+  @@index([returnRequestId, createdAt])
+  @@index([changedById, createdAt])
 }
 
 model RefundRequest {
