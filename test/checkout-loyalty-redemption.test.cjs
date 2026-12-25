@@ -24,12 +24,18 @@ test('points deduction, order discount and payment amount are committed in the s
   assert.match(service, /sourceKey: 'order:' \+ order\.id \+ ':redeem'/);
   assert.match(service, /amount: subtotal\.add\(shippingRate\.fee\)\.sub\(rewardDiscount\)/);
   assert.match(service, /isolationLevel: Prisma\.TransactionIsolationLevel\.Serializable/);
+  assert.match(service, /CHECKOUT_REDEMPTION_REVERSAL/);
+  assert.match(service, /order:\x27 \+ order\.id \+ \x27:redeem-reversal/);
 });
 
 test('loyalty points are earned on net item spend after redemption discount', () => {
   const service = read('src/rewards/rewards.service.ts');
   assert.match(service, /rewardDiscount: true/);
   assert.match(service, /Number\(order\.subtotal\) - Number\(order\.rewardDiscount/);
+  const orders = read('src/orders/orders.service.ts');
+  const payments = read('src/payments/payments.service.ts');
+  assert.match(orders, /order\.pointsRedeemed > 0/);
+  assert.match(payments, /refund\.payment\.order\.pointsRedeemed > 0/);
 });
 
 test('order schema and migration preserve the applied discount and redeemed points', () => {
