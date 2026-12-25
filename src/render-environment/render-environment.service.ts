@@ -7,6 +7,7 @@ const RENDER_SERVICES = [
   { id: 'srv-dcii1nuk1f9s73b3hb10', name: 'NexaMarket API', kind: 'API' },
   { id: 'srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Admin Console', kind: 'Admin' },
   { id: 'srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Storefront', kind: 'Web' },
+  { id: 'srv-dcnevmsipgvc73cao4gg', name: 'NexaMail', kind: 'Email' },
 ] as const;
 
 @Injectable()
