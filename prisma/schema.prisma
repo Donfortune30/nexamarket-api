@@ -1108,8 +1108,10 @@ model RewardLedgerEntry {
   pointsDelta Int
   entryType String @db.VarChar(40)
   sourceKey String @unique @db.VarChar(180)
+  sourceOrderId String? @db.VarChar(100)
   description String @db.VarChar(500)
   createdAt DateTime @default(now())
   @@index([userId, createdAt])
   @@index([entryType, createdAt])
+  @@index([sourceOrderId, entryType])
 }
