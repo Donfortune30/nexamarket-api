@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, ServiceUnavailableE
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthAuditService } from './auth-audit.service';
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -9,7 +10,7 @@ const MAX_ATTEMPTS = 5;
 
 @Injectable()
 export class PhoneVerificationService {
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly audit: AuthAuditService) {}
 
   private digest(code: string) {
     const secret = this.config.get<string>('PHONE_OTP_SECRET') || this.config.get<string>('JWT_SECRET');
@@ -107,6 +108,7 @@ export class PhoneVerificationService {
         expiresAt: new Date(now.getTime() + OTP_TTL_MS),
       },
     });
+    await this.audit.record(userId, 'PHONE_VERIFICATION_CODE_SENT', true);
     return { message: 'A verification code has been sent to your phone number.', expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: RESEND_COOLDOWN_MS / 1000 };
   }
 
@@ -122,6 +124,7 @@ export class PhoneVerificationService {
     const expected = Buffer.from(challenge.codeHash, 'hex');
     const valid = supplied.length === expected.length && timingSafeEqual(supplied, expected);
     if (!valid) {
+      await this.audit.record(userId, 'PHONE_VERIFICATION_FAILED', false);
       const updated = await this.prisma.phoneVerificationChallenge.update({
         where: { id: challenge.id },
         data: { attempts: { increment: 1 } },
@@ -149,6 +152,7 @@ export class PhoneVerificationService {
       }
       throw error;
     }
+    await this.audit.record(userId, 'PHONE_VERIFICATION_SUCCEEDED', true);
     return { message: 'Your phone number has been verified successfully.', phone: challenge.phone, verified: true, verifiedAt: now };
   }
 }
