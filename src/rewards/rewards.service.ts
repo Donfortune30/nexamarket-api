@@ -84,7 +84,12 @@ export class RewardsService {
       }
     }
     if (input.redemptionEnabled === true) {
-      throw new BadRequestException('Checkout redemption is not released yet. Keep redemption disabled until the checkout integration is available.');
+      const pointsPerNaira = data.pointsPerNaira ?? current.pointsPerNaira;
+      const minimumRedemptionPoints = data.minimumRedemptionPoints ?? current.minimumRedemptionPoints;
+      const maximumRedemptionPercent = data.maximumRedemptionPercent ?? current.maximumRedemptionPercent;
+      if (pointsPerNaira < 1 || minimumRedemptionPoints < 1 || maximumRedemptionPercent < 1) {
+        throw new BadRequestException('Set a positive points-to-naira rate, minimum redemption, and maximum discount before enabling checkout redemption.');
+      }
     }
     return this.prisma.rewardProgram.upsert({
       where: { id: 'default' }, create: { id: 'default', ...data }, update: data,
