@@ -47,7 +47,8 @@ test('rewards module is wired to the API and payment confirmation paths', () => 
   assert.match(orders, /RewardsModule/);
 });
 
-test('checkout redemption cannot be enabled before checkout integration is released', () => {
+test('checkout redemption can only be enabled with valid conversion and cap settings', () => {
   const service = read('src/rewards/rewards.service.ts');
-  assert.match(service, /Checkout redemption is not released yet/);
+  assert.match(service, /Set a positive points-to-naira rate/);
+  assert.match(service, /input.redemptionEnabled === true/);
 });
