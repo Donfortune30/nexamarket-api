@@ -16,7 +16,10 @@ test('seller dashboard excludes cancelled and refunded orders from gross paid sa
         return { _sum: { subtotal: '12500.00' }, _count: { _all: 2 } };
       },
       findMany: async () => [],
+      count: async () => 0,
     },
+    returnRequest: { count: async () => 0 },
+    productReview: { aggregate: async () => ({ _avg: { rating: null }, _count: { _all: 0 } }) },
   };
   const result = await new VendorsService(prisma).getDashboard('seller-1');
   assert.deepEqual(aggregateArgs.where.order.status, { notIn: ['CANCELLED', 'REFUNDED'] });
@@ -272,7 +275,10 @@ test('seller dashboard returns a 30-day paid sales trend and prior-period compar
           { createdAt: prior, subtotal: '100.00' },
         ];
       },
+      count: async () => 0,
     },
+    returnRequest: { count: async () => 0 },
+    productReview: { aggregate: async () => ({ _avg: { rating: null }, _count: { _all: 0 } }) },
   };
   const result = await new VendorsService(prisma).getDashboard('seller-1');
   assert.equal(trendQuery.where.vendorId, 'vendor-1');
