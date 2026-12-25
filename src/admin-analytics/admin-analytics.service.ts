@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { OrderStatus, PaymentStatus, Prisma, VendorLedgerEntryType } from '@prisma/client';
+import { PaymentStatus, Prisma, VendorLedgerEntryType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -31,7 +31,7 @@ export class AdminAnalyticsService {
       this.prisma.order.groupBy({ by: ['status'], where: orderWhere, _count: { _all: true }, _sum: { total: true } }),
       this.prisma.payment.groupBy({ by: ['status'], where: paymentWhere, _count: { _all: true }, _sum: { amount: true } }),
       this.prisma.order.findMany({
-        where: { ...orderWhere, status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] }, payment: { is: { status: PaymentStatus.SUCCESS } } },
+        where: { ...orderWhere, payment: { is: { status: PaymentStatus.SUCCESS } } },
         select: { id: true, total: true, createdAt: true, items: { select: { vendorId: true, lineTotal: true } } },
         orderBy: { createdAt: 'asc' },
       }),
@@ -86,7 +86,7 @@ export class AdminAnalyticsService {
       revenueTrend: [...trendMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ date, ...value })),
       vendorPerformance: [...vendorMap.values()].sort((a, b) => b.sellerCredits - a.sellerCredits).slice(0, 20),
       definitions: {
-        grossSales: 'Sum of order totals for orders with a successful payment, excluding cancelled and fully refunded orders.',
+        grossSales: 'Sum of order totals for orders with a successful payment, before refunds. Cancelled orders with a successful payment remain visible until the payment is refunded.',
         completedRefunds: 'Completed refund requests recorded in the selected request-date range.',
         netRevenue: 'Gross sales less completed refunds. This is marketplace sales, not accounting profit or seller payable.',
         vendorPerformance: 'Posted seller-credit and marketplace-commission ledger entries only; not inferred from order totals.',
