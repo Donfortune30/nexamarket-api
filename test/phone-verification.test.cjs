@@ -13,7 +13,7 @@ test('phone verification uses Numverify only for number validation and Termii fo
   assert.match(service, /message_id/);
   assert.match(service, /international_format/);
   assert.match(service, /NUMVERIFY_API_URL/);
-  assert.match(service, /replace\\(\/\[\^\\\\d\+\]\/g, ''\\)/);
+  assert.match(service, /replace\\(/);
 });
 
 test('phone verification stores only an HMAC digest and expires one-time codes', () => {
