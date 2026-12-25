@@ -82,11 +82,17 @@ test('customer subscription is not created if the product is already in stock', 
 
 test('stock replenishment from zero triggers back-in-stock notifications in the same transaction', async () => {
   let notified = false;
-  const service = new ProductsService({
+  let productLookup = 0;
+  const prisma = {
     vendor: { findFirst: async () => ({ id: 'vendor-1' }) },
     $transaction: async callback => callback({
       product: {
-        findFirst: async () => ({ id: 'product-1', name: 'Desk lamp', stock: 0 }),
+        findFirst: async () => {
+          productLookup += 1;
+          return productLookup === 1
+            ? { id: 'product-1', name: 'Desk lamp', stock: 0 }
+            : { id: 'product-1', name: 'Desk lamp' };
+        },
         updateMany: async () => ({ count: 1 }),
         findUniqueOrThrow: async () => ({ id: 'product-1', name: 'Desk lamp', stock: 4 }),
       },
@@ -96,10 +102,16 @@ test('stock replenishment from zero triggers back-in-stock notifications in the 
         findMany: async () => [{ userId: 'customer-1' }],
         updateMany: async () => ({ count: 1 }),
       },
-    }).then(async tx => {
-      const original = tx.notification.create;
-      tx.notification.createMany = async () => { notified = true; return { count: 1 }; };
-      return callbackResult;
-    }),
+      notificationCreateMany: { createMany: async () => { notified = true; return { count: 1 }; } },
+    }).then(result => result),
+  };
+  const originalTransaction = prisma.$transaction;
+  prisma.$transaction = async callback => originalTransaction(async tx => {
+    tx.notification.createMany = async () => { notified = true; return { count: 1 }; };
+    return callback(tx);
   });
+  const service = new ProductsService(prisma);
+  const result = await service.updateStock('seller-1', 'product-1', 4, 'Restocked inventory.');
+  assert.equal(result.stock, 4);
+  assert.equal(notified, true);
 });
