@@ -53,11 +53,6 @@ export class OrdersService {
     if (query) where.OR = [
       { summary: { contains: query, mode: 'insensitive' } },
       { order: { is: { orderNumber: { contains: query, mode: 'insensitive' } } } },
-      { order: { is: { customer: { is: { OR: [
-        { firstName: { contains: query, mode: 'insensitive' } },
-        { lastName: { contains: query, mode: 'insensitive' } },
-        { email: { contains: query, mode: 'insensitive' } },
-      ] } } } },
     ];
     const [items, total, openCount, reviewCount, resolvedCount, closedCount] = await this.prisma.$transaction([
       this.prisma.orderOperationalCase.findMany({
