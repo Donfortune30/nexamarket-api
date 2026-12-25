@@ -41,10 +41,10 @@ test('audit events record action and key name without storing secret values', ()
 
 test('Render environment manager maps the Admin Console and Storefront to their actual service IDs', () => {
   const service = read('src/render-environment/render-environment.service.ts');
-  assert.match(service, /srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Admin Console', kind: 'Admin'/);
-  assert.match(service, /srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Storefront', kind: 'Web'/);
-  assert.doesNotMatch(service, /srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Admin Console'/);
-  assert.doesNotMatch(service, /srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Storefront'/);
+  assert.match(service, /srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Admin Console', kind: 'Admin'/);
+  assert.match(service, /srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Storefront', kind: 'Web'/);
+  assert.doesNotMatch(service, /srv-dcij21ou01pc73d2gic0', name: 'NexaMarket Admin Console'/);
+  assert.doesNotMatch(service, /srv-dcjdpo2fngtc73deokcg', name: 'NexaMarket Storefront'/);
 });
 
 test('Render connection reports invalid keys separately from missing workspace permissions', () => {
