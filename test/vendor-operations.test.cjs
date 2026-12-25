@@ -283,5 +283,5 @@ test('seller dashboard returns a 30-day paid sales trend and prior-period compar
   assert.equal(result.salesPerformance.previousPeriodGross, 100);
   assert.equal(result.salesPerformance.changePercent, 100);
   assert.equal(result.salesPerformance.dailyGross.length, 30);
-  assert.equal(result.salesPerformance.dailyGross.at(-1).amount, 200);
+  assert.equal(result.salesPerformance.dailyGross.find(day => day.date === yesterday.toISOString().slice(0, 10)).amount, 200);
 });
