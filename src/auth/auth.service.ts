@@ -6,6 +6,7 @@ import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { AuthSessionService } from './auth-session.service';
 import { AuthAuditService } from './auth-audit.service';
 import { AdminMfaService } from './admin-mfa.service';
+import { MailboxlayerService } from './mailboxlayer.service';
 import { compare, hash } from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
@@ -20,6 +21,7 @@ export class AuthService {
     private readonly sessions: AuthSessionService,
     private readonly audit: AuthAuditService,
     private readonly adminMfa: AdminMfaService,
+    private readonly mailboxlayer: MailboxlayerService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -27,6 +29,7 @@ export class AuthService {
       throw new ForbiddenException('You must accept the Terms of Service and Privacy Policy to create an account.');
     }
     const email = dto.email.trim().toLowerCase();
+    await this.mailboxlayer.validateForRegistration(email);
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (existing) throw new ConflictException('An account with this email already exists.');
 
