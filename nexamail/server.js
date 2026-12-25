@@ -38,6 +38,7 @@ async function migrate() {
 }
 function authorized(req, expected) { return safeEqual(req.headers.authorization?.replace(/^Bearer\s+/i,''), expected); }
 function emailValid(s) { return typeof s==='string' && s.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
+function postalEventStatus(payload) { const event=String(payload?.event||payload?.type||payload?.status||'').toLowerCase(); if(event.includes('sent')||event.includes('deliver')) return 'delivered'; if(event.includes('delay')) return 'delayed'; if(event.includes('fail')||event.includes('bounce')) return 'failed'; if(event.includes('held')) return 'held'; return null; }
 async function sendViaPostal(message) {
   if(!POSTAL_BASE_URL || !POSTAL_SERVER_API_KEY) throw new Error('Postal transport is not configured');
   const response=await fetch(POSTAL_BASE_URL+'/api/v1/send/message',{method:'POST',headers:{'content-type':'application/json','X-Server-API-Key':POSTAL_SERVER_API_KEY},body:JSON.stringify({to:[message.recipient],from:message.sender,subject:message.subject,plain_body:message.text_body||undefined,html_body:message.html_body||undefined,tag:message.tag||'nexamail'}) ,signal:AbortSignal.timeout(20000)});
@@ -47,6 +48,7 @@ async function sendViaPostal(message) {
 }
 async function worker() {
   if(!pool || !POSTAL_BASE_URL || !POSTAL_SERVER_API_KEY) return;
+  await pool.query("UPDATE nexamail_messages SET status='retrying',next_attempt_at=now(),last_error='Recovered after interrupted send attempt',updated_at=now() WHERE status='sending' AND updated_at < now()-interval '2 minutes'");
   const client=await pool.connect(); let row;
   try { await client.query('BEGIN'); const q=await client.query("SELECT * FROM nexamail_messages WHERE status IN ('queued','retrying') AND next_attempt_at<=now() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"); row=q.rows[0]; if(!row){await client.query('COMMIT');return;} await client.query("UPDATE nexamail_messages SET status='sending',attempts=attempts+1,updated_at=now() WHERE id=$1",[row.id]); await client.query('COMMIT'); }
   catch(e){await client.query('ROLLBACK');throw e;} finally{client.release();}
@@ -64,12 +66,13 @@ async function handle(req,res) {
   const url=new URL(req.url,'http://localhost');
   if(req.method==='GET' && url.pathname==='/healthz') return json(res,pool?200:503,{service:'nexamail',status:pool?'ok':'database_not_configured',transport:POSTAL_BASE_URL?'postal_configured':'not_configured'});
   if(req.method==='GET' && url.pathname==='/') { res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}); return res.end('<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>NexaMail</title><style>body{font:16px system-ui;background:#101827;color:#f8fafc;max-width:760px;margin:8vh auto;padding:24px}main{background:#1e293b;padding:28px;border-radius:18px}h1{color:#fff}p{line-height:1.6;color:#cbd5e1}code{color:#93c5fd}</style><main><h1>NexaMail</h1><p>NexaMarket transactional email service.</p><p>API: <code>/v1/messages</code> · Health: <code>/healthz</code></p><p>Delivery transport: Postal. Message acceptance and delivery events are tracked separately.</p></main></html>'); }
-  if(req.method==='POST' && url.pathname==='/webhooks/postal') {
-    if(!NEXAMAIL_WEBHOOK_SECRET || !authorized(req,NEXAMAIL_WEBHOOK_SECRET)) return json(res,401,{error:'unauthorized'});
+  const postalWebhookMatch=url.pathname.match(/^\/webhooks\/postal\/([A-Za-z0-9_-]{32,})$/);
+  if(req.method==='POST' && postalWebhookMatch) {
+    if(!NEXAMAIL_WEBHOOK_SECRET || !safeEqual(postalWebhookMatch[1],NEXAMAIL_WEBHOOK_SECRET)) return json(res,401,{error:'unauthorized'});
     const payload=await body(req); if(!payload) return json(res,400,{error:'invalid_json'});
-    const type=String(payload.event||payload.type||'postal_event').slice(0,100);
-    const postalId=payload.message_id||payload.message?.message_id||null;
-    const client=await pool.connect(); try { await client.query('BEGIN'); const found=postalId?await client.query('SELECT id FROM nexamail_messages WHERE postal_message_id=$1 FOR UPDATE',[postalId]):{rows:[]}; const id=found.rows[0]?.id||null; await client.query('INSERT INTO nexamail_events(message_id,event_type,payload) VALUES($1,$2,$3)',[id,type,payload]); if(id){const low=type.toLowerCase(); const status=low.includes('deliver')?'delivered':low.includes('fail')||low.includes('bounce')?'failed':low.includes('delay')?'delayed':null; if(status) await client.query('UPDATE nexamail_messages SET status=$2,delivered_at=CASE WHEN $2=\'delivered\' THEN now() ELSE delivered_at END,updated_at=now() WHERE id=$1',[id,status]);} await client.query('COMMIT'); } catch(e){await client.query('ROLLBACK');throw e;} finally{client.release();} return json(res,200,{received:true});
+    const type=String(payload.event||payload.type||payload.status||'postal_event').slice(0,100);
+    const postalId=payload.message_id||payload.message?.message_id||payload.original_message?.message_id||null;
+    const client=await pool.connect(); try { await client.query('BEGIN'); const found=postalId?await client.query('SELECT id FROM nexamail_messages WHERE postal_message_id=$1 FOR UPDATE',[postalId]):{rows:[]}; const id=found.rows[0]?.id||null; await client.query('INSERT INTO nexamail_events(message_id,event_type,payload) VALUES($1,$2,$3)',[id,type,payload]); const status=postalEventStatus(payload); if(id && status) await client.query('UPDATE nexamail_messages SET status=$2,delivered_at=CASE WHEN $2=\\'delivered\\' THEN now() ELSE delivered_at END,updated_at=now() WHERE id=$1',[id,status]); await client.query('COMMIT'); } catch(e){await client.query('ROLLBACK');throw e;} finally{client.release();} return json(res,200,{received:true});
   }
   if(req.method==='POST' && url.pathname==='/v1/messages') {
     if(!NEXAMAIL_API_KEY || !authorized(req,NEXAMAIL_API_KEY)) return json(res,401,{error:'unauthorized'});
@@ -87,4 +90,4 @@ async function handle(req,res) {
 }
 async function main(){ if(!DATABASE_URL) throw new Error('DATABASE_URL is required'); ({ Pool } = require('pg')); pool = new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false }, max: 5 }); await migrate(); const server=http.createServer((req,res)=>handle(req,res).catch(e=>{console.error('request_failed',e.message);if(!res.headersSent)json(res,e.status||500,{error:e.status?'request_failed':'internal_error'});})); server.listen(PORT,'0.0.0.0',()=>console.log('NexaMail listening on '+PORT)); setInterval(()=>worker().catch(e=>console.error('worker_failed',e.message)),2000).unref(); }
 if(require.main===module) main().catch(e=>{console.error('startup_failed',e.message);process.exit(1);});
-module.exports={emailValid,safeEqual};
+module.exports={emailValid,safeEqual,postalEventStatus};
