@@ -46,7 +46,7 @@ export class PhoneVerificationService {
     const result = await response.json() as { valid?: boolean; international_format?: string; error?: { info?: string; type?: string; code?: number } };
     if (result.error) throw new ServiceUnavailableException('The phone validation provider returned an error. Please try again later.');
     if (result.valid !== true) throw new BadRequestException('This phone number could not be validated. Check the number and try again.');
-    const normalized = (result.international_format || phone).replace(/[^\\d+]/g, '');
+    const normalized = (result.international_format || phone).replace(/[^\d+]/g, '');
     if (!/^\+[1-9]\d{7,14}$/.test(normalized)) throw new BadRequestException('The phone number format is invalid.');
     return normalized;
   }
