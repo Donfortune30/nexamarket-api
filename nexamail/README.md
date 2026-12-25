@@ -22,10 +22,10 @@ Do not expose these secrets to browsers or mobile apps. Store them in the Render
 - `POST /v1/messages` — Bearer-authenticated enqueue; accepts `to`, `subject`, and `text` and/or `html`; optional `from`, `tag`, and `Idempotency-Key`.
 - `GET /v1/messages/:id` — authenticated message status.
 - `GET /admin` — admin-key-protected summary and latest 100 messages (JSON).
-- `POST /webhooks/postal` — shared-secret-protected Postal event receiver.
+- `POST /webhooks/postal/:secret` — Postal event receiver protected by a high-entropy secret URL path. Legacy Postal webhooks send their event payload without a configurable Bearer header; keep this URL private and use HTTPS.
 - `GET /healthz` — readiness check.
 
-The queue is persisted in PostgreSQL and retried with exponential backoff (six attempts). Postal submission is marked `sent` only when Postal accepts it; final delivery state is updated by authenticated Postal webhooks. Never interpret `sent` as delivered.
+The queue is persisted in PostgreSQL and retried with exponential backoff (six attempts). Interrupted `sending` rows are recovered after two minutes. Legacy Postal message events are correlated using `message.message_id`; `MessageSent` means Postal reports successful SMTP handoff to the recipient server, while delayed, failed, held and bounce events update their corresponding states. Never interpret Postal acceptance as proof that a message reached the recipient's inbox.
 
 ## Important production boundary
 
