@@ -20,6 +20,7 @@ import { MerchandisingModule } from './merchandising/merchandising.module';
 import { PayoutsModule } from './payouts/payouts.module';
 import { RenderEnvironmentModule } from './render-environment/render-environment.module';
 import { RewardsModule } from './rewards/rewards.module';
+import { AdminAnalyticsModule } from './admin-analytics/admin-analytics.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { RewardsModule } from './rewards/rewards.module';
     PayoutsModule,
     RenderEnvironmentModule,
     RewardsModule,
+    AdminAnalyticsModule,
   ],
   controllers: [HealthController],
 })
