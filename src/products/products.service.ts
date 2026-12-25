@@ -106,6 +106,28 @@ export class ProductsService {
       where.displaySection = query.displaySection as ProductDisplaySection;
     }
 
+    const minPrice = query.minPrice === undefined ? undefined : Number(query.minPrice);
+    const maxPrice = query.maxPrice === undefined ? undefined : Number(query.maxPrice);
+    if (query.minPrice !== undefined && (!Number.isFinite(minPrice) || minPrice! < 0)) {
+      throw new BadRequestException('Minimum price must be a valid non-negative amount.');
+    }
+    if (query.maxPrice !== undefined && (!Number.isFinite(maxPrice) || maxPrice! < 0)) {
+      throw new BadRequestException('Maximum price must be a valid non-negative amount.');
+    }
+    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+      throw new BadRequestException('Minimum price cannot exceed maximum price.');
+    }
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      where.price = {
+        ...(minPrice !== undefined ? { gte: minPrice } : {}),
+        ...(maxPrice !== undefined ? { lte: maxPrice } : {}),
+      };
+    }
+    if (query.inStockOnly !== undefined && !['true', 'false'].includes(query.inStockOnly)) {
+      throw new BadRequestException('Invalid in-stock filter.');
+    }
+    if (query.inStockOnly === 'true') where.stock = { gt: 0 };
+
     let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' };
     if (query.sort === 'price_asc') orderBy = { price: 'asc' };
     if (query.sort === 'price_desc') orderBy = { price: 'desc' };
