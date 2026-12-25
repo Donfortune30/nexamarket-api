@@ -37,6 +37,8 @@ test('loyalty points are earned on net item spend after redemption discount', ()
   const payments = read('src/payments/payments.service.ts');
   assert.match(orders, /order\.pointsRedeemed > 0/);
   assert.match(payments, /refund\.payment\.order\.pointsRedeemed > 0/);
+  assert.match(payments, /REFUND_REWARD_REVERSAL/);
+  assert.match(payments, /sourceOrderId: refund\.payment\.orderId/);
 });
 
 test('order schema and migration preserve the applied discount and redeemed points', () => {
@@ -44,6 +46,8 @@ test('order schema and migration preserve the applied discount and redeemed poin
   const migration = read('prisma/migrations/20261225230000_checkout_loyalty_redemption/migration.sql');
   assert.match(schema, /rewardDiscount\s+Decimal/);
   assert.match(schema, /pointsRedeemed\s+Int/);
+  assert.match(schema, /sourceOrderId String\?/);
   assert.match(migration, /ADD COLUMN "rewardDiscount"/);
   assert.match(migration, /ADD COLUMN "pointsRedeemed"/);
+  assert.match(migration, /ADD COLUMN "sourceOrderId"/);
 });
