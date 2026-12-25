@@ -162,6 +162,8 @@ model User {
   id              String   @id @default(cuid())
   email           String   @unique
   phone           String?  @unique
+  phoneVerifiedAt DateTime?
+  phoneVerificationChallenges PhoneVerificationChallenge[]
   passwordHash    String
   authVersion     Int      @default(0)
   firstName       String
@@ -1058,4 +1060,19 @@ model MarketplaceAgreementAcceptance {
   @@unique([userId, agreementType, version])
   @@index([agreementType, version, acceptedAt])
   @@index([userId, acceptedAt])
+}
+
+
+model PhoneVerificationChallenge {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phone     String   @db.VarChar(16)
+  codeHash  String   @db.VarChar(64)
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  consumedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([phone, createdAt])
 }

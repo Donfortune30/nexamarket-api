@@ -17,7 +17,7 @@ export class UsersService {
     try {
       const user = await this.prisma.user.update({
         where: { id: userId },
-        data: { firstName: dto.firstName.trim(), lastName: dto.lastName.trim(), ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}) },
+        data: { firstName: dto.firstName.trim(), lastName: dto.lastName.trim() },
         select: { id: true, email: true, phone: true, firstName: true, lastName: true, role: true },
       });
       return { message: 'Your profile has been updated.', user };
@@ -84,7 +84,6 @@ export class UsersService {
         data: {
           firstName: dto.firstName.trim(),
           lastName: dto.lastName.trim(),
-          ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}),
         },
         select: { id: true, email: true, phone: true, firstName: true, lastName: true, role: true, isActive: true },
       });
