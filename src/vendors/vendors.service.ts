@@ -176,7 +176,7 @@ export class VendorsService {
 
     const performanceWindowStart = new Date(today);
     performanceWindowStart.setDate(performanceWindowStart.getDate() - 89);
-    const [productCount, activeProductCount, lowStockProductCount, outOfStockProductCount, orderStatuses, paidSales, trendOrders] = await Promise.all([
+    const [productCount, activeProductCount, lowStockProductCount, outOfStockProductCount, orderStatuses, paidSales, trendOrders, productSalesGroups] = await Promise.all([
       this.prisma.product.count({ where: { vendorId: vendor.id } }),
       this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE } }),
       this.prisma.product.count({ where: { vendorId: vendor.id, status: ProductStatus.ACTIVE, stock: { gt: 0, lte: 5 } } }),
@@ -208,7 +208,44 @@ export class VendorsService {
         },
         select: { createdAt: true, subtotal: true },
       }),
+      this.prisma.orderItem.groupBy({
+        by: ['productId'],
+        where: {
+          vendorId: vendor.id,
+          order: {
+            createdAt: { gte: currentPeriodStart },
+            status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+            payment: { is: { status: PaymentStatus.SUCCESS } },
+          },
+        },
+        _sum: { quantity: true, lineTotal: true },
+        _count: { _all: true },
+      }),
     ]);
+
+    const productSales = await this.prisma.product.findMany({
+      where: { vendorId: vendor.id, id: { in: productSalesGroups.map(item => item.productId) } },
+      select: { id: true, name: true, images: true, stock: true, status: true },
+    });
+    const productSalesById = new Map(productSales.map(product => [product.id, product]));
+    const topProducts = productSalesGroups
+      .map(item => {
+        const product = productSalesById.get(item.productId);
+        if (!product) return null;
+        return {
+          productId: product.id,
+          name: product.name,
+          image: product.images[0] ?? null,
+          stock: product.stock,
+          status: product.status,
+          unitsSold: item._sum.quantity ?? 0,
+          grossSales: Number(item._sum.lineTotal ?? 0),
+          orderLines: item._count._all,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => b.grossSales - a.grossSales)
+      .slice(0, 10);
 
     const [completedVendorOrders, deliveredVendorOrders, returnRequests, reviewSummary] = await Promise.all([
       this.prisma.vendorOrder.count({
@@ -290,6 +327,7 @@ export class VendorsService {
       orders: fulfilment,
       paidOrders: paidSales._count._all,
       grossPaidOrderValue: Number(paidSales._sum.subtotal ?? 0),
+      productPerformance: { periodDays: 30, topProducts },
       salesPerformance: {
         periodDays: 30,
         currentPeriodGross: Number(currentPeriodGross.toFixed(2)),
