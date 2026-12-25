@@ -924,6 +924,7 @@ export class OrdersService {
     });
     // Disclose delivery details only for paid orders or active COD fulfilment.
     // Cancelled COD orders must not continue exposing customer identity/location.
+    const now = Date.now();
     const safeItems = items.map(item => {
       const paymentVerified = item.order.payment?.status === PaymentStatus.SUCCESS || (
         item.order.payment?.provider === PaymentMethod.CASH_ON_DELIVERY &&
@@ -932,8 +933,13 @@ export class OrdersService {
         item.order.status !== OrderStatus.CANCELLED &&
         item.order.status !== OrderStatus.REFUNDED
       );
+      const statusHistory = Array.isArray(item.statusHistory) ? item.statusHistory : [];
+      const currentStatusEvent = [...statusHistory].reverse().find(event => event.toStatus === item.status);
+      const currentStatusSince = currentStatusEvent?.createdAt ?? item.createdAt;
       return {
         ...item,
+        currentStatusSince,
+        statusAgeHours: Number(Math.max(0, (now - new Date(currentStatusSince).getTime()) / 3600000).toFixed(1)),
         order: {
           ...item.order,
           shippingAddress: paymentVerified ? item.order.shippingAddress : null,
@@ -1158,6 +1164,60 @@ export class OrdersService {
       });
       return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async getAdminFulfilmentMonitoring(statusInput?: string, limitInput?: string) {
+    const status = statusInput?.trim().toUpperCase() || 'ALL';
+    const allowedStatuses = [VendorOrderStatus.PENDING, VendorOrderStatus.PROCESSING, VendorOrderStatus.SHIPPED];
+    if (status !== 'ALL' && !allowedStatuses.includes(status as (typeof allowedStatuses)[number])) {
+      throw new BadRequestException('Fulfilment monitoring supports PENDING, PROCESSING, SHIPPED, or ALL.');
+    }
+    const limit = Number.parseInt(limitInput || '50', 10);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new BadRequestException('Limit must be between 1 and 100.');
+    }
+    const where: Prisma.VendorOrderWhereInput = {
+      status: status === 'ALL' ? { in: allowedStatuses } : status as VendorOrderStatus,
+      order: {
+        is: {
+          status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+          OR: [
+            { payment: { is: { status: PaymentStatus.SUCCESS } } },
+            { payment: { is: { status: PaymentStatus.PENDING, provider: PaymentMethod.CASH_ON_DELIVERY } } },
+          ],
+        },
+      },
+    };
+    const [rows, grouped] = await Promise.all([
+      this.prisma.vendorOrder.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: {
+          id: true, status: true, createdAt: true, subtotal: true,
+          vendor: { select: { id: true, name: true } },
+          order: { select: { id: true, orderNumber: true, createdAt: true, payment: { select: { status: true, provider: true } } } },
+          items: { select: { quantity: true, product: { select: { name: true } } } },
+          statusHistory: { orderBy: { createdAt: 'desc' }, take: 1, select: { toStatus: true, createdAt: true } },
+        },
+      }),
+      this.prisma.vendorOrder.groupBy({ by: ['status'], where, _count: { _all: true } }),
+    ]);
+    const now = Date.now();
+    const items = rows.map(row => {
+      const lastEvent = row.statusHistory[0];
+      const currentStatusSince = lastEvent?.toStatus === row.status ? lastEvent.createdAt : row.createdAt;
+      return {
+        ...row,
+        currentStatusSince,
+        statusAgeHours: Number(Math.max(0, (now - new Date(currentStatusSince).getTime()) / 3600000).toFixed(1)),
+      };
+    });
+    const statusCounts = Object.fromEntries(allowedStatuses.map(value => [
+      value,
+      grouped.find(group => group.status === value)?._count._all ?? 0,
+    ]));
+    return { items, total: grouped.reduce((sum, group) => sum + group._count._all, 0), statusCounts, limit };
   }
 
   async listForAdmin(filters: { status?: string; paymentStatus?: string; from?: string; to?: string; query?: string; page?: string; limit?: string } = {}) {
