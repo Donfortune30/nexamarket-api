@@ -26,6 +26,7 @@ test('vendor dashboard reports stock, fulfilment and confirmed paid order totals
         aggregateArgs = args;
         return { _sum: { subtotal: '125000.50' }, _count: { _all: 5 } };
       },
+      findMany: async () => [],
     },
   };
   const result = await new VendorsService(prisma).getDashboard('seller-1');
