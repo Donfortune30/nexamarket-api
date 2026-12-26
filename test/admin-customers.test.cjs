@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Prisma } = require('@prisma/client');
-const { ForbiddenException, ConflictException, NotFoundException } = require('@nestjs/common');
+const { BadRequestException, ForbiddenException, ConflictException, NotFoundException } = require('@nestjs/common');
 const { PasswordResetService } = require('../dist/auth/password-reset.service');
 const { UsersService } = require('../dist/users/users.service');
 
@@ -105,7 +105,7 @@ test('registration summary reports customers and sellers separately', async () =
   const calls = [];
   const service = new UsersService({ user: { count: async value => { calls.push(value); return value.where.role === 'CUSTOMER' ? 42 : 13; } } });
   assert.deepEqual(await service.customerRegistrationSummary(), { total: 42, sellersTotal: 13 });
-  assert.deepEqual(calls, [{ where: { role: 'CUSTOMER' } }, { where: { role: 'VENDOR' } }]);
+  assert.deepEqual(calls, [{ where: { role: 'CUSTOMER', deletedAt: null } }, { where: { role: 'VENDOR', deletedAt: null } }]);
 });
 
 test('admin account list can filter customers and sellers independently', async () => {
@@ -142,3 +142,53 @@ test('admin password reset rejects non-customer and inactive accounts', async ()
   }, { get: () => 'x'.repeat(40) });
   await assert.rejects(service.requestForCustomer('vendor-1'), error => error instanceof NotFoundException);
 });
+
+test('admin account deletion anonymises customer data, revokes sessions and preserves financial records', async () => {
+  let updateArgs, historyArgs, sessionDelete;
+  const tx = {
+    user: { updateMany: async args => { updateArgs=args; return {count:1}; } },
+    authSession: { deleteMany: async args => { sessionDelete=args; } },
+    passwordResetToken: { deleteMany: async () => {} },
+    emailVerificationToken: { deleteMany: async () => {} },
+    phoneVerificationChallenge: { deleteMany: async () => {} },
+    customerAddress: { deleteMany: async () => {} },
+    cart: { deleteMany: async () => {} },
+    wishlistItem: { deleteMany: async () => {} },
+    notification: { deleteMany: async () => {} },
+    vendor: { findUnique: async () => null },
+    customerStatusHistory: { create: async args => { historyArgs=args; } },
+  };
+  const prisma = {
+    user: { findUnique: async () => ({id:'buyer-1',email:'buyer@example.com',role:'CUSTOMER',deletedAt:null}) },
+    $transaction: async (callback, options) => {
+      assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
+      return callback(tx);
+    },
+  };
+  const result = await new UsersService(prisma).deleteCustomerAccount('admin-1','buyer-1','buyer@example.com');
+  assert.equal(result.deleted,true);
+  assert.equal(updateArgs.where.deletedAt,null);
+  assert.equal(updateArgs.data.email,'deleted+buyer-1@deleted.nexamarket.invalid');
+  assert.equal(updateArgs.data.isActive,false);
+  assert.equal(updateArgs.data.deletedAt instanceof Date,true);
+  assert.deepEqual(sessionDelete,{where:{userId:'buyer-1'}});
+  assert.equal(historyArgs.data.changedById,'admin-1');
+});
+
+test('account deletion requires exact email confirmation and cannot delete administrators', async () => {
+  const prisma = { user: { findUnique: async ({where}) => where.id==='admin-2'
+    ? {id:'admin-2',email:'admin@example.com',role:'ADMIN',deletedAt:null}
+    : {id:'buyer-2',email:'buyer@example.com',role:'CUSTOMER',deletedAt:null} } };
+  const service = new UsersService(prisma);
+  await assert.rejects(service.deleteCustomerAccount('admin-1','buyer-2','wrong@example.com'), error => error instanceof BadRequestException);
+  await assert.rejects(service.deleteCustomerAccount('admin-1','admin-2','admin@example.com'), error => error instanceof ForbiddenException);
+  await assert.rejects(service.deleteCustomerAccount('buyer-2','buyer-2','buyer@example.com'), error => error instanceof ForbiddenException);
+});
+
+test('registration totals exclude anonymised deleted accounts', async () => {
+  const calls=[];
+  const service=new UsersService({user:{count:async args=>{calls.push(args);return 0;}}});
+  await service.customerRegistrationSummary();
+  assert.deepEqual(calls,[{where:{role:'CUSTOMER',deletedAt:null}},{where:{role:'VENDOR',deletedAt:null}}]);
+});
+

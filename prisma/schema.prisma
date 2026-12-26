@@ -170,6 +170,7 @@ model User {
   lastName        String
   role            UserRole @default(CUSTOMER)
   isActive        Boolean  @default(true)
+  deletedAt       DateTime?
   preferredLanguage String  @default("en")
   preferredCurrency String  @default("NGN")
   emailVerifiedAt DateTime?
