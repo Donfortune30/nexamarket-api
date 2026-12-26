@@ -27,7 +27,9 @@ test('Sendbox supports quotes, booking and tracking through admin-only routes', 
 test('carrier booking only marks vendor orders shipped after Sendbox returns a tracking code', () => {
   assert.match(service, /if \(!code\)/);
   assert.match(service, /trackingNumber: code/);
-  assert.match(service, /status: VendorOrderStatus\.SHIPPED/);
+  assert.match(service, /nextStatus = VendorOrderStatus\.SHIPPED/);
+  assert.match(service, /providerStatus === 'drafted'/);
+  assert.match(service, /requiresWalletFunding: providerStatus === 'drafted'/);
   assert.match(service, /already exists/);
 });
 
@@ -46,4 +48,11 @@ test('carrier booking requires successful payment or cash-on-delivery', () => {
   assert.match(service, /paymentMethod === 'CASH_ON_DELIVERY'/);
   assert.match(service, /payment\?\.status === 'SUCCESS'/);
   assert.match(service, /Shipment booking is allowed only after successful payment verification/);
+});
+
+test('drafted or pending Sendbox bookings do not falsely mark a parcel as shipped', () => {
+  assert.match(service, /let nextStatus = vendorOrder\.status/);
+  assert.match(service, /providerStatus === 'drafted'/);
+  assert.match(service, /Fund the Sendbox wallet/);
+  assert.match(service, /providerStatus\.includes\('completed'\)/);
 });
