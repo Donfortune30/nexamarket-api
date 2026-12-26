@@ -842,6 +842,9 @@ export class OrdersService {
           couponDiscount = couponResult.discountAmount;
           reservedCoupon = { id: couponResult.coupon.id, code: couponResult.coupon.code };
         }
+        if (paymentMethod === PaymentMethod.PAYSTACK && couponDiscount.gt(0) && subtotal.add(shippingRate.fee).sub(couponDiscount).lt(100)) {
+          throw new BadRequestException('This coupon would reduce the Paystack payment below its minimum amount. Choose another payment method or a smaller discount.');
+        }
         const redeemRequested = dto.redeemPoints ?? 0;
         if (!Number.isSafeInteger(redeemRequested) || redeemRequested < 0 || redeemRequested > 1000000) {
           throw new BadRequestException('Choose a valid whole number of loyalty points to redeem.');
