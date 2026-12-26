@@ -15,7 +15,7 @@ export class SendboxCarrierService {
     const base = (this.config.get<string>('SENDBOX_API_URL') || 'https://sandbox.staging.sendbox.co/shipping').trim().replace(/\/+$/, '');
     let parsed: URL;
     try { parsed = new URL(base); } catch { throw new ServiceUnavailableException('Sendbox API URL is invalid.'); }
-    if (parsed.protocol !== 'https:' || !/(^|\\.)sendbox\\.co$/i.test(parsed.hostname)) {
+    if (parsed.protocol !== 'https:' || !/(^|\.)sendbox\.co$/i.test(parsed.hostname)) {
       throw new ServiceUnavailableException('Sendbox API URL must use an HTTPS Sendbox host.');
     }
     return { key, base };
