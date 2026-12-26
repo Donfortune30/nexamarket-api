@@ -111,7 +111,6 @@ export class SendboxCarrierService {
     if (rawStatus.includes('deliver')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (rawStatus.includes('cancel') || rawStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
     else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(s => rawStatus.includes(s))) nextStatus = VendorOrderStatus.SHIPPED;
-    const terminal = [VendorOrderStatus.DELIVERED, VendorOrderStatus.CANCELLED];
     if (order.status === VendorOrderStatus.DELIVERED || order.status === VendorOrderStatus.CANCELLED) nextStatus = null;
     if (nextStatus && nextStatus !== order.status) {
       await this.prisma.$transaction(async tx => {
