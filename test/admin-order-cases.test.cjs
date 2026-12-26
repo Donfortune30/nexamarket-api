@@ -13,6 +13,7 @@ test('admin can open an order operational case with an initial audit event', asy
       findUniqueOrThrow: async () => ({ ...created, history }),
     },
     orderOperationalCaseHistory: { create: async ({ data }) => { history.push(data); return data; } },
+    notification: { create: async () => ({}) },
   };
   const prisma = { $transaction: async callback => callback(tx) };
   const result = await new OrdersService(prisma).createAdminOrderCase('admin-1', 'order-1', {
@@ -34,6 +35,7 @@ test('admin case updates require a resolution before resolving or closing', asyn
       findUniqueOrThrow: async () => ({ ...current, status: 'RESOLVED', resolution: 'Carrier confirmed delivery.' }),
     },
     orderOperationalCaseHistory: { create: async () => ({}) },
+    notification: { create: async () => ({}) },
   };
   const service = new OrdersService({ $transaction: async callback => callback(tx) });
   await assert.rejects(
@@ -54,6 +56,7 @@ test('admin case updates reject empty internal notes and invalid short resolutio
       findUniqueOrThrow: async () => ({ id: 'case-1' }),
     },
     orderOperationalCaseHistory: { create: async () => ({}) },
+    notification: { create: async () => ({}) },
   };
   const service = new OrdersService({ $transaction: async callback => callback(tx) });
   await assert.rejects(service.updateAdminOrderCase('admin-1', 'case-1', { note: '  ' }), error => error instanceof BadRequestException);
@@ -78,7 +81,7 @@ test('admin-created operational cases notify the customer and are included in cu
     orderOperationalCaseHistory: { create: async ({ data }) => { history.push(data); return data; } },
     notification: { create: async ({ data }) => { notifications.push(data); return data; } },
   };
-  const service = new OrdersService({ $transaction: async callback => callback(tx), orderOperationalCase: tx.orderOperationalCase });
+  const service = new OrdersService({ $transaction: async callback => callback(tx), orderOperationalCase: tx.orderOperationalCase, order: { findFirst: async () => ({ id: 'order-1' }) } });
   await service.createAdminOrderCase('admin-1', 'order-1', {
     caseType: 'DELIVERY_EXCEPTION', priority: 'HIGH', summary: 'Courier delivery attempt failed.',
   });
