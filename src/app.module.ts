@@ -23,6 +23,7 @@ import { RewardsModule } from './rewards/rewards.module';
 import { AdminAnalyticsModule } from './admin-analytics/admin-analytics.module';
 import { NexaMailAdminModule } from './nexamail-admin/nexamail-admin.module';
 import { CouponsModule } from './coupons/coupons.module';
+import { ScheduledPromotionsModule } from './scheduled-promotions/scheduled-promotions.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { CouponsModule } from './coupons/coupons.module';
     AdminAnalyticsModule,
     NexaMailAdminModule,
     CouponsModule,
+    ScheduledPromotionsModule,
   ],
   controllers: [HealthController],
 })
