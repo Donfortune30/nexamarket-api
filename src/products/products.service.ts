@@ -326,7 +326,7 @@ export class ProductsService {
         },
       });
       if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
-      if (dto.price != null || dto.promotionPrice !== undefined || dto.promotionStartsAt !== undefined || dto.promotionEndsAt !== undefined) {
+      if (existing.price != null && (dto.price != null || dto.promotionPrice !== undefined || dto.promotionStartsAt !== undefined || dto.promotionEndsAt !== undefined)) {
       const now = new Date();
       const previousPromoActive = existing.promotionPrice != null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
       const nextPromoActive = nextPromotionPrice != null && (!nextPromotionStartsAt || nextPromotionStartsAt <= now) && (!nextPromotionEndsAt || nextPromotionEndsAt > now);
@@ -557,7 +557,7 @@ export class ProductsService {
         },
       });
       if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
-      if (dto.price != null) {
+      if (existing.price != null && dto.price != null) {
       const now = new Date();
       const previousPromoActive = existing.promotionPrice != null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
       const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
