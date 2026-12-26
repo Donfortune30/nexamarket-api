@@ -100,7 +100,7 @@ export class SendboxCarrierService {
     const shipment = result.data && typeof result.data === 'object' ? result.data : result;
     const code = String(shipment.code || shipment.tracking_code || shipment.trackingNumber || '').trim();
     if (!code) throw new BadGatewayException('Sendbox accepted no usable tracking code. The order was not marked as shipped; reconcile this booking in Sendbox before retrying.');
-    const carrier = String(shipment.courier?.name || shipment.owner || 'Sendbox').slice(0, 80);
+    const carrier = String(shipment.courier?.name ? 'Sendbox (' + shipment.courier.name + ')' : shipment.owner || 'Sendbox').slice(0, 80);
     const trackingUrl = typeof shipment.tracking_url === 'string' ? shipment.tracking_url : typeof shipment.trackingUrl === 'string' ? shipment.trackingUrl : null;
     const estimated = shipment.estimated_delivery || shipment.estimatedDeliveryAt;
     const estimatedDeliveryAt = estimated && !Number.isNaN(Date.parse(estimated)) ? new Date(estimated) : null;
