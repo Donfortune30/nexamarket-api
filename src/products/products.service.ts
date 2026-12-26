@@ -563,7 +563,7 @@ export class ProductsService {
       const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
       const nextEffectivePrice = previousPromoActive ? existing.promotionPrice! : new Prisma.Decimal(dto.price ?? Number(existing.price));
       if (existing.status === ProductStatus.ACTIVE && existing.vendor?.status === VendorStatus.APPROVED) {
-        await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
+        await this.priceAlerts?.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
       }
       }
       if (dto.stock != null && dto.stock !== existing.stock) {
