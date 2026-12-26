@@ -322,6 +322,7 @@ export class ProductsService {
           ...(dto.promotionPrice !== undefined || dto.price !== undefined ? { promotionPrice: nextPromotionPrice } : {}),
           ...(dto.promotionStartsAt !== undefined || dto.promotionPrice === null ? { promotionStartsAt: dto.promotionPrice === null ? null : nextPromotionStartsAt } : {}),
           ...(dto.promotionEndsAt !== undefined || dto.promotionPrice === null ? { promotionEndsAt: dto.promotionPrice === null ? null : nextPromotionEndsAt } : {}),
+          ...(dto.promotionPrice !== undefined || dto.promotionStartsAt !== undefined || dto.promotionEndsAt !== undefined ? { promotionNotifiedAt: null } : {}),
           status: nextStatus,
         },
       });
