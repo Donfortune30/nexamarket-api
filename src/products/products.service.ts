@@ -12,6 +12,7 @@ import { CreateProductDto } from './dto/create-product.dto';
 import { AdminCreateProductDto } from './dto/admin-create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { notifyBackInStockSubscribers } from './back-in-stock.util';
+import { PriceDropAlertsService } from '../price-drop-alerts/price-drop-alerts.service';
 
 const productRelations = {
   vendor: { select: { id: true, name: true, slug: true } },
@@ -20,7 +21,7 @@ const productRelations = {
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly priceAlerts: PriceDropAlertsService) {}
 
   private pageOptions(query: Record<string, string | undefined>) {
     const pageValue = Number(query.page ?? 1);
@@ -325,6 +326,12 @@ export class ProductsService {
         },
       });
       if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
+      const now = new Date();
+      const previousPromoActive = existing.promotionPrice !== null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
+      const nextPromoActive = nextPromotionPrice !== null && (!nextPromotionStartsAt || nextPromotionStartsAt <= now) && (!nextPromotionEndsAt || nextPromotionEndsAt > now);
+      const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
+      const nextEffectivePrice = nextPromoActive ? new Prisma.Decimal(nextPromotionPrice!) : new Prisma.Decimal(nextPrice);
+      await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
       if (dto.stock != null && dto.stock !== existing.stock) {
         await tx.productStockAdjustment.create({ data: {
           productId, vendorId: vendor.id, previousStock: existing.stock, newStock: dto.stock,
@@ -529,7 +536,7 @@ export class ProductsService {
   async updateForAdmin(adminId: string, productId: string, dto: UpdateProductDto) {
     const existing = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, status: true, vendorId: true, stock: true },
+      select: { id: true, name: true, status: true, vendorId: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
     });
     if (!existing) throw new NotFoundException('Product listing not found.');
     if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
@@ -548,6 +555,11 @@ export class ProductsService {
         },
       });
       if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
+      const now = new Date();
+      const previousPromoActive = existing.promotionPrice !== null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
+      const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
+      const nextEffectivePrice = new Prisma.Decimal(dto.price ?? Number(existing.price));
+      await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
       if (dto.stock != null && dto.stock !== existing.stock) {
         await tx.productStockAdjustment.create({ data: {
           productId, vendorId: existing.vendorId, previousStock: existing.stock, newStock: dto.stock,
