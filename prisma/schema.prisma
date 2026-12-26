@@ -300,6 +300,7 @@ model Product {
   orderItems  OrderItem[]
   wishlistItems WishlistItem[]
   backInStockSubscriptions BackInStockSubscription[]
+  priceDropSubscriptions PriceDropSubscription[]
   reviews       ProductReview[]
   questions     ProductQuestion[]
   cartItems     CartItem[]
