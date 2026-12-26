@@ -293,6 +293,7 @@ model Product {
   promotionPrice Decimal? @db.Decimal(14, 2)
   promotionStartsAt DateTime?
   promotionEndsAt DateTime?
+  promotionNotifiedAt DateTime?
   images      String[]
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
