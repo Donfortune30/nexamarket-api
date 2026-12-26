@@ -90,7 +90,7 @@ export class SendboxCarrierService {
     const webhookSecret = this.config.get<string>('SENDBOX_WEBHOOK_SECRET')?.trim();
     if (webhookSecret) {
       if (!/^[A-Za-z0-9_-]{32,256}$/.test(webhookSecret)) throw new ServiceUnavailableException('SENDBOX_WEBHOOK_SECRET must be 32 to 256 URL-safe random characters.');
-      const webhookBase = (this.config.get<string>('SENDBOX_WEBHOOK_BASE_URL') || 'https://nexamarket-api.onrender.com/api/v1/shipping/webhooks/sendbox').trim().replace(/\\/+$/, '');
+      const webhookBase = (this.config.get<string>('SENDBOX_WEBHOOK_BASE_URL') || 'https://nexamarket-api.onrender.com/api/v1/shipping/webhooks/sendbox').trim().replace(/\/+$/, '');
       let callback: URL;
       try { callback = new URL(webhookBase); } catch { throw new ServiceUnavailableException('SENDBOX_WEBHOOK_BASE_URL is invalid.'); }
       if (callback.protocol !== 'https:' || callback.search || callback.hash) throw new ServiceUnavailableException('Sendbox webhook base URL must be HTTPS without query or fragment parameters.');
