@@ -83,3 +83,7 @@ test('Sendbox pickup and in-delivery events advance fulfilment to shipped', () =
   assert.match(service, /pickup_completed/);
   assert.match(service, /in_delivery/);
 });
+
+test('Sendbox webhook secret is constrained to URL-safe characters before timing-safe comparison', () => {
+  assert.match(service, /\^\[A-Za-z0-9_-\]\{32,256\}\$/);
+});
