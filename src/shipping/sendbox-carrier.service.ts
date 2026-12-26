@@ -61,6 +61,7 @@ export class SendboxCarrierService {
     if (!payload.channel_code) payload.channel_code = 'api';
     if (!payload.region) payload.region = 'NG';
     if (!payload.service_type) payload.service_type = 'local';
+    if (!payload.service_code) payload.service_code = 'local';
     return payload;
   }
 
@@ -93,16 +94,38 @@ export class SendboxCarrierService {
     const trackingUrl = typeof shipment.tracking_url === 'string' ? shipment.tracking_url : typeof shipment.trackingUrl === 'string' ? shipment.trackingUrl : null;
     const estimated = shipment.estimated_delivery || shipment.estimatedDeliveryAt;
     const estimatedDeliveryAt = estimated && !Number.isNaN(Date.parse(estimated)) ? new Date(estimated) : null;
+    const providerStatus = String(shipment.status_code || shipment.status?.code || shipment.status?.name || '').toLowerCase();
+    let nextStatus = vendorOrder.status;
+    if (providerStatus.includes('deliver') || providerStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
+    else if (providerStatus.includes('cancel') || providerStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
+    else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => providerStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
+    const shippedAt = nextStatus === VendorOrderStatus.SHIPPED || nextStatus === VendorOrderStatus.DELIVERED ? new Date() : null;
+    const deliveredAt = nextStatus === VendorOrderStatus.DELIVERED ? new Date() : null;
+    const note = providerStatus === 'drafted'
+      ? 'Sendbox created a draft shipment (' + code + '). Fund the Sendbox wallet, then refresh tracking before marking this order as shipped.'
+      : 'Sendbox shipment reference created (' + code + '); carrier status: ' + (providerStatus || 'unknown') + '.';
     await this.prisma.$transaction(async tx => {
       await tx.vendorOrder.update({
         where: { id: vendorOrderId },
-        data: { carrierName: carrier, trackingNumber: code, trackingUrl, shippedAt: new Date(), ...(estimatedDeliveryAt ? { estimatedDeliveryAt } : {}), status: VendorOrderStatus.SHIPPED },
+        data: {
+          carrierName: carrier, trackingNumber: code, trackingUrl,
+          ...(shippedAt ? { shippedAt } : {}),
+          ...(deliveredAt ? { deliveredAt } : {}),
+          ...(estimatedDeliveryAt ? { estimatedDeliveryAt } : {}),
+          status: nextStatus,
+        },
       });
       await tx.vendorOrderStatusHistory.create({
-        data: { vendorOrderId, fromStatus: vendorOrder.status, toStatus: VendorOrderStatus.SHIPPED, actorRole: UserRole.ADMIN, changedById: adminId, note: 'Shipment booked with Sendbox (' + code + ').' },
+        data: { vendorOrderId, fromStatus: vendorOrder.status, toStatus: nextStatus, actorRole: UserRole.ADMIN, changedById: adminId, note },
       });
     });
-    return { booked: true, vendorOrderId, carrier, trackingNumber: code, trackingUrl, estimatedDeliveryAt, provider: result };
+    return {
+      booked: true, vendorOrderId, carrier, trackingNumber: code, trackingUrl,
+      estimatedDeliveryAt, providerStatus: providerStatus || 'unknown',
+      marketplaceStatus: nextStatus,
+      requiresWalletFunding: providerStatus === 'drafted',
+      provider: result,
+    };
   }
 
   async track(adminId: string, vendorOrderId: string) {
@@ -113,7 +136,7 @@ export class SendboxCarrierService {
     const shipment = result.data && typeof result.data === 'object' ? result.data : result;
     const rawStatus = String(shipment.status_code || shipment.status?.code || shipment.status?.name || '').toLowerCase();
     let nextStatus: VendorOrderStatus | null = null;
-    if (rawStatus.includes('deliver')) nextStatus = VendorOrderStatus.DELIVERED;
+    if (rawStatus.includes('deliver') || rawStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (rawStatus.includes('cancel') || rawStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
     else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(s => rawStatus.includes(s))) nextStatus = VendorOrderStatus.SHIPPED;
     if (order.status === VendorOrderStatus.DELIVERED || order.status === VendorOrderStatus.CANCELLED) nextStatus = null;
