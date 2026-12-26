@@ -95,7 +95,7 @@ export class SendboxCarrierService {
     const estimated = shipment.estimated_delivery || shipment.estimatedDeliveryAt;
     const estimatedDeliveryAt = estimated && !Number.isNaN(Date.parse(estimated)) ? new Date(estimated) : null;
     const providerStatus = String(shipment.status_code || shipment.status?.code || shipment.status?.name || '').toLowerCase();
-    let nextStatus = vendorOrder.status;
+    let nextStatus: VendorOrderStatus = vendorOrder.status;
     if (providerStatus.includes('deliver') || providerStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (providerStatus.includes('cancel') || providerStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
     else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => providerStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
