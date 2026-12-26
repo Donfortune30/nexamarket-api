@@ -39,6 +39,7 @@ test('checkout reserves coupons atomically and persists the applied discount in 
   assert.match(service,/couponDiscount,/);
   assert.match(service,/amount: subtotal\.add\(shippingRate\.fee\)\.sub\(rewardDiscount\)\.sub\(couponDiscount\)/);
   assert.match(service,/Coupon codes and loyalty point redemption cannot be combined/);
+  assert.match(service,/Paystack payment below its minimum amount/);
   assert.match(service,/status: 'RELEASED'/);
   assert.match(service,/isolationLevel: Prisma\.TransactionIsolationLevel\.Serializable/);
 });
