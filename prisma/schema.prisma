@@ -158,6 +158,16 @@ enum NewsletterStatus {
   UNSUBSCRIBED
 }
 
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum CouponRedemptionStatus {
+  APPLIED
+  RELEASED
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String   @unique
@@ -179,6 +189,7 @@ model User {
   referredBy User? @relation("UserReferrals", fields: [referredById], references: [id], onDelete: SetNull)
   referrals User[] @relation("UserReferrals")
   rewardEntries RewardLedgerEntry[]
+  couponRedemptions CouponRedemption[]
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
@@ -353,6 +364,11 @@ model Order {
   vendorOrders    VendorOrder[]
   operationalCases OrderOperationalCase[]
   returnRequests   ReturnRequest[]
+  couponId         String?
+  coupon           Coupon? @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  couponCode       String? @db.VarChar(40)
+  couponDiscount   Decimal @default(0) @db.Decimal(14, 2)
+  couponRedemption CouponRedemption?
   idempotencyKey  String?     @unique
   paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
@@ -1115,4 +1131,45 @@ model RewardLedgerEntry {
   @@index([userId, createdAt])
   @@index([entryType, createdAt])
   @@index([sourceOrderId, entryType])
+}
+
+
+model Coupon {
+  id String @id @default(cuid())
+  code String @unique @db.VarChar(40)
+  description String? @db.VarChar(300)
+  discountType CouponDiscountType
+  discountValue Decimal @db.Decimal(14,2)
+  maxDiscount Decimal? @db.Decimal(14,2)
+  minOrderValue Decimal @default(0) @db.Decimal(14,2)
+  usageLimit Int?
+  perCustomerLimit Int @default(1)
+  usedCount Int @default(0)
+  startsAt DateTime
+  endsAt DateTime
+  isActive Boolean @default(false)
+  createdById String
+  updatedById String?
+  redemptions CouponRedemption[]
+  orders Order[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([isActive, startsAt, endsAt])
+  @@index([createdAt])
+}
+
+model CouponRedemption {
+  id String @id @default(cuid())
+  couponId String
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId String @unique
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  discountAmount Decimal @db.Decimal(14,2)
+  status CouponRedemptionStatus @default(APPLIED)
+  createdAt DateTime @default(now())
+  @@unique([couponId, userId, orderId])
+  @@index([couponId, createdAt])
+  @@index([userId, createdAt])
 }

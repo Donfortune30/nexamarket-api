@@ -22,6 +22,7 @@ import { RenderEnvironmentModule } from './render-environment/render-environment
 import { RewardsModule } from './rewards/rewards.module';
 import { AdminAnalyticsModule } from './admin-analytics/admin-analytics.module';
 import { NexaMailAdminModule } from './nexamail-admin/nexamail-admin.module';
+import { CouponsModule } from './coupons/coupons.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { NexaMailAdminModule } from './nexamail-admin/nexamail-admin.module';
     RewardsModule,
     AdminAnalyticsModule,
     NexaMailAdminModule,
+    CouponsModule,
   ],
   controllers: [HealthController],
 })
