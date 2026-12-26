@@ -32,12 +32,15 @@ CREATE UNIQUE INDEX "Coupon_code_key" ON "Coupon"("code");
 CREATE INDEX "Coupon_isActive_startsAt_endsAt_idx" ON "Coupon"("isActive", "startsAt", "endsAt");
 CREATE INDEX "Coupon_createdAt_idx" ON "Coupon"("createdAt");
 
+CREATE TYPE "CouponRedemptionStatus" AS ENUM ('APPLIED', 'RELEASED');
+
 CREATE TABLE "CouponRedemption" (
   "id" TEXT NOT NULL,
   "couponId" TEXT NOT NULL,
   "userId" TEXT NOT NULL,
   "orderId" TEXT NOT NULL,
   "discountAmount" DECIMAL(14,2) NOT NULL,
+  "status" "CouponRedemptionStatus" NOT NULL DEFAULT 'APPLIED',
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "CouponRedemption_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "CouponRedemption_discountAmount_positive_check" CHECK ("discountAmount" > 0),
