@@ -18,7 +18,7 @@ test('price alert subscriptions are unique, private and linked to customers and 
 
 test('price alert service validates targets and sends in-app notifications only on new qualifying lows', () => {
   const service=read('src/price-drop-alerts/price-drop-alerts.service.ts');
-  assert.match(service,/targetPrice must be lower than the current product price/);
+  assert.match(service,/Target price must be lower than the current product price/);
   assert.match(service,/nextPrice\.lt\(previousPrice\)/);
   assert.match(service,/nextPrice\.lte\(subscription\.targetPrice\)/);
   assert.match(service,/nextPrice\.lt\(subscription\.lastNotifiedPrice\)/);
