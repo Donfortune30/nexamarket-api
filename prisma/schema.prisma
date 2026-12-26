@@ -1151,6 +1151,7 @@ model CouponRedemption {
   orderId String @unique
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
   discountAmount Decimal @db.Decimal(14,2)
+  status CouponRedemptionStatus @default(APPLIED)
   createdAt DateTime @default(now())
   @@unique([couponId, userId, orderId])
   @@index([couponId, createdAt])
