@@ -536,7 +536,7 @@ export class ProductsService {
   async updateForAdmin(adminId: string, productId: string, dto: UpdateProductDto) {
     const existing = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, status: true, vendorId: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
+      select: { id: true, name: true, status: true, vendorId: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true, vendor: { select: { status: true } } },
     });
     if (!existing) throw new NotFoundException('Product listing not found.');
     if (dto.status !== undefined) throw new BadRequestException('Use the product moderation controls to change listing status.');
@@ -558,8 +558,10 @@ export class ProductsService {
       const now = new Date();
       const previousPromoActive = existing.promotionPrice !== null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
       const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
-      const nextEffectivePrice = new Prisma.Decimal(dto.price ?? Number(existing.price));
-      await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
+      const nextEffectivePrice = previousPromoActive ? existing.promotionPrice! : new Prisma.Decimal(dto.price ?? Number(existing.price));
+      if (existing.status === ProductStatus.ACTIVE && existing.vendor.status === VendorStatus.APPROVED) {
+        await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
+      }
       if (dto.stock != null && dto.stock !== existing.stock) {
         await tx.productStockAdjustment.create({ data: {
           productId, vendorId: existing.vendorId, previousStock: existing.stock, newStock: dto.stock,
