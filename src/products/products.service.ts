@@ -559,7 +559,7 @@ export class ProductsService {
       if (changed.count !== 1) throw new ConflictException('This product changed while you were editing it. Refresh and try again.');
       if (dto.price != null) {
       const now = new Date();
-      const previousPromoActive = existing.promotionPrice !== null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
+      const previousPromoActive = existing.promotionPrice != null && (!existing.promotionStartsAt || existing.promotionStartsAt <= now) && (!existing.promotionEndsAt || existing.promotionEndsAt > now);
       const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
       const nextEffectivePrice = previousPromoActive ? existing.promotionPrice! : new Prisma.Decimal(dto.price ?? Number(existing.price));
       if (existing.status === ProductStatus.ACTIVE && existing.vendor?.status === VendorStatus.APPROVED) {
