@@ -150,7 +150,7 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Order not found.');
     return this.prisma.orderOperationalCase.findMany({
-      where: { orderId, createdById: customerId },
+      where: { orderId },
       orderBy: { createdAt: 'desc' },
       include: { history: { where: { OR: [{ changedById: customerId }, { note: { startsWith: 'Seller response:' } }] }, orderBy: { createdAt: 'asc' } } },
     });
@@ -242,7 +242,7 @@ export class OrdersService {
     const summary = dto.summary.trim();
     if (summary.length < 8) throw new BadRequestException('Case summary must contain at least 8 characters.');
     return this.prisma.$transaction(async tx => {
-      const order = await tx.order.findUnique({ where: { id: orderId }, select: { id: true } });
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, orderNumber: true, customerId: true } });
       if (!order) throw new NotFoundException('Order not found.');
       const priority = dto.priority ?? OrderOperationalCasePriority.NORMAL;
       const created = await tx.orderOperationalCase.create({
@@ -266,6 +266,15 @@ export class OrdersService {
           changedById: adminId,
         },
       });
+      await tx.notification.create({
+        data: {
+          userId: order.customerId,
+          type: 'ORDER_DISPUTE',
+          title: 'Marketplace update on your order',
+          message: `The marketplace opened a ${dto.caseType.toLowerCase().replaceAll('_', ' ')} case for order ${order.orderNumber}. View your order for details.`,
+          href: `/orders/${order.id}`,
+        },
+      });
       return tx.orderOperationalCase.findUniqueOrThrow({
         where: { id: created.id },
         include: { history: { orderBy: { createdAt: 'asc' } } },
@@ -280,7 +289,10 @@ export class OrdersService {
     resolution?: string;
   }) {
     return this.prisma.$transaction(async tx => {
-      const current = await tx.orderOperationalCase.findUnique({ where: { id: caseId } });
+      const current = await tx.orderOperationalCase.findUnique({
+        where: { id: caseId },
+        include: { order: { select: { id: true, orderNumber: true, customerId: true } } },
+      });
       if (!current) throw new NotFoundException('Operational case not found.');
       const nextStatus = dto.status ?? current.status;
       const nextPriority = dto.priority ?? current.priority;
@@ -313,6 +325,20 @@ export class OrdersService {
           changedById: adminId,
         },
       });
+      if (nextStatus !== current.status || nextPriority !== current.priority || resolution) {
+        const updateLabel = nextStatus !== current.status
+          ? `status is now ${nextStatus.toLowerCase().replaceAll('_', ' ')}`
+          : nextPriority !== current.priority ? `priority is now ${nextPriority.toLowerCase()}` : 'has a resolution update';
+        await tx.notification.create({
+          data: {
+            userId: current.order.customerId,
+            type: 'ORDER_DISPUTE',
+            title: 'Marketplace updated your order issue',
+            message: `Your order issue for ${current.order.orderNumber} ${updateLabel}. View your order for details.`,
+            href: `/orders/${current.order.id}`,
+          },
+        });
+      }
       return tx.orderOperationalCase.findUniqueOrThrow({
         where: { id: caseId },
         include: { history: { orderBy: { createdAt: 'asc' } } },
