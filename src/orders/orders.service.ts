@@ -832,6 +832,15 @@ export class OrdersService {
         }
 
         const paymentMethod = dto.paymentMethod ?? PaymentMethod.PAYSTACK;
+        const couponCode = typeof dto.couponCode === 'string' ? dto.couponCode.trim().toUpperCase() : '';
+        let couponDiscount = new Prisma.Decimal(0);
+        let reservedCoupon: { id: string; code: string } | null = null;
+        if (couponCode) {
+          if ((dto.redeemPoints ?? 0) > 0) throw new BadRequestException('Coupon codes and loyalty point redemption cannot be combined on the same order.');
+          const couponResult = await this.coupons.reserveForOrder(tx, customerId, couponCode, subtotal);
+          couponDiscount = couponResult.discountAmount;
+          reservedCoupon = { id: couponResult.coupon.id, code: couponResult.coupon.code };
+        }
         const redeemRequested = dto.redeemPoints ?? 0;
         if (!Number.isSafeInteger(redeemRequested) || redeemRequested < 0 || redeemRequested > 1000000) {
           throw new BadRequestException('Choose a valid whole number of loyalty points to redeem.');
@@ -888,7 +897,7 @@ export class OrdersService {
             deliveryFee: shippingRate.fee,
             rewardDiscount,
             pointsRedeemed,
-            total: subtotal.add(shippingRate.fee).sub(rewardDiscount),
+            total: subtotal.add(shippingRate.fee).sub(rewardDiscount).sub(couponDiscount),
             currency: 'NGN',
             shippingAddress: shippingAddress as Prisma.InputJsonValue,
             idempotencyKey: scopedKey,
@@ -901,11 +910,19 @@ export class OrdersService {
             orderId: order.id,
             provider: paymentMethod,
             status: PaymentStatus.PENDING,
-            amount: subtotal.add(shippingRate.fee).sub(rewardDiscount),
+            amount: subtotal.add(shippingRate.fee).sub(rewardDiscount).sub(couponDiscount),
             currency: 'NGN',
             idempotencyKey: `checkout:${scopedKey}`,
           },
         });
+        if (reservedCoupon) {
+          await tx.couponRedemption.create({ data: {
+            couponId: reservedCoupon.id,
+            userId: customerId,
+            orderId: order.id,
+            discountAmount: couponDiscount,
+          } });
+        }
         if (pointsRedeemed > 0) {
           await tx.rewardLedgerEntry.create({
             data: {
@@ -1202,6 +1219,10 @@ export class OrdersService {
       });
       if (vendorChanges.count !== order.vendorOrders.length) {
         throw new ConflictException('Seller fulfilment changed while cancellation was being requested. Refresh and try again.');
+      }
+      if (order.couponId) {
+        await tx.couponRedemption.deleteMany({ where: { orderId: order.id, couponId: order.couponId } });
+        await tx.coupon.updateMany({ where: { id: order.couponId, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
       }
       if (order.pointsRedeemed > 0) {
         await tx.rewardLedgerEntry.createMany({
