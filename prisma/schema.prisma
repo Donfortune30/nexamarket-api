@@ -1116,3 +1116,43 @@ model RewardLedgerEntry {
   @@index([entryType, createdAt])
   @@index([sourceOrderId, entryType])
 }
+
+
+model Coupon {
+  id String @id @default(cuid())
+  code String @unique @db.VarChar(40)
+  description String? @db.VarChar(300)
+  discountType CouponDiscountType
+  discountValue Decimal @db.Decimal(14,2)
+  maxDiscount Decimal? @db.Decimal(14,2)
+  minOrderValue Decimal @default(0) @db.Decimal(14,2)
+  usageLimit Int?
+  perCustomerLimit Int @default(1)
+  usedCount Int @default(0)
+  startsAt DateTime
+  endsAt DateTime
+  isActive Boolean @default(false)
+  createdById String
+  updatedById String?
+  redemptions CouponRedemption[]
+  orders Order[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([isActive, startsAt, endsAt])
+  @@index([createdAt])
+}
+
+model CouponRedemption {
+  id String @id @default(cuid())
+  couponId String
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId String @unique
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  discountAmount Decimal @db.Decimal(14,2)
+  createdAt DateTime @default(now())
+  @@unique([couponId, userId, orderId])
+  @@index([couponId, createdAt])
+  @@index([userId, createdAt])
+}
