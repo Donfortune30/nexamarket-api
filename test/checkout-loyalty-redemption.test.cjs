@@ -15,14 +15,14 @@ test('checkout redemption is customer-requested but calculated and capped by the
   assert.match(service, /program\.pointsPerNaira/);
   assert.match(service, /You do not have enough loyalty points/);
   assert.match(service, /rewardDiscount,/);
-  assert.match(service, /total: subtotal\\.add\\(shippingRate\\.fee\\)\\.sub\\(rewardDiscount\\)(?:\\.sub\\(couponDiscount\\))?/);
+  assert.ok(service.includes('total: subtotal.add(shippingRate.fee).sub(rewardDiscount).sub(couponDiscount)'));
 });
 
 test('points deduction, order discount and payment amount are committed in the same order transaction', () => {
   const service = read('src/orders/orders.service.ts');
   assert.match(service, /entryType: 'CHECKOUT_REDEMPTION'/);
   assert.match(service, /sourceKey: 'order:' \+ order\.id \+ ':redeem'/);
-  assert.match(service, /amount: subtotal\\.add\\(shippingRate\\.fee\\)\\.sub\\(rewardDiscount\\)(?:\\.sub\\(couponDiscount\\))?/);
+  assert.ok(service.includes('amount: subtotal.add(shippingRate.fee).sub(rewardDiscount).sub(couponDiscount)'));
   assert.match(service, /isolationLevel: Prisma\.TransactionIsolationLevel\.Serializable/);
   assert.match(service, /CHECKOUT_REDEMPTION_REVERSAL/);
   assert.match(service, /sourceOrderId: order\.id/);
