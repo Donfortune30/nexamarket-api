@@ -153,7 +153,7 @@ export class CouponsService {
     if (!coupon) throw new NotFoundException('Coupon not found.');
     return this.prisma.couponRedemption.findMany({
       where: { couponId: id }, orderBy: { createdAt: 'desc' }, take: 200,
-      select: { id: true, discountAmount: true, createdAt: true, order: { select: { id: true, orderNumber: true, status: true, total: true } }, user: { select: { id: true, firstName: true, lastName: true, email: true } } },
+      select: { id: true, discountAmount: true, status: true, createdAt: true, order: { select: { id: true, orderNumber: true, status: true, total: true } }, user: { select: { id: true, firstName: true, lastName: true, email: true } } },
     });
   }
 
