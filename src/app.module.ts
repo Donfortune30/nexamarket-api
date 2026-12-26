@@ -21,7 +21,8 @@ import { PayoutsModule } from './payouts/payouts.module';
 import { RenderEnvironmentModule } from './render-environment/render-environment.module';
 import { RewardsModule } from './rewards/rewards.module';
 import { AdminAnalyticsModule } from './admin-analytics/admin-analytics.module';
-import { NexaMailAdminModule } from './nexamail-admin/nexamail-admin.module';\nimport { CouponsModule } from './coupons/coupons.module';
+import { NexaMailAdminModule } from './nexamail-admin/nexamail-admin.module';
+import { CouponsModule } from './coupons/coupons.module';
 
 @Module({
   imports: [
@@ -46,7 +47,8 @@ import { NexaMailAdminModule } from './nexamail-admin/nexamail-admin.module';\ni
     RenderEnvironmentModule,
     RewardsModule,
     AdminAnalyticsModule,
-    NexaMailAdminModule,\n    CouponsModule,
+    NexaMailAdminModule,
+    CouponsModule,
   ],
   controllers: [HealthController],
 })
