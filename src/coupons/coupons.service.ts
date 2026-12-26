@@ -123,10 +123,10 @@ export class CouponsService {
       if (typeof input.isActive !== 'boolean') throw new BadRequestException('isActive must be true or false.');
       data.isActive = input.isActive;
     }
-    if (input.startsAt !== undefined) data.startsAt = this.parseDate(input.startsAt, 'startsAt');
-    if (input.endsAt !== undefined) data.endsAt = this.parseDate(input.endsAt, 'endsAt');
-    const startsAt = data.startsAt ?? current.startsAt;
-    const endsAt = data.endsAt ?? current.endsAt;
+    const startsAt = input.startsAt !== undefined ? this.parseDate(input.startsAt, 'startsAt') : current.startsAt;
+    const endsAt = input.endsAt !== undefined ? this.parseDate(input.endsAt, 'endsAt') : current.endsAt;
+    if (input.startsAt !== undefined) data.startsAt = startsAt;
+    if (input.endsAt !== undefined) data.endsAt = endsAt;
     if (endsAt <= startsAt) throw new BadRequestException('The coupon expiry must be after its start date.');
     if (input.usageLimit !== undefined) {
       const limit = input.usageLimit == null || input.usageLimit === '' ? null : Number(input.usageLimit);
