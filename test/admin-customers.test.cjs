@@ -105,7 +105,7 @@ test('registration summary reports customers and sellers separately', async () =
   const calls = [];
   const service = new UsersService({ user: { count: async value => { calls.push(value); return value.where.role === 'CUSTOMER' ? 42 : 13; } } });
   assert.deepEqual(await service.customerRegistrationSummary(), { total: 42, sellersTotal: 13 });
-  assert.deepEqual(calls, [{ where: { role: 'CUSTOMER' } }, { where: { role: 'VENDOR' } }]);
+  assert.deepEqual(calls, [{ where: { role: 'CUSTOMER', deletedAt: null } }, { where: { role: 'VENDOR', deletedAt: null } }]);
 });
 
 test('admin account list can filter customers and sellers independently', async () => {
