@@ -71,3 +71,9 @@ test('Sendbox callback status reconciliation is idempotent and preserves termina
   assert.match(service, /if \(nextStatus && nextStatus !== order\.status\)/);
   assert.match(service, /actorRole: 'CARRIER'/);
 });
+
+test('Sendbox status exposes webhook readiness without exposing its secret', () => {
+  assert.match(service, /webhookConfigured:/);
+  assert.match(service, /SENDBOX_WEBHOOK_SECRET.*length >= 32/);
+  assert.doesNotMatch(service, /return \{[^}]*webhookSecret[,}]/);
+});
