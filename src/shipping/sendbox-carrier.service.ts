@@ -1,5 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { timingSafeEqual } from 'node:crypto';
 import { VendorOrderStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -86,6 +87,15 @@ export class SendboxCarrierService {
       throw new ConflictException('Only pending or processing vendor orders can be booked for delivery.');
     }
     const payload = this.validateShipment({ ...rawPayload });
+    const webhookSecret = this.config.get<string>('SENDBOX_WEBHOOK_SECRET')?.trim();
+    if (webhookSecret) {
+      if (webhookSecret.length < 32 || webhookSecret.length > 256) throw new ServiceUnavailableException('SENDBOX_WEBHOOK_SECRET must contain 32 to 256 characters.');
+      const webhookBase = (this.config.get<string>('SENDBOX_WEBHOOK_BASE_URL') || 'https://nexamarket-api.onrender.com/api/v1/shipping/webhooks/sendbox').trim().replace(/\\/+$/, '');
+      let callback: URL;
+      try { callback = new URL(webhookBase); } catch { throw new ServiceUnavailableException('SENDBOX_WEBHOOK_BASE_URL is invalid.'); }
+      if (callback.protocol !== 'https:' || callback.search || callback.hash) throw new ServiceUnavailableException('Sendbox webhook base URL must be HTTPS without query or fragment parameters.');
+      payload.callback_url = webhookBase + '/' + encodeURIComponent(webhookSecret);
+    }
     const result = await this.request('/shipments', 'POST', payload);
     const shipment = result.data && typeof result.data === 'object' ? result.data : result;
     const code = String(shipment.code || shipment.tracking_code || shipment.trackingNumber || '').trim();
