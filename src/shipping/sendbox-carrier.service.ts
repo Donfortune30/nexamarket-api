@@ -72,10 +72,15 @@ export class SendboxCarrierService {
     if (!vendorOrderId?.trim()) throw new BadRequestException('Vendor order ID is required.');
     const vendorOrder = await this.prisma.vendorOrder.findUnique({
       where: { id: vendorOrderId },
-      select: { id: true, status: true, carrierName: true, trackingNumber: true, trackingUrl: true },
+      select: { id: true, status: true, carrierName: true, trackingNumber: true, trackingUrl: true, order: { select: { paymentMethod: true, payment: { select: { status: true } } } } },
     });
     if (!vendorOrder) throw new NotFoundException('Vendor order not found.');
     if (vendorOrder.trackingNumber) throw new ConflictException('A carrier booking already exists for this vendor order.');
+    const isCashOnDelivery = vendorOrder.order.paymentMethod === 'CASH_ON_DELIVERY';
+    const paymentConfirmed = vendorOrder.order.payment?.status === 'SUCCESS';
+    if (!isCashOnDelivery && !paymentConfirmed) {
+      throw new ConflictException('Shipment booking is allowed only after successful payment verification or for cash-on-delivery orders.');
+    }
     if (vendorOrder.status !== VendorOrderStatus.PROCESSING && vendorOrder.status !== VendorOrderStatus.PENDING) {
       throw new ConflictException('Only pending or processing vendor orders can be booked for delivery.');
     }
