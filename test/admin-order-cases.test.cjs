@@ -7,7 +7,7 @@ test('admin can open an order operational case with an initial audit event', asy
   const history = [];
   const created = { id: 'case-1', orderId: 'order-1', caseType: 'DELIVERY_EXCEPTION', status: 'OPEN', priority: 'HIGH' };
   const tx = {
-    order: { findUnique: async () => ({ id: 'order-1' }) },
+    order: { findUnique: async () => ({ id: 'order-1', orderNumber: 'NXM-1001', customerId: 'customer-1' }) },
     orderOperationalCase: {
       create: async ({ data }) => { assert.equal(data.createdById, 'admin-1'); assert.equal(data.priority, 'HIGH'); return created; },
       findUniqueOrThrow: async () => ({ ...created, history }),
@@ -27,7 +27,7 @@ test('admin can open an order operational case with an initial audit event', asy
 });
 
 test('admin case updates require a resolution before resolving or closing', async () => {
-  const current = { id: 'case-1', status: 'IN_REVIEW', priority: 'HIGH', resolution: null };
+  const current = { id: 'case-1', status: 'IN_REVIEW', priority: 'HIGH', resolution: null, order: { id: 'order-1', orderNumber: 'NXM-1001', customerId: 'customer-1' } };
   const tx = {
     orderOperationalCase: {
       findUnique: async () => current,
