@@ -46,7 +46,7 @@ export class CouponsService {
     const coupon = await tx.coupon.findUnique({ where: { code } });
     if (!coupon || !coupon.isActive || coupon.startsAt > now || coupon.endsAt <= now) throw new BadRequestException('This coupon is invalid, inactive or expired.');
     if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) throw new BadRequestException('This coupon has reached its usage limit.');
-    const customerUses = await tx.couponRedemption.count({ where: { couponId: coupon.id, userId } });
+    const customerUses = await tx.couponRedemption.count({ where: { couponId: coupon.id, userId, status: 'APPLIED' } });
     if (customerUses >= coupon.perCustomerLimit) throw new BadRequestException('You have already used this coupon the maximum number of times.');
     const discountAmount = await this.calculateDiscount(coupon, subtotal);
     return { coupon, discountAmount };
