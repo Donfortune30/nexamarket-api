@@ -143,7 +143,7 @@ test('admin password reset rejects non-customer and inactive accounts', async ()
   await assert.rejects(service.requestForCustomer('vendor-1'), error => error instanceof NotFoundException);
 });
 
-test('admin account deletion anonymises customer data, revokes sessions and preserves financial records', async () => {
+test('admin account deletion releases email and phone identifiers, resets verification and revokes sessions while preserving financial records', async () => {
   let updateArgs, historyArgs, sessionDelete;
   const tx = {
     user: { updateMany: async args => { updateArgs=args; return {count:1}; } },
@@ -159,7 +159,7 @@ test('admin account deletion anonymises customer data, revokes sessions and pres
     customerStatusHistory: { create: async args => { historyArgs=args; } },
   };
   const prisma = {
-    user: { findUnique: async () => ({id:'buyer-1',email:'buyer@example.com',role:'CUSTOMER',deletedAt:null}) },
+    user: { findUnique: async () => ({id:'buyer-1',email:'buyer@example.com',role:'CUSTOMER',isActive:true,deletedAt:null}) },
     $transaction: async (callback, options) => {
       assert.equal(options.isolationLevel, Prisma.TransactionIsolationLevel.Serializable);
       return callback(tx);
@@ -169,6 +169,11 @@ test('admin account deletion anonymises customer data, revokes sessions and pres
   assert.equal(result.deleted,true);
   assert.equal(updateArgs.where.deletedAt,null);
   assert.equal(updateArgs.data.email,'deleted+buyer-1@deleted.nexamarket.invalid');
+  assert.equal(updateArgs.data.phone,null);
+  assert.equal(updateArgs.data.phoneVerifiedAt,null);
+  assert.equal(updateArgs.data.emailVerifiedAt,null);
+  assert.equal(updateArgs.data.passwordHash.length,96);
+  assert.equal(historyArgs.data.fromActive,true);
   assert.equal(updateArgs.data.isActive,false);
   assert.equal(updateArgs.data.deletedAt instanceof Date,true);
   assert.deepEqual(sessionDelete,{where:{userId:'buyer-1'}});
@@ -178,7 +183,7 @@ test('admin account deletion anonymises customer data, revokes sessions and pres
 test('account deletion requires exact email confirmation and cannot delete administrators', async () => {
   const prisma = { user: { findUnique: async ({where}) => where.id==='admin-2'
     ? {id:'admin-2',email:'admin@example.com',role:'ADMIN',deletedAt:null}
-    : {id:'buyer-2',email:'buyer@example.com',role:'CUSTOMER',deletedAt:null} } };
+    : {id:'buyer-2',email:'buyer@example.com',role:'CUSTOMER',isActive:false,deletedAt:null} } };
   const service = new UsersService(prisma);
   await assert.rejects(service.deleteCustomerAccount('admin-1','buyer-2','wrong@example.com'), error => error instanceof BadRequestException);
   await assert.rejects(service.deleteCustomerAccount('admin-1','admin-2','admin@example.com'), error => error instanceof ForbiddenException);

@@ -79,7 +79,7 @@ export class UsersService {
     if (adminId === userId) throw new ForbiddenException('You cannot delete your own administrator account.');
     const current = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, role: true, deletedAt: true },
+      select: { id: true, email: true, role: true, isActive: true, deletedAt: true },
     });
     if (!current) throw new NotFoundException('Customer or seller account not found.');
     if (current.role === UserRole.ADMIN) throw new ForbiddenException('Administrator accounts cannot be deleted through customer management.');
@@ -156,17 +156,17 @@ export class UsersService {
         await tx.customerStatusHistory.create({
           data: {
             userId,
-            fromActive: true,
+            fromActive: current.isActive,
             toActive: false,
-            note: `Account deleted and personal data anonymised by administrator ${adminId}.`,
+            note: `Account deleted; login identifiers released for reuse and personal data anonymised by administrator ${adminId}.`,
             changedById: adminId,
           },
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return {
         message: current.role === UserRole.VENDOR
-          ? 'Seller account deleted. Personal and business contact data were anonymised; financial and order records were retained.'
-          : 'Customer account deleted. Personal data were anonymised; order and financial records were retained.',
+          ? 'Seller account deleted. The original email and phone number are available for a new registration. Verification must be completed again. Financial and order records were retained.'
+          : 'Customer account deleted. The original email and phone number are available for a new registration. Verification must be completed again. Order and financial records were retained.',
         deleted: true,
       };
     } catch (error) {
