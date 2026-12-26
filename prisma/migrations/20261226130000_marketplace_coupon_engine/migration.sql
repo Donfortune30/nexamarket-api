@@ -65,15 +65,4 @@ ALTER TABLE "Coupon" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "CouponRedemption" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE "Coupon" FROM PUBLIC;
 REVOKE ALL ON TABLE "CouponRedemption" FROM PUBLIC;
-DO $
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    EXECUTE 'REVOKE ALL ON TABLE "Coupon" FROM anon';
-    EXECUTE 'REVOKE ALL ON TABLE "CouponRedemption" FROM anon';
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    EXECUTE 'REVOKE ALL ON TABLE "Coupon" FROM authenticated';
-    EXECUTE 'REVOKE ALL ON TABLE "CouponRedemption" FROM authenticated';
-  END IF;
-END
-$;
+-- RLS is enabled with no client policies; direct API access is through the server-side Prisma role.
