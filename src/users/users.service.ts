@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { Prisma, ProductStatus, UserRole, VendorStatus } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ManageCustomerStatusDto } from './dto/manage-customer-status.dto';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
@@ -31,8 +32,8 @@ export class UsersService {
 
   async customerRegistrationSummary() {
     const [total, sellersTotal] = await Promise.all([
-      this.prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
-      this.prisma.user.count({ where: { role: UserRole.VENDOR } }),
+      this.prisma.user.count({ where: { role: UserRole.CUSTOMER, deletedAt: null } }),
+      this.prisma.user.count({ where: { role: UserRole.VENDOR, deletedAt: null } }),
     ]);
     return { total, sellersTotal };
   }
@@ -46,6 +47,7 @@ export class UsersService {
     const term = query?.trim().slice(0, 100);
     const where: Prisma.UserWhereInput = {
       role: role === 'CUSTOMER' ? UserRole.CUSTOMER : role === 'VENDOR' ? UserRole.VENDOR : { in: [UserRole.CUSTOMER, UserRole.VENDOR] },
+      deletedAt: null,
       ...(status ? { isActive: status === 'ACTIVE' } : {}),
       ...(term ? { OR: [
         { email: { contains: term, mode: 'insensitive' } },
@@ -59,7 +61,7 @@ export class UsersService {
         where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit,
         select: {
           id: true, email: true, phone: true, firstName: true, lastName: true,
-          role: true, isActive: true, emailVerifiedAt: true, createdAt: true,
+          role: true, isActive: true, deletedAt: true, emailVerifiedAt: true, createdAt: true,
           _count: { select: { orders: true } },
           vendor: { select: { id: true, name: true, status: true } },
           statusHistory: { orderBy: { createdAt: 'desc' }, take: 8, select: {
@@ -70,6 +72,109 @@ export class UsersService {
       this.prisma.user.count({ where }),
     ]);
     return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+
+  async deleteCustomerAccount(adminId: string, userId: string, confirmation: string) {
+    if (adminId === userId) throw new ForbiddenException('You cannot delete your own administrator account.');
+    const current = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, role: true, deletedAt: true },
+    });
+    if (!current) throw new NotFoundException('Customer or seller account not found.');
+    if (current.role === UserRole.ADMIN) throw new ForbiddenException('Administrator accounts cannot be deleted through customer management.');
+    if (current.role !== UserRole.CUSTOMER && current.role !== UserRole.VENDOR) {
+      throw new ForbiddenException('This account is not eligible for deletion.');
+    }
+    if (current.deletedAt) throw new ConflictException('This account has already been deleted.');
+    if (typeof confirmation !== 'string' || confirmation.trim().toLowerCase() !== current.email.toLowerCase()) {
+      throw new BadRequestException('Type the account email address exactly to confirm deletion.');
+    }
+
+    const deletedAt = new Date();
+    const anonymisedEmail = `deleted+${current.id}@deleted.nexamarket.invalid`;
+    try {
+      await this.prisma.$transaction(async tx => {
+        const changed = await tx.user.updateMany({
+          where: { id: userId, role: current.role, deletedAt: null },
+          data: {
+            email: anonymisedEmail,
+            phone: null,
+            phoneVerifiedAt: null,
+            emailVerifiedAt: null,
+            firstName: 'Deleted',
+            lastName: 'Account',
+            passwordHash: randomBytes(48).toString('hex'),
+            authVersion: { increment: 1 },
+            isActive: false,
+            deletedAt,
+            referralCode: null,
+            referredById: null,
+          },
+        });
+        if (changed.count !== 1) throw new ConflictException('This account changed while you were working. Refresh and try again.');
+
+        await Promise.all([
+          tx.authSession.deleteMany({ where: { userId } }),
+          tx.passwordResetToken.deleteMany({ where: { userId } }),
+          tx.emailVerificationToken.deleteMany({ where: { userId } }),
+          tx.phoneVerificationChallenge.deleteMany({ where: { userId } }),
+          tx.customerAddress.deleteMany({ where: { userId } }),
+          tx.cart.deleteMany({ where: { userId } }),
+          tx.wishlistItem.deleteMany({ where: { userId } }),
+          tx.notification.deleteMany({ where: { userId } }),
+        ]);
+
+        const vendor = await tx.vendor.findUnique({ where: { ownerId: userId }, select: { id: true } });
+        if (vendor) {
+          await tx.vendor.update({
+            where: { id: vendor.id },
+            data: {
+              name: 'Deleted seller account',
+              slug: `deleted-${vendor.id}`,
+              description: null,
+              businessType: 'Closed',
+              businessAddress: 'Removed',
+              contactPhone: 'Removed',
+              contactEmail: `deleted+${vendor.id}@deleted.nexamarket.invalid`,
+              status: VendorStatus.SUSPENDED,
+            },
+          });
+          await tx.product.updateMany({ where: { vendorId: vendor.id }, data: { status: ProductStatus.ARCHIVED } });
+          await tx.vendorPayoutAccount.deleteMany({ where: { vendorId: vendor.id } });
+          await tx.vendorBusinessVerification.updateMany({
+            where: { vendorId: vendor.id },
+            data: {
+              legalBusinessName: 'Removed',
+              cacRegistrationNumber: 'REMOVED',
+              businessAddress: 'Removed',
+              documentPath: null,
+            },
+          });
+        }
+
+        await tx.customerStatusHistory.create({
+          data: {
+            userId,
+            fromActive: true,
+            toActive: false,
+            note: `Account deleted and personal data anonymised by administrator ${adminId}.`,
+            changedById: adminId,
+          },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      return {
+        message: current.role === UserRole.VENDOR
+          ? 'Seller account deleted. Personal and business contact data were anonymised; financial and order records were retained.'
+          : 'Customer account deleted. Personal data were anonymised; order and financial records were retained.',
+        deleted: true,
+      };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException('The account is being updated. Refresh and try again.');
+      }
+      throw error;
+    }
   }
 
   async updateCustomerProfile(adminId: string, userId: string, dto: UpdateCustomerProfileDto) {
