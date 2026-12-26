@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Patch, Query, Req, Body } from '@nestjs/common';
+import { Controller, Delete, Get, Param, Patch, Query, Req, Body } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UsersService } from './users.service';
@@ -30,6 +30,13 @@ export class UsersController {
   @Roles(UserRole.ADMIN)
   updateCustomerProfile(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body() dto: UpdateCustomerProfileDto) {
     return this.users.updateCustomerProfile(req.user.id, id, dto);
+  }
+
+
+  @Delete('admin/customers/:id')
+  @Roles(UserRole.ADMIN)
+  deleteCustomerAccount(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body('confirmation') confirmation: string) {
+    return this.users.deleteCustomerAccount(req.user.id, id, confirmation);
   }
 
   @Patch('admin/customers/:id/status')
