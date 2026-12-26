@@ -25,7 +25,7 @@ export class SendboxCarrierService {
   async status() {
     const configured = Boolean(this.config.get<string>('SENDBOX_API_KEY')?.trim());
     const baseUrl = (this.config.get<string>('SENDBOX_API_URL') || 'https://sandbox.staging.sendbox.co/shipping').trim();
-    return { provider: 'SENDBOX', configured, mode: /sandbox|staging/i.test(baseUrl) ? 'sandbox' : 'live', baseUrl: configured ? baseUrl : null, capabilities: ['quotes', 'shipment_booking', 'shipment_tracking'] };
+    return { provider: 'SENDBOX', configured, webhookConfigured: (this.config.get<string>('SENDBOX_WEBHOOK_SECRET') || '').trim().length >= 32, mode: /sandbox|staging/i.test(baseUrl) ? 'sandbox' : 'live', baseUrl: configured ? baseUrl : null, capabilities: ['quotes', 'shipment_booking', 'shipment_tracking', 'shipment_status_webhooks'] };
   }
 
   private async request(path: string, method: 'GET' | 'POST', body?: JsonObject): Promise<JsonObject> {
