@@ -158,6 +158,16 @@ enum NewsletterStatus {
   UNSUBSCRIBED
 }
 
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum CouponRedemptionStatus {
+  APPLIED
+  RELEASED
+}
+
 model User {
   id              String   @id @default(cuid())
   email           String   @unique
@@ -179,6 +189,7 @@ model User {
   referredBy User? @relation("UserReferrals", fields: [referredById], references: [id], onDelete: SetNull)
   referrals User[] @relation("UserReferrals")
   rewardEntries RewardLedgerEntry[]
+  couponRedemptions CouponRedemption[]
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
@@ -353,6 +364,11 @@ model Order {
   vendorOrders    VendorOrder[]
   operationalCases OrderOperationalCase[]
   returnRequests   ReturnRequest[]
+  couponId         String?
+  coupon           Coupon? @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  couponCode       String? @db.VarChar(40)
+  couponDiscount   Decimal @default(0) @db.Decimal(14, 2)
+  couponRedemption CouponRedemption?
   idempotencyKey  String?     @unique
   paymentMethod   PaymentMethod @default(PAYSTACK)
   payment         Payment?
