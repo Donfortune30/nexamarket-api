@@ -1222,7 +1222,7 @@ export class OrdersService {
         throw new ConflictException('Seller fulfilment changed while cancellation was being requested. Refresh and try again.');
       }
       if (order.couponId) {
-        await tx.couponRedemption.deleteMany({ where: { orderId: order.id, couponId: order.couponId } });
+        await tx.couponRedemption.updateMany({ where: { orderId: order.id, couponId: order.couponId, status: 'APPLIED' }, data: { status: 'RELEASED' } });
         await tx.coupon.updateMany({ where: { id: order.couponId, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
       }
       if (order.pointsRedeemed > 0) {
