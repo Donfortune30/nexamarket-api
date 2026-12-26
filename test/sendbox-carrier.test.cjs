@@ -77,3 +77,9 @@ test('Sendbox status exposes webhook readiness without exposing its secret', () 
   assert.match(service, /SENDBOX_WEBHOOK_SECRET.*length >= 32/);
   assert.doesNotMatch(service, /return \{[^}]*webhookSecret[,}]/);
 });
+
+test('Sendbox pickup and in-delivery events advance fulfilment to shipped', () => {
+  assert.match(service, /pickup_started/);
+  assert.match(service, /pickup_completed/);
+  assert.match(service, /in_delivery/);
+});
