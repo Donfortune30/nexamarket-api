@@ -41,3 +41,9 @@ test('Sendbox environment variables are documented for protected configuration',
   assert.match(env, /SENDBOX_API_KEY=/);
   assert.match(env, /SENDBOX_API_URL=https:\/\/sandbox\.staging\.sendbox\.co\/shipping/);
 });
+
+test('carrier booking requires successful payment or cash-on-delivery', () => {
+  assert.match(service, /paymentMethod === 'CASH_ON_DELIVERY'/);
+  assert.match(service, /payment\?\.status === 'SUCCESS'/);
+  assert.match(service, /Shipment booking is allowed only after successful payment verification/);
+});
