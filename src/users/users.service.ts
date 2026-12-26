@@ -180,9 +180,10 @@ export class UsersService {
   async updateCustomerProfile(adminId: string, userId: string, dto: UpdateCustomerProfileDto) {
     if (adminId === userId) throw new ForbiddenException('Administrator accounts cannot be edited through customer controls.');
     const current = await this.prisma.user.findUnique({
-      where: { id: userId }, select: { id: true, role: true, isActive: true },
+      where: { id: userId }, select: { id: true, role: true, isActive: true, deletedAt: true },
     });
     if (!current) throw new NotFoundException('Customer account not found.');
+    if (current.deletedAt) throw new ConflictException('This account has been deleted and cannot be changed.');
     if (current.role === UserRole.ADMIN) throw new ForbiddenException('Administrator accounts cannot be edited through customer controls.');
     if (current.role !== UserRole.CUSTOMER && current.role !== UserRole.VENDOR) {
       throw new ForbiddenException('This account is not eligible for customer profile management.');
@@ -208,9 +209,10 @@ export class UsersService {
   async changeCustomerStatus(adminId: string, userId: string, dto: ManageCustomerStatusDto) {
     if (adminId === userId) throw new ForbiddenException('You cannot suspend or deactivate your own administrator session.');
     const current = await this.prisma.user.findUnique({
-      where: { id: userId }, select: { id: true, role: true, isActive: true, email: true },
+      where: { id: userId }, select: { id: true, role: true, isActive: true, email: true, deletedAt: true },
     });
     if (!current) throw new NotFoundException('Customer account not found.');
+    if (current.deletedAt) throw new ConflictException('This account has been deleted and cannot be changed.');
     if (current.role === UserRole.ADMIN) throw new ForbiddenException('Administrator accounts cannot be managed through customer controls.');
     if (current.role !== UserRole.CUSTOMER && current.role !== UserRole.VENDOR) {
       throw new ForbiddenException('This account is not eligible for customer account management.');
