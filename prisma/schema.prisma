@@ -190,7 +190,6 @@ model User {
   referrals User[] @relation("UserReferrals")
   rewardEntries RewardLedgerEntry[]
   couponRedemptions CouponRedemption[]
-  priceDropSubscriptions PriceDropSubscription[]
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
