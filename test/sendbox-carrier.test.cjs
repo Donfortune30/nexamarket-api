@@ -56,3 +56,34 @@ test('drafted or pending Sendbox bookings do not falsely mark a parcel as shippe
   assert.match(service, /Fund the Sendbox wallet/);
   assert.match(service, /providerStatus\.includes\('completed'\)/);
 });
+
+test('Sendbox callbacks use a secret URL and timing-safe authentication', () => {
+  assert.match(service, /timingSafeEqual/);
+  assert.match(service, /SENDBOX_WEBHOOK_SECRET/);
+  assert.match(service, /payload\.callback_url/);
+  assert.match(service, /Authenticated Sendbox callback/);
+  assert.match(controller, /webhooks\/sendbox\/:token/);
+  assert.match(controller, /@Public\(\)/);
+});
+
+test('Sendbox callback status reconciliation is idempotent and preserves terminal states', () => {
+  assert.match(service, /order\.status === VendorOrderStatus\.DELIVERED \|\| order\.status === VendorOrderStatus\.CANCELLED/);
+  assert.match(service, /if \(nextStatus && nextStatus !== order\.status\)/);
+  assert.match(service, /actorRole: 'CARRIER'/);
+});
+
+test('Sendbox status exposes webhook readiness without exposing its secret', () => {
+  assert.match(service, /webhookConfigured:/);
+  assert.match(service, /SENDBOX_WEBHOOK_SECRET/);
+  assert.doesNotMatch(service, /return \{[^}]*webhookSecret[,}]/);
+});
+
+test('Sendbox pickup and in-delivery events advance fulfilment to shipped', () => {
+  assert.match(service, /pickup_started/);
+  assert.match(service, /pickup_completed/);
+  assert.match(service, /in_delivery/);
+});
+
+test('Sendbox webhook secret is constrained to URL-safe characters before timing-safe comparison', () => {
+  assert.match(service, /\^\[A-Za-z0-9_-\]\{32,256\}\$/);
+});

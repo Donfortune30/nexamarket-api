@@ -1,5 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { timingSafeEqual } from 'node:crypto';
 import { VendorOrderStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -24,7 +25,7 @@ export class SendboxCarrierService {
   async status() {
     const configured = Boolean(this.config.get<string>('SENDBOX_API_KEY')?.trim());
     const baseUrl = (this.config.get<string>('SENDBOX_API_URL') || 'https://sandbox.staging.sendbox.co/shipping').trim();
-    return { provider: 'SENDBOX', configured, mode: /sandbox|staging/i.test(baseUrl) ? 'sandbox' : 'live', baseUrl: configured ? baseUrl : null, capabilities: ['quotes', 'shipment_booking', 'shipment_tracking'] };
+    return { provider: 'SENDBOX', configured, webhookConfigured: (this.config.get<string>('SENDBOX_WEBHOOK_SECRET') || '').trim().length >= 32, mode: /sandbox|staging/i.test(baseUrl) ? 'sandbox' : 'live', baseUrl: configured ? baseUrl : null, capabilities: ['quotes', 'shipment_booking', 'shipment_tracking', 'shipment_status_webhooks'] };
   }
 
   private async request(path: string, method: 'GET' | 'POST', body?: JsonObject): Promise<JsonObject> {
@@ -86,11 +87,20 @@ export class SendboxCarrierService {
       throw new ConflictException('Only pending or processing vendor orders can be booked for delivery.');
     }
     const payload = this.validateShipment({ ...rawPayload });
+    const webhookSecret = this.config.get<string>('SENDBOX_WEBHOOK_SECRET')?.trim();
+    if (webhookSecret) {
+      if (!/^[A-Za-z0-9_-]{32,256}$/.test(webhookSecret)) throw new ServiceUnavailableException('SENDBOX_WEBHOOK_SECRET must be 32 to 256 URL-safe random characters.');
+      const webhookBase = (this.config.get<string>('SENDBOX_WEBHOOK_BASE_URL') || 'https://nexamarket-api.onrender.com/api/v1/shipping/webhooks/sendbox').trim().replace(/\/+$/, '');
+      let callback: URL;
+      try { callback = new URL(webhookBase); } catch { throw new ServiceUnavailableException('SENDBOX_WEBHOOK_BASE_URL is invalid.'); }
+      if (callback.protocol !== 'https:' || callback.search || callback.hash) throw new ServiceUnavailableException('Sendbox webhook base URL must be HTTPS without query or fragment parameters.');
+      payload.callback_url = webhookBase + '/' + encodeURIComponent(webhookSecret);
+    }
     const result = await this.request('/shipments', 'POST', payload);
     const shipment = result.data && typeof result.data === 'object' ? result.data : result;
     const code = String(shipment.code || shipment.tracking_code || shipment.trackingNumber || '').trim();
     if (!code) throw new BadGatewayException('Sendbox accepted no usable tracking code. The order was not marked as shipped; reconcile this booking in Sendbox before retrying.');
-    const carrier = String(shipment.courier?.name || shipment.owner || 'Sendbox').slice(0, 80);
+    const carrier = String(shipment.courier?.name ? 'Sendbox (' + shipment.courier.name + ')' : shipment.owner || 'Sendbox').slice(0, 80);
     const trackingUrl = typeof shipment.tracking_url === 'string' ? shipment.tracking_url : typeof shipment.trackingUrl === 'string' ? shipment.trackingUrl : null;
     const estimated = shipment.estimated_delivery || shipment.estimatedDeliveryAt;
     const estimatedDeliveryAt = estimated && !Number.isNaN(Date.parse(estimated)) ? new Date(estimated) : null;
@@ -98,7 +108,7 @@ export class SendboxCarrierService {
     let nextStatus: VendorOrderStatus = vendorOrder.status;
     if (providerStatus.includes('deliver') || providerStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (providerStatus.includes('cancel') || providerStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
-    else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => providerStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
+    else if (['picked_up', 'pickup_started', 'pickup_completed', 'in_delivery', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => providerStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
     const shippedAt = nextStatus === VendorOrderStatus.SHIPPED || nextStatus === VendorOrderStatus.DELIVERED ? new Date() : null;
     const deliveredAt = nextStatus === VendorOrderStatus.DELIVERED ? new Date() : null;
     const note = providerStatus === 'drafted'
@@ -128,6 +138,46 @@ export class SendboxCarrierService {
     };
   }
 
+  async webhook(token: string, rawPayload: JsonObject) {
+    const expected = this.config.get<string>('SENDBOX_WEBHOOK_SECRET')?.trim() || '';
+    const supplied = String(token || '');
+    if (!/^[A-Za-z0-9_-]{32,256}$/.test(expected) || supplied.length !== expected.length ||
+        !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+      throw new NotFoundException('Webhook endpoint not found.');
+    }
+    const payload = rawPayload?.data && typeof rawPayload.data === 'object' ? rawPayload.data : rawPayload;
+    const code = String(payload?.code || payload?.tracking_code || payload?.trackingNumber || '').trim();
+    const rawStatus = String(payload?.status_code || payload?.status?.code || payload?.status?.name || '').toLowerCase().trim();
+    if (!code || !rawStatus) throw new BadRequestException('Sendbox webhook must include a tracking code and status.');
+    const order = await this.prisma.vendorOrder.findFirst({
+      where: { trackingNumber: code, carrierName: { contains: 'Sendbox', mode: 'insensitive' } },
+      select: { id: true, status: true, trackingNumber: true },
+    });
+    if (!order) return { received: true, matched: false };
+    let nextStatus: VendorOrderStatus | null = null;
+    if (rawStatus.includes('deliver') || rawStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
+    else if (rawStatus.includes('cancel') || rawStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
+    else if (['picked_up', 'pickup_started', 'pickup_completed', 'in_delivery', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => rawStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
+    else if (rawStatus === 'processing' && order.status === VendorOrderStatus.PENDING) nextStatus = VendorOrderStatus.PROCESSING;
+    if (order.status === VendorOrderStatus.DELIVERED || order.status === VendorOrderStatus.CANCELLED) nextStatus = null;
+    if (nextStatus && nextStatus !== order.status) {
+      await this.prisma.$transaction(async tx => {
+        await tx.vendorOrder.update({
+          where: { id: order.id },
+          data: {
+            status: nextStatus!,
+            ...((nextStatus === VendorOrderStatus.SHIPPED || nextStatus === VendorOrderStatus.DELIVERED) ? { shippedAt: new Date() } : {}),
+            ...(nextStatus === VendorOrderStatus.DELIVERED ? { deliveredAt: new Date() } : {}),
+          },
+        });
+        await tx.vendorOrderStatusHistory.create({
+          data: { vendorOrderId: order.id, fromStatus: order.status, toStatus: nextStatus!, actorRole: 'CARRIER', changedById: 'SENDBOX_WEBHOOK', note: 'Authenticated Sendbox callback: ' + rawStatus.slice(0, 120) },
+        });
+      });
+    }
+    return { received: true, matched: true, vendorOrderId: order.id, providerStatus: rawStatus, marketplaceStatus: nextStatus || order.status, updated: Boolean(nextStatus && nextStatus !== order.status) };
+  }
+
   async track(adminId: string, vendorOrderId: string) {
     const order = await this.prisma.vendorOrder.findUnique({ where: { id: vendorOrderId }, select: { id: true, status: true, trackingNumber: true, carrierName: true } });
     if (!order) throw new NotFoundException('Vendor order not found.');
@@ -138,7 +188,7 @@ export class SendboxCarrierService {
     let nextStatus: VendorOrderStatus | null = null;
     if (rawStatus.includes('deliver') || rawStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (rawStatus.includes('cancel') || rawStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
-    else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(s => rawStatus.includes(s))) nextStatus = VendorOrderStatus.SHIPPED;
+    else if (['picked_up', 'pickup_started', 'pickup_completed', 'in_delivery', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(s => rawStatus.includes(s))) nextStatus = VendorOrderStatus.SHIPPED;
     if (order.status === VendorOrderStatus.DELIVERED || order.status === VendorOrderStatus.CANCELLED) nextStatus = null;
     if (nextStatus && nextStatus !== order.status) {
       await this.prisma.$transaction(async tx => {
