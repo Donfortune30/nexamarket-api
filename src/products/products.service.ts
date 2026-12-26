@@ -331,7 +331,7 @@ export class ProductsService {
       const nextPromoActive = nextPromotionPrice !== null && (!nextPromotionStartsAt || nextPromotionStartsAt <= now) && (!nextPromotionEndsAt || nextPromotionEndsAt > now);
       const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
       const nextEffectivePrice = nextPromoActive ? new Prisma.Decimal(nextPromotionPrice!) : new Prisma.Decimal(nextPrice);
-      await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
+      if (existing.status === ProductStatus.ACTIVE) await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
       if (dto.stock != null && dto.stock !== existing.stock) {
         await tx.productStockAdjustment.create({ data: {
           productId, vendorId: vendor.id, previousStock: existing.stock, newStock: dto.stock,
