@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { notifyBackInStockSubscribers } from '../products/back-in-stock.util';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { normalizeShippingState } from '../shipping/shipping-destination';
+import { CouponsService } from '../coupons/coupons.service';
 
 const orderInclude = {
   items: {
@@ -36,7 +37,7 @@ const orderInclude = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService) {}
 
 
   async listAdminDisputeQueue(filters: { status?: string; page?: string; limit?: string; query?: string } = {}) {
