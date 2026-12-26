@@ -190,6 +190,7 @@ model User {
   referrals User[] @relation("UserReferrals")
   rewardEntries RewardLedgerEntry[]
   couponRedemptions CouponRedemption[]
+  priceDropSubscriptions PriceDropSubscription[]
   emailVerificationRequestedAt DateTime?
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
@@ -207,6 +208,7 @@ model User {
   returnRequests  ReturnRequest[] @relation("ReturnRequestCustomer")
   wishlistItems   WishlistItem[]
   backInStockSubscriptions BackInStockSubscription[]
+  priceDropSubscriptions PriceDropSubscription[]
   productReviews  ProductReview[]
   productQuestions ProductQuestion[] @relation("ProductQuestionCustomer")
   productAnswers ProductQuestion[] @relation("ProductQuestionAnswerer")
@@ -1172,4 +1174,21 @@ model CouponRedemption {
   @@unique([couponId, userId, orderId])
   @@index([couponId, createdAt])
   @@index([userId, createdAt])
+}
+
+
+model PriceDropSubscription {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  targetPrice Decimal? @db.Decimal(14,2)
+  lastNotifiedPrice Decimal? @db.Decimal(14,2)
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([userId, productId])
+  @@index([productId, isActive])
+  @@index([userId, isActive, updatedAt])
 }
