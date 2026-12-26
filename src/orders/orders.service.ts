@@ -1266,6 +1266,8 @@ export class OrdersService {
         take: limit,
         select: {
           id: true, status: true, createdAt: true, subtotal: true,
+          carrierName: true, trackingNumber: true, trackingUrl: true,
+          estimatedDeliveryAt: true, shippedAt: true, deliveredAt: true,
           vendor: { select: { id: true, name: true } },
           order: { select: { id: true, orderNumber: true, createdAt: true, payment: { select: { status: true, provider: true } } } },
           items: { select: { quantity: true, product: { select: { name: true } } } },
