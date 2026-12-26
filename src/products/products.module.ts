@@ -4,8 +4,10 @@ import { ProductsController } from './products.controller';
 import { VendorProductsController } from './vendor-products.controller';
 import { ProductsService } from './products.service';
 import { CategoriesService } from './categories.service';
+import { PriceDropAlertsModule } from '../price-drop-alerts/price-drop-alerts.module';
 
 @Module({
+  imports: [PriceDropAlertsModule],
   controllers: [ProductsController, VendorProductsController, CategoriesController],
   providers: [ProductsService, CategoriesService],
 })
