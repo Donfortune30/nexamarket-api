@@ -12,7 +12,7 @@ export class SendboxCarrierService {
   private settings() {
     const key = this.config.get<string>('SENDBOX_API_KEY')?.trim();
     if (!key) throw new ServiceUnavailableException('Sendbox is not connected. Add SENDBOX_API_KEY in the protected environment manager.');
-    const base = (this.config.get<string>('SENDBOX_API_URL') || 'https://live.sendbox.co/shipping').trim().replace(/\/+$/, '');
+    const base = (this.config.get<string>('SENDBOX_API_URL') || 'https://sandbox.staging.sendbox.co/shipping').trim().replace(/\/+$/, '');
     let parsed: URL;
     try { parsed = new URL(base); } catch { throw new ServiceUnavailableException('Sendbox API URL is invalid.'); }
     if (parsed.protocol !== 'https:' || !/(^|\\.)sendbox\\.co$/i.test(parsed.hostname)) {
@@ -23,7 +23,7 @@ export class SendboxCarrierService {
 
   async status() {
     const configured = Boolean(this.config.get<string>('SENDBOX_API_KEY')?.trim());
-    const baseUrl = (this.config.get<string>('SENDBOX_API_URL') || 'https://live.sendbox.co/shipping').trim();
+    const baseUrl = (this.config.get<string>('SENDBOX_API_URL') || 'https://sandbox.staging.sendbox.co/shipping').trim();
     return { provider: 'SENDBOX', configured, mode: /sandbox|staging/i.test(baseUrl) ? 'sandbox' : 'live', baseUrl: configured ? baseUrl : null, capabilities: ['quotes', 'shipment_booking', 'shipment_tracking'] };
   }
 
@@ -76,7 +76,7 @@ export class SendboxCarrierService {
     });
     if (!vendorOrder) throw new NotFoundException('Vendor order not found.');
     if (vendorOrder.trackingNumber) throw new ConflictException('A carrier booking already exists for this vendor order.');
-    if (![VendorOrderStatus.PROCESSING, VendorOrderStatus.PENDING].includes(vendorOrder.status)) {
+    if (vendorOrder.status !== VendorOrderStatus.PROCESSING && vendorOrder.status !== VendorOrderStatus.PENDING) {
       throw new ConflictException('Only pending or processing vendor orders can be booked for delivery.');
     }
     const payload = this.validateShipment({ ...rawPayload });
