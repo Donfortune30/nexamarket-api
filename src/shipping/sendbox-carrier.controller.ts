@@ -2,12 +2,19 @@ import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { SendboxCarrierService } from './sendbox-carrier.service';
+import { Public } from '../auth/decorators/public.decorator';
 
 type AdminRequest = { user: { id: string } };
 
 @Controller('shipping')
 export class SendboxCarrierController {
   constructor(private readonly sendbox: SendboxCarrierService) {}
+
+  @Post('webhooks/sendbox/:token')
+  @Public()
+  webhook(@Param('token') token: string, @Body() payload: Record<string, any>) {
+    return this.sendbox.webhook(token, payload);
+  }
 
   @Get('admin/carriers/sendbox/status')
   @Roles(UserRole.ADMIN)
