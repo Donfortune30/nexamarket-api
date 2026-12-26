@@ -4,9 +4,10 @@ import { OrdersService } from './orders.service';
 import { CustomerDeliveryConfirmationController } from './customer-delivery-confirmation.controller';
 import { CustomerDeliveryConfirmationService } from './customer-delivery-confirmation.service';
 import { RewardsModule } from '../rewards/rewards.module';
+import { CouponsModule } from '../coupons/coupons.module';
 
 @Module({
-  imports: [RewardsModule],
+  imports: [RewardsModule, CouponsModule],
   controllers: [OrdersController, CustomerDeliveryConfirmationController],
   providers: [OrdersService, CustomerDeliveryConfirmationService],
 })
