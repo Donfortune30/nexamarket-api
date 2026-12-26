@@ -51,7 +51,7 @@ test('carrier booking requires successful payment or cash-on-delivery', () => {
 });
 
 test('drafted or pending Sendbox bookings do not falsely mark a parcel as shipped', () => {
-  assert.match(service, /let nextStatus = vendorOrder\.status/);
+  assert.match(service, /let nextStatus(?:: VendorOrderStatus)? = vendorOrder\.status/);
   assert.match(service, /providerStatus === 'drafted'/);
   assert.match(service, /Fund the Sendbox wallet/);
   assert.match(service, /providerStatus\.includes\('completed'\)/);
