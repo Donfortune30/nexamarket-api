@@ -108,7 +108,7 @@ export class SendboxCarrierService {
     let nextStatus: VendorOrderStatus = vendorOrder.status;
     if (providerStatus.includes('deliver') || providerStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (providerStatus.includes('cancel') || providerStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
-    else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => providerStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
+    else if (['picked_up', 'pickup_started', 'pickup_completed', 'in_delivery', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => providerStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
     const shippedAt = nextStatus === VendorOrderStatus.SHIPPED || nextStatus === VendorOrderStatus.DELIVERED ? new Date() : null;
     const deliveredAt = nextStatus === VendorOrderStatus.DELIVERED ? new Date() : null;
     const note = providerStatus === 'drafted'
@@ -157,7 +157,7 @@ export class SendboxCarrierService {
     let nextStatus: VendorOrderStatus | null = null;
     if (rawStatus.includes('deliver') || rawStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (rawStatus.includes('cancel') || rawStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
-    else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => rawStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
+    else if (['picked_up', 'pickup_started', 'pickup_completed', 'in_delivery', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(value => rawStatus.includes(value))) nextStatus = VendorOrderStatus.SHIPPED;
     else if (rawStatus === 'processing' && order.status === VendorOrderStatus.PENDING) nextStatus = VendorOrderStatus.PROCESSING;
     if (order.status === VendorOrderStatus.DELIVERED || order.status === VendorOrderStatus.CANCELLED) nextStatus = null;
     if (nextStatus && nextStatus !== order.status) {
@@ -188,7 +188,7 @@ export class SendboxCarrierService {
     let nextStatus: VendorOrderStatus | null = null;
     if (rawStatus.includes('deliver') || rawStatus.includes('completed')) nextStatus = VendorOrderStatus.DELIVERED;
     else if (rawStatus.includes('cancel') || rawStatus.includes('return')) nextStatus = VendorOrderStatus.CANCELLED;
-    else if (['picked_up', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(s => rawStatus.includes(s))) nextStatus = VendorOrderStatus.SHIPPED;
+    else if (['picked_up', 'pickup_started', 'pickup_completed', 'in_delivery', 'in_transit', 'shipped', 'dispatched', 'arrived'].some(s => rawStatus.includes(s))) nextStatus = VendorOrderStatus.SHIPPED;
     if (order.status === VendorOrderStatus.DELIVERED || order.status === VendorOrderStatus.CANCELLED) nextStatus = null;
     if (nextStatus && nextStatus !== order.status) {
       await this.prisma.$transaction(async tx => {
