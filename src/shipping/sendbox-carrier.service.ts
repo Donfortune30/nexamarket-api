@@ -166,7 +166,7 @@ export class SendboxCarrierService {
           where: { id: order.id },
           data: {
             status: nextStatus!,
-            ...([VendorOrderStatus.SHIPPED, VendorOrderStatus.DELIVERED].includes(nextStatus!) ? { shippedAt: new Date() } : {}),
+            ...((nextStatus === VendorOrderStatus.SHIPPED || nextStatus === VendorOrderStatus.DELIVERED) ? { shippedAt: new Date() } : {}),
             ...(nextStatus === VendorOrderStatus.DELIVERED ? { deliveredAt: new Date() } : {}),
           },
         });
