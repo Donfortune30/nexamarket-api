@@ -21,7 +21,7 @@ const productRelations = {
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService, private readonly priceAlerts: PriceDropAlertsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly priceAlerts?: PriceDropAlertsService) {}
 
   private pageOptions(query: Record<string, string | undefined>) {
     const pageValue = Number(query.page ?? 1);
@@ -332,7 +332,7 @@ export class ProductsService {
       const nextPromoActive = nextPromotionPrice != null && (!nextPromotionStartsAt || nextPromotionStartsAt <= now) && (!nextPromotionEndsAt || nextPromotionEndsAt > now);
       const previousEffectivePrice = previousPromoActive ? existing.promotionPrice! : existing.price;
       const nextEffectivePrice = nextPromoActive ? new Prisma.Decimal(nextPromotionPrice!) : new Prisma.Decimal(nextPrice);
-      if (existing.status === ProductStatus.ACTIVE) await this.priceAlerts.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
+      if (existing.status === ProductStatus.ACTIVE) await this.priceAlerts?.notifyPriceDropSubscribers(tx, productId, existing.name, previousEffectivePrice, nextEffectivePrice);
       }
       if (dto.stock != null && dto.stock !== existing.stock) {
         await tx.productStockAdjustment.create({ data: {
