@@ -56,3 +56,18 @@ test('drafted or pending Sendbox bookings do not falsely mark a parcel as shippe
   assert.match(service, /Fund the Sendbox wallet/);
   assert.match(service, /providerStatus\.includes\('completed'\)/);
 });
+
+test('Sendbox callbacks use a secret URL and timing-safe authentication', () => {
+  assert.match(service, /timingSafeEqual/);
+  assert.match(service, /SENDBOX_WEBHOOK_SECRET/);
+  assert.match(service, /payload\.callback_url/);
+  assert.match(service, /Authenticated Sendbox callback/);
+  assert.match(controller, /webhooks\/sendbox\/:token/);
+  assert.match(controller, /@Public\(\)/);
+});
+
+test('Sendbox callback status reconciliation is idempotent and preserves terminal states', () => {
+  assert.match(service, /order\.status === VendorOrderStatus\.DELIVERED \|\| order\.status === VendorOrderStatus\.CANCELLED/);
+  assert.match(service, /if \(nextStatus && nextStatus !== order\.status\)/);
+  assert.match(service, /actorRole: 'CARRIER'/);
+});
