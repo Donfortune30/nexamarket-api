@@ -13,6 +13,6 @@ export class AssistantController {
   @Roles(UserRole.CUSTOMER, UserRole.VENDOR)
   @Throttle({ default: { limit: 8, ttl: 60_000 } })
   chat(@Req() request: { user: { id: string; role: UserRole } }, @Body() dto: ChatAssistantDto) {
-    return this.assistant.reply(request.user, dto.message);
+    return this.assistant.reply(request.user, dto.message, dto.history ?? []);
   }
 }
