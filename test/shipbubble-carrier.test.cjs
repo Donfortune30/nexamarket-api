@@ -54,7 +54,7 @@ test('Shipbubble tracking and webhook updates preserve terminal order states', (
   assert.match(service, /shipping\/labels/);
   assert.match(service, /timingSafeEqual/);
   assert.match(service, /SHIPBUBBLE_WEBHOOK_SECRET/);
-  assert.match(service, /VendorOrderStatus\.DELIVERED, VendorOrderStatus\.CANCELLED/);
+  assert.match(service, /current === VendorOrderStatus\.DELIVERED \|\| current === VendorOrderStatus\.CANCELLED/);
   assert.match(service, /Authenticated Shipbubble callback/);
 });
 
