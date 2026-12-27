@@ -1,4 +1,4 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, IsUrl, MaxLength, MinLength } from 'class-validator';
 
 export class UpdateCustomerProfileDto {
   @IsString() @MinLength(1) @MaxLength(80)
@@ -6,4 +6,7 @@ export class UpdateCustomerProfileDto {
 
   @IsString() @MinLength(1) @MaxLength(80)
   lastName!: string;
+
+  @IsOptional() @IsString() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(600)
+  avatarUrl?: string | null;
 }
