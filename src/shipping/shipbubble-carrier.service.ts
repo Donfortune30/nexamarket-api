@@ -53,6 +53,16 @@ export class ShipbubbleCarrierService {
     return result;
   }
 
+  async validateAddress(payload: JsonObject) {
+    if (!payload || !['name', 'email', 'phone', 'address'].every(key => typeof payload[key] === 'string' && payload[key].trim())) {
+      throw new BadRequestException('Recipient name, email, phone and full address are required for address validation.');
+    }
+    if (payload.email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(payload.email)) {
+      throw new BadRequestException('A valid recipient email address is required.');
+    }
+    return this.request('/shipping/address/validate', 'POST', payload);
+  }
+
   async quote(payload: JsonObject) {
     if (!payload || !Number.isSafeInteger(Number(payload.sender_address_code)) ||
         !Number.isSafeInteger(Number(payload.reciever_address_code))) {
