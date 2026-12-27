@@ -21,7 +21,7 @@ test('sends transactional content through Brevo and returns its message id', asy
     const payload = JSON.parse(request.options.body);
     assert.deepEqual(payload.sender, { name: 'NexaMarket', email: 'nexamarket.test@gmail.com' });
     assert.deepEqual(payload.to, [{ email: 'buyer@example.com' }]);
-    assert.equal(payload.textContent, '123456'); assert.equal(payload.htmlContent, '<b>123456</b>');
+    assert.equal(payload.htmlContent, '<b>123456</b>'); assert.equal(payload.textContent, undefined);
   } finally { global.fetch = originalFetch; }
 });
 test('reports Brevo API rejection details', async () => {
