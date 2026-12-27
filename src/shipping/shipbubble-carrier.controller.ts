@@ -20,6 +20,10 @@ export class ShipbubbleCarrierController {
   @Roles(UserRole.ADMIN)
   status() { return this.shipbubble.status(); }
 
+  @Post('admin/carriers/shipbubble/addresses/validate')
+  @Roles(UserRole.ADMIN)
+  validateAddress(@Body() payload: Record<string, any>) { return this.shipbubble.validateAddress(payload); }
+
   @Post('admin/carriers/shipbubble/quotes')
   @Roles(UserRole.ADMIN)
   quote(@Body() payload: Record<string, any>) { return this.shipbubble.quote(payload); }
