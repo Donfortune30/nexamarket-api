@@ -57,13 +57,20 @@ export class AssistantService {
     }));
   }
 
+  private redactPrivateDetails(value: string) {
+    return value
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[email redacted]')
+      .replace(/(?:\\+?234|0)\\s?[\\d\\s().-]{9,14}/g, '[phone number redacted]')
+      .replace(/\\b(?:\\d[ -]*?){13,19}\\b/g, '[card-like number redacted]');
+  }
+
   async reply(user: AssistantUser, rawMessage: string, history: ChatAssistantHistoryDto[] = []) {
     const apiKey = this.config.get<string>('GEMINI_API_KEY')?.trim();
     if (!apiKey) {
       throw new ServiceUnavailableException('Nexa Assist is ready, but its free Gemini API key has not been configured. Add GEMINI_API_KEY in Admin Console → Marketplace settings → Environment Variables.');
     }
 
-    const message = rawMessage.trim();
+    const message = this.redactPrivateDetails(rawMessage.trim());
     const catalogue = user.role === UserRole.CUSTOMER ? await this.catalogueContext(message) : [];
     const roleGuidance = user.role === UserRole.VENDOR
       ? 'You are assisting an authenticated NexaMarket seller. Explain how to use product and inventory, customer orders, fulfilment, returns, payouts, customer conversations and product questions. Give concise step-by-step guidance and internal dashboard paths. Do not invent account-specific metrics or claim to have changed anything.'
@@ -90,7 +97,7 @@ export class AssistantService {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [
-            ...history.slice(-8).map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })),
+            ...history.slice(-8).map(turn => ({ role: turn.role, parts: [{ text: this.redactPrivateDetails(turn.text) }] })),
             { role: 'user', parts: [{ text: message }] },
           ],
           generationConfig: { temperature: 0.35, maxOutputTokens: 500 },
