@@ -15,6 +15,13 @@ test('Shipbubble adapter uses the documented API base and server-side Bearer aut
   assert.doesNotMatch(controller, /SHIPBUBBLE_API_KEY/);
 });
 
+test('Shipbubble address validation uses the documented recipient fields and endpoint', () => {
+  assert.match(service, /validateAddress\(payload: JsonObject\)/);
+  assert.match(service, /shipping\/address\/validate/);
+  assert.match(service, /Recipient name, email, phone and full address are required/);
+  assert.match(controller, /addresses\/validate/);
+});
+
 test('Shipbubble quotes require validated address codes, package items and dimensions', () => {
   assert.match(service, /sender_address_code/);
   assert.match(service, /reciever_address_code/);
