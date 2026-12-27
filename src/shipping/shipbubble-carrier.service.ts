@@ -114,7 +114,7 @@ export class ShipbubbleCarrierService {
     const trackingCode = String(shipment.courier?.tracking_code || orderId).trim();
     const trackingUrl = typeof shipment.tracking_url === 'string' ? shipment.tracking_url : null;
     const carrier = String(shipment.courier?.name ? 'Shipbubble (' + shipment.courier.name + ')' : 'Shipbubble').slice(0, 80);
-    let nextStatus = order.status;
+    let nextStatus: VendorOrderStatus = order.status;
     if (providerStatus === 'completed') nextStatus = VendorOrderStatus.DELIVERED;
     else if (providerStatus === 'cancelled') nextStatus = VendorOrderStatus.CANCELLED;
     else if (['picked_up', 'in_transit'].includes(providerStatus)) nextStatus = VendorOrderStatus.SHIPPED;
