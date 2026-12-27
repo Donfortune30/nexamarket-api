@@ -15,11 +15,27 @@ export class UsersService {
     if (current.role !== UserRole.CUSTOMER && current.role !== UserRole.VENDOR) {
       throw new ForbiddenException('This profile cannot be changed through customer account settings.');
     }
+    let avatarUrl: string | null | undefined = dto.avatarUrl;
+    if (avatarUrl) {
+      try {
+        const parsed = new URL(avatarUrl);
+        const expectedPrefix = `/storage/v1/object/public/product-images/profiles/${userId}/`;
+        if (parsed.origin !== 'https://lehjexrkqzqrexkwcgks.supabase.co' || !parsed.pathname.startsWith(expectedPrefix) || !/\.(jpg|png|webp|avif)$/i.test(parsed.pathname) || parsed.search || parsed.hash) {
+          throw new Error('Invalid profile image URL.');
+        }
+      } catch {
+        throw new BadRequestException('Choose a profile photo uploaded to your NexaMarket account.');
+      }
+    }
     try {
       const user = await this.prisma.user.update({
         where: { id: userId },
-        data: { firstName: dto.firstName.trim(), lastName: dto.lastName.trim() },
-        select: { id: true, email: true, phone: true, firstName: true, lastName: true, role: true },
+        data: {
+          firstName: dto.firstName.trim(),
+          lastName: dto.lastName.trim(),
+          ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+        },
+        select: { id: true, email: true, phone: true, firstName: true, lastName: true, role: true, avatarUrl: true },
       });
       return { message: 'Your profile has been updated.', user };
     } catch (error) {

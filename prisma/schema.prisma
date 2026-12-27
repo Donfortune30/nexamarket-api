@@ -178,6 +178,7 @@ model User {
   authVersion     Int      @default(0)
   firstName       String
   lastName        String
+  avatarUrl       String?
   role            UserRole @default(CUSTOMER)
   isActive        Boolean  @default(true)
   deletedAt       DateTime?
