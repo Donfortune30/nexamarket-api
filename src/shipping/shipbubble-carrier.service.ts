@@ -164,11 +164,18 @@ export class ShipbubbleCarrierService {
     if (!order.trackingNumber || !order.carrierName?.toLowerCase().includes('shipbubble')) {
       throw new ConflictException('This vendor order has no Shipbubble shipment reference.');
     }
-    const result = await this.request('/shipping/labels', 'GET');
-    const data = result.data && typeof result.data === 'object' ? result.data : result;
-    const shipments = Array.isArray(data.results) ? data.results : [];
-    const shipment = shipments.find((item: JsonObject) => String(item.order_id) === order.trackingNumber);
-    if (!shipment) throw new NotFoundException('Shipbubble shipment was not found in the returned shipment list.');
+    const shipments: JsonObject[] = [];
+    let page = 1;
+    let hasNextPage = true;
+    while (hasNextPage && page <= 10) {
+      const result = await this.request('/shipping/labels?Page=' + page + '&PerPage=50', 'GET');
+      const data = result.data && typeof result.data === 'object' ? result.data : result;
+      if (Array.isArray(data.results)) shipments.push(...data.results);
+      hasNextPage = Number(data.pagination?.next || 0) > 0;
+      page += 1;
+    }
+    const shipment = shipments.find(item => String(item.order_id) === order.trackingNumber);
+    if (!shipment) throw new NotFoundException('Shipbubble shipment was not found in the first 500 labels. Automatic webhooks remain the primary status update path.');
     const providerStatus = String(shipment.status || '').toLowerCase();
     const nextStatus = this.mapStatus(providerStatus, order.status);
     if (nextStatus && nextStatus !== order.status) {
