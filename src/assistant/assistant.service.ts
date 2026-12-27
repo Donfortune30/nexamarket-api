@@ -2,6 +2,7 @@ import { Injectable, ServiceUnavailableException, BadGatewayException } from '@n
 import { ConfigService } from '@nestjs/config';
 import { ProductStatus, UserRole, VendorStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ChatAssistantHistoryDto } from './dto/chat-assistant-history.dto';
 
 type AssistantUser = { id: string; role: UserRole };
 
@@ -56,7 +57,7 @@ export class AssistantService {
     }));
   }
 
-  async reply(user: AssistantUser, rawMessage: string) {
+  async reply(user: AssistantUser, rawMessage: string, history: ChatAssistantHistoryDto[] = []) {
     const apiKey = this.config.get<string>('GEMINI_API_KEY')?.trim();
     if (!apiKey) {
       throw new ServiceUnavailableException('Nexa Assist is ready, but its free Gemini API key has not been configured. Add GEMINI_API_KEY in Admin Console → Marketplace settings → Environment Variables.');
@@ -88,7 +89,10 @@ export class AssistantService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts: [{ text: message }] }],
+          contents: [
+            ...history.slice(-8).map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })),
+            { role: 'user', parts: [{ text: message }] },
+          ],
           generationConfig: { temperature: 0.35, maxOutputTokens: 500 },
         }),
         signal: AbortSignal.timeout(18_000),
