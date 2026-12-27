@@ -2,7 +2,7 @@
   "name": "nexamail",
   "version": "0.1.0",
   "private": true,
-  "description": "NexaMarket-owned transactional email API and Postal delivery worker",
+  "description": "NexaMarket-owned transactional email API and Brevo delivery worker",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
