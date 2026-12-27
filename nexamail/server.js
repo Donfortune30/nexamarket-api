@@ -63,8 +63,7 @@ async function sendViaBrevo(message) {
     sender,
     to: [{ email: message.recipient }],
     subject: message.subject,
-    ...(message.text_body ? { textContent: message.text_body } : {}),
-    ...(message.html_body ? { htmlContent: message.html_body } : {}),
+    ...(message.html_body ? { htmlContent: message.html_body } : { textContent: message.text_body || '' }),
     tags: [String(message.tag || 'nexamail').slice(0, 50)]
   };
   const response = await fetch(BREVO_API_URL, {
