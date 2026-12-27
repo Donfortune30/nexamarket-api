@@ -81,7 +81,7 @@ export class ShipbubbleCarrierService {
     if (!cod && order.order.payment?.status !== 'SUCCESS') {
       throw new ConflictException('Shipment booking is allowed only after successful payment verification or for cash-on-delivery orders.');
     }
-    if (![VendorOrderStatus.PENDING, VendorOrderStatus.PROCESSING].includes(order.status)) {
+    if (order.status !== VendorOrderStatus.PENDING && order.status !== VendorOrderStatus.PROCESSING) {
       throw new ConflictException('Only pending or processing vendor orders can be booked for delivery.');
     }
     const requestToken = String(raw?.request_token || '').trim();
@@ -168,7 +168,7 @@ export class ShipbubbleCarrierService {
   }
 
   private mapStatus(raw: string, current: VendorOrderStatus): VendorOrderStatus | null {
-    if ([VendorOrderStatus.DELIVERED, VendorOrderStatus.CANCELLED].includes(current)) return null;
+    if (current === VendorOrderStatus.DELIVERED || current === VendorOrderStatus.CANCELLED) return null;
     if (raw === 'completed') return VendorOrderStatus.DELIVERED;
     if (raw === 'cancelled') return VendorOrderStatus.CANCELLED;
     if (['picked_up', 'in_transit'].includes(raw)) return VendorOrderStatus.SHIPPED;
