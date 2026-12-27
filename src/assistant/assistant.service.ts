@@ -59,9 +59,9 @@ export class AssistantService {
 
   private redactPrivateDetails(value: string) {
     return value
-      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[email redacted]')
-      .replace(/(?:\\+?234|0)\\s?[\\d\\s().-]{9,14}/g, '[phone number redacted]')
-      .replace(/\\b(?:\\d[ -]*?){13,19}\\b/g, '[card-like number redacted]');
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email redacted]')
+      .replace(/(?:\+?234|0)\s?[\d\s().-]{9,14}/g, '[phone number redacted]')
+      .replace(/\b(?:\d[ -]*?){13,19}\b/g, '[card-like number redacted]');
   }
 
   async reply(user: AssistantUser, rawMessage: string, history: ChatAssistantHistoryDto[] = []) {
