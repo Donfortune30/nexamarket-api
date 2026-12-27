@@ -22,12 +22,12 @@ export class AssistantService {
     const searchOr: Prisma.ProductWhereInput[] = terms.flatMap(term => [
       { name: { contains: term, mode: 'insensitive' } },
       { description: { contains: term, mode: 'insensitive' } },
-      { category: { name: { contains: term, mode: 'insensitive' } } },
-      { vendor: { name: { contains: term, mode: 'insensitive' } } },
+      { category: { is: { name: { contains: term, mode: 'insensitive' } } } },
+      { vendor: { is: { name: { contains: term, mode: 'insensitive' } } } },
     ]);
     const where: Prisma.ProductWhereInput = {
       status: ProductStatus.ACTIVE,
-      vendor: { status: VendorStatus.APPROVED },
+      vendor: { is: { status: VendorStatus.APPROVED } },
       ...(searchOr.length ? { OR: searchOr } : {}),
     };
     const products = await this.prisma.product.findMany({
