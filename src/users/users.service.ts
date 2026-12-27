@@ -20,7 +20,7 @@ export class UsersService {
       try {
         const parsed = new URL(avatarUrl);
         const expectedPrefix = `/storage/v1/object/public/product-images/profiles/${userId}/`;
-        if (parsed.origin !== 'https://lehjexrkqzqrexkwcgks.supabase.co' || !parsed.pathname.startsWith(expectedPrefix) || !/\\.(jpg|png|webp|avif)$/i.test(parsed.pathname) || parsed.search || parsed.hash) {
+        if (parsed.origin !== 'https://lehjexrkqzqrexkwcgks.supabase.co' || !parsed.pathname.startsWith(expectedPrefix) || !/\.(jpg|png|webp|avif)$/i.test(parsed.pathname) || parsed.search || parsed.hash) {
           throw new Error('Invalid profile image URL.');
         }
       } catch {
