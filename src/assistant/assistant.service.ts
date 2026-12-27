@@ -102,7 +102,7 @@ export class AssistantService {
           ],
           generationConfig: { temperature: 0.35, maxOutputTokens: 500 },
         }),
-        signal: AbortSignal.timeout(18_000),
+        signal: AbortSignal.timeout(35_000),
       });
     } catch {
       throw new BadGatewayException('Nexa Assist could not reach its AI provider. Please try again shortly.');
@@ -110,6 +110,9 @@ export class AssistantService {
 
     if (response.status === 403) {
       throw new ServiceUnavailableException('The configured Gemini project does not currently have free-tier generation access. NexaMarket will not enable paid billing.');
+    }
+    if (response.status === 503) {
+      throw new ServiceUnavailableException('Gemini is temporarily busy. Please try again shortly; NexaMarket will not switch to paid billing.');
     }
     if (response.status === 429) {
       throw new ServiceUnavailableException('Nexa Assist has reached its free usage limit. Please try again later.');
