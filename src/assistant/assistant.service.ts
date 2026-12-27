@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ChatAssistantHistoryDto } from './dto/chat-assistant-history.dto';
 
 type AssistantUser = { id: string; role: UserRole };
-
+const MODEL = '@cf/zai-org/glm-4.7-flash';
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'where', 'how',
   'can', 'you', 'your', 'are', 'does', 'have', 'has', 'want', 'need', 'find',
@@ -65,9 +65,13 @@ export class AssistantService {
   }
 
   async reply(user: AssistantUser, rawMessage: string, history: ChatAssistantHistoryDto[] = []) {
-    const apiKey = this.config.get<string>('GEMINI_API_KEY')?.trim();
-    if (!apiKey) {
-      throw new ServiceUnavailableException('Nexa Assist is ready, but its free Gemini API key has not been configured. Add GEMINI_API_KEY in Admin Console → Marketplace settings → Environment Variables.');
+    const accountId = this.config.get<string>('CLOUDFLARE_ACCOUNT_ID')?.trim();
+    const token = this.config.get<string>('CLOUDFLARE_AI_TOKEN')?.trim();
+    if (!accountId || !token) {
+      throw new ServiceUnavailableException('Nexa Assist is ready, but Cloudflare Workers AI is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_AI_TOKEN in Admin Console → Marketplace settings → Environment Variables.');
+    }
+    if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+      throw new ServiceUnavailableException('The Cloudflare account ID is invalid. Check the NexaMarket AI settings.');
     }
 
     const message = this.redactPrivateDetails(rawMessage.trim());
@@ -88,45 +92,62 @@ export class AssistantService {
       `Live product catalogue matches (may be empty): ${JSON.stringify(catalogue)}`,
     ].join('\n');
 
-    const model = this.config.get<string>('GEMINI_MODEL')?.trim() || 'gemini-3.8-flash';
     let response: Response;
     try {
-      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [
-            ...history.slice(-8).map(turn => ({ role: turn.role, parts: [{ text: this.redactPrivateDetails(turn.text) }] })),
-            { role: 'user', parts: [{ text: message }] },
+          messages: [
+            { role: 'system', content: systemInstruction },
+            ...history.slice(-8).map(turn => ({
+              role: turn.role === 'model' ? 'assistant' : 'user',
+              content: this.redactPrivateDetails(turn.text),
+            })),
+            { role: 'user', content: message },
           ],
-          generationConfig: { temperature: 0.35, maxOutputTokens: 500 },
+          max_completion_tokens: 500,
+          temperature: 0.35,
+          stream: false,
         }),
         signal: AbortSignal.timeout(35_000),
       });
     } catch {
-      throw new BadGatewayException('Nexa Assist could not reach its AI provider. Please try again shortly.');
+      throw new BadGatewayException('Nexa Assist could not reach Cloudflare Workers AI. Please try again shortly.');
     }
 
-    if (response.status === 403) {
-      throw new ServiceUnavailableException('The configured Gemini project does not currently have free-tier generation access. NexaMarket will not enable paid billing.');
+    if (response.status === 401) {
+      throw new ServiceUnavailableException('Cloudflare rejected the Nexa Assist token. Check the protected API token configuration.');
     }
-    if (response.status === 503) {
-      throw new ServiceUnavailableException('Gemini is temporarily busy. Please try again shortly; NexaMarket will not switch to paid billing.');
+    if (response.status === 403) {
+      throw new ServiceUnavailableException('Cloudflare denied Workers AI access. Confirm the token has Workers AI Read and Workers AI Edit permissions. NexaMarket will not enable a paid plan.');
     }
     if (response.status === 429) {
-      throw new ServiceUnavailableException('Nexa Assist has reached its free usage limit. Please try again later.');
+      throw new ServiceUnavailableException('Nexa Assist has reached the Cloudflare free daily allowance or rate limit. The free allowance resets daily; NexaMarket will not upgrade to a paid plan.');
     }
-    if (response.status === 401 || response.status === 400) {
-      throw new ServiceUnavailableException('The Gemini API key or model configuration was rejected. Check the NexaMarket AI settings.');
+    if (response.status === 503) {
+      throw new ServiceUnavailableException('Cloudflare Workers AI is temporarily at capacity. Please try again shortly.');
     }
     if (!response.ok) throw new BadGatewayException('Nexa Assist is temporarily unavailable.');
 
-    const result = await response.json() as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    const payload = await response.json() as {
+      success?: boolean;
+      result?: {
+        response?: string;
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      choices?: Array<{ message?: { content?: string } }>;
+      errors?: Array<{ message?: string }>;
     };
-    const answer = result.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('').trim();
-    if (!answer) throw new BadGatewayException('Nexa Assist returned an empty response. Please try again.');
-    return { reply: answer, provider: 'gemini', model };
+    const answer = (
+      payload.result?.response
+      ?? payload.result?.choices?.[0]?.message?.content
+      ?? payload.choices?.[0]?.message?.content
+      ?? ''
+    ).trim();
+    if (payload.success === false || !answer) {
+      throw new BadGatewayException(payload.errors?.[0]?.message || 'Nexa Assist returned an empty response. Please try again.');
+    }
+    return { reply: answer, provider: 'cloudflare-workers-ai', model: MODEL };
   }
 }
