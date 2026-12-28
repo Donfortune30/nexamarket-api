@@ -106,8 +106,12 @@ export class AssistantService {
             })),
             { role: 'user', content: message },
           ],
-          max_completion_tokens: 500,
+          // GLM-4.7 is a reasoning model. Disable internal thinking for this
+          // short support-chat workload so the output budget is spent on the
+          // user-visible answer rather than hidden reasoning tokens.
+          max_completion_tokens: 900,
           temperature: 0.35,
+          chat_template_kwargs: { enable_thinking: false },
           stream: false,
         }),
         signal: AbortSignal.timeout(35_000),
@@ -130,23 +134,51 @@ export class AssistantService {
     }
     if (!response.ok) throw new BadGatewayException('Nexa Assist is temporarily unavailable.');
 
-    const payload = await response.json() as {
+    const rawPayload = await response.text();
+    let payload: {
       success?: boolean;
       result?: {
-        response?: string;
-        choices?: Array<{ message?: { content?: string } }>;
+        response?: string | Array<{ text?: string; type?: string }>;
+        choices?: Array<{ message?: { content?: string | null | Array<{ type?: string; text?: string }>; refusal?: string | null }; finish_reason?: string }>;
+        usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
       };
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: string | null | Array<{ type?: string; text?: string }>; refusal?: string | null }; finish_reason?: string }>;
+      usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
       errors?: Array<{ message?: string }>;
     };
+    try {
+      payload = JSON.parse(rawPayload);
+    } catch {
+      throw new BadGatewayException('Nexa Assist received an unreadable response from its AI provider. Please try again.');
+    }
+
+    const choice = payload.result?.choices?.[0] ?? payload.choices?.[0];
+    const modelContent = choice?.message?.content;
+    const resultContent = payload.result?.response;
     const answer = (
-      payload.result?.response
-      ?? payload.result?.choices?.[0]?.message?.content
-      ?? payload.choices?.[0]?.message?.content
-      ?? ''
+      typeof modelContent === 'string'
+        ? modelContent
+        : Array.isArray(modelContent)
+          ? modelContent.filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('')
+          : typeof resultContent === 'string'
+            ? resultContent
+            : Array.isArray(resultContent)
+              ? resultContent.filter(part => typeof part.text === 'string').map(part => part.text).join('')
+              : choice?.message?.refusal ?? ''
     ).trim();
-    if (payload.success === false || !answer) {
-      throw new BadGatewayException(payload.errors?.[0]?.message || 'Nexa Assist returned an empty response. Please try again.');
+
+    if (payload.success === false) {
+      throw new BadGatewayException(payload.errors?.[0]?.message || 'Nexa Assist is temporarily unavailable. Please try again.');
+    }
+    if (!answer) {
+      const usage = payload.usage ?? payload.result?.usage;
+      console.warn('[NexaAssist] Cloudflare returned no user-visible text', {
+        model: MODEL,
+        finishReason: choice?.finish_reason ?? 'unknown',
+        completionTokens: usage?.completion_tokens ?? null,
+        reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens ?? null,
+      });
+      throw new BadGatewayException('Nexa Assist could not generate a text answer. Please try again.');
     }
     return { reply: answer, provider: 'cloudflare-workers-ai', model: MODEL };
   }
