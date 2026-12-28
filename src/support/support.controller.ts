@@ -10,14 +10,17 @@ export class SupportController {
   constructor(private readonly support: SupportService) {}
 
   @Post('tickets')
+  @Roles(UserRole.CUSTOMER)
   create(@Req() req: { user: { id: string; role: UserRole } }, @Body() dto: CreateSupportTicketDto) {
     return this.support.create(req.user.id, req.user.role, dto);
   }
 
   @Get('tickets')
+  @Roles(UserRole.CUSTOMER)
   mine(@Req() req: { user: { id: string } }) { return this.support.listMine(req.user.id); }
 
   @Post('tickets/:id/reply')
+  @Roles(UserRole.CUSTOMER)
   customerReply(@Req() req: { user: { id: string } }, @Param('id') id: string, @Body() dto: ReplySupportTicketDto) {
     return this.support.customerReply(req.user.id, id, dto);
   }
