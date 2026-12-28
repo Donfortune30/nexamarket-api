@@ -60,7 +60,7 @@ test('seller can unpublish their own active listing and the transition is audite
   };
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
-    product: { findFirst: async () => ({ id: 'product-1', status: 'ACTIVE', stock: 5 }) },
+    product: { findFirst: async () => ({ id: 'product-1', status: 'ACTIVE', stock: 5, images: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg', 'https://cdn.example.com/3.jpg'] }) },
     $transaction: async callback => callback(tx),
   };
   await new ProductsService(prisma).updateForVendor('seller-1', 'product-1', { status: 'DRAFT' });
