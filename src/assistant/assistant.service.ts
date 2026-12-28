@@ -139,10 +139,10 @@ export class AssistantService {
       success?: boolean;
       result?: {
         response?: string | Array<{ text?: string; type?: string }>;
-        choices?: Array<{ message?: { content?: string | null; refusal?: string | null } ; finish_reason?: string }>;
+        choices?: Array<{ message?: { content?: string | null | Array<{ type?: string; text?: string }>; refusal?: string | null }; finish_reason?: string }>;
         usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
       };
-      choices?: Array<{ message?: { content?: string | null; refusal?: string | null }; finish_reason?: string }>;
+      choices?: Array<{ message?: { content?: string | null | Array<{ type?: string; text?: string }>; refusal?: string | null }; finish_reason?: string }>;
       usage?: { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
       errors?: Array<{ message?: string }>;
     };
