@@ -290,7 +290,7 @@ export class ProductsService {
     const vendor = await this.approvedVendor(ownerId);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, vendorId: vendor.id },
-      select: { id: true, name: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true },
+      select: { id: true, name: true, status: true, stock: true, price: true, promotionPrice: true, promotionStartsAt: true, promotionEndsAt: true, images: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
     await this.validateCategory(dto.categoryId);
@@ -307,6 +307,10 @@ export class ProductsService {
     }
     const nextStatus = dto.status === 'DRAFT' ? ProductStatus.DRAFT
       : dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : existing.status;
+    const nextImages = dto.images !== undefined ? dto.images : existing.images;
+    if (dto.status === 'ACTIVE' && nextImages.length < 3) {
+      throw new BadRequestException('Add at least 3 product photos before publishing this listing.');
+    }
     return this.prisma.$transaction(async tx => {
       const changed = await tx.product.updateMany({
         where: { id: productId, vendorId: vendor.id, status: existing.status },
@@ -618,13 +622,16 @@ export class ProductsService {
   async moderateProduct(adminId: string, productId: string, dto: { status: 'ACTIVE' | 'ARCHIVED'; note?: string }) {
     const current = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, status: true, stock: true, vendorId: true, vendor: { select: { status: true, ownerId: true } } },
+      select: { id: true, name: true, status: true, stock: true, vendorId: true, images: true, vendor: { select: { status: true, ownerId: true } } },
     });
     if (!current) throw new NotFoundException('Product listing not found.');
     const nextStatus = dto.status as ProductStatus;
     if (current.status === nextStatus) throw new ConflictException('This product already has the requested status.');
     if (nextStatus === ProductStatus.ACTIVE && current.vendor.status !== VendorStatus.APPROVED) {
       throw new ForbiddenException('A listing cannot be published while its seller account is not approved.');
+    }
+    if (nextStatus === ProductStatus.ACTIVE && current.images.length < 3) {
+      throw new BadRequestException('Add at least 3 product photos before publishing this listing.');
     }
     const note = dto.note?.trim() || null;
     try {

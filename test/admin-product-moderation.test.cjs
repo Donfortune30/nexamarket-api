@@ -77,6 +77,7 @@ test('restoring a product records the transition and notifies its seller', async
   const prisma = {
     product: {findUnique: async () => ({
       id:'product-1',name:'Test item',status:'DRAFT',vendorId:'vendor-1',
+      images:['https://cdn.example.com/1.jpg','https://cdn.example.com/2.jpg','https://cdn.example.com/3.jpg'],
       vendor:{status:'APPROVED',ownerId:'seller-1'},
     })},
     $transaction: async callback => callback(tx),
