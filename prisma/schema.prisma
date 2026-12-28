@@ -380,6 +380,7 @@ model Order {
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   @@index([customerId, createdAt])
+  @@index([couponId])
 }
 
 model OrderOperationalCase {
@@ -521,6 +522,7 @@ model ReturnRequest {
   @@index([customerId, requestedAt])
   @@index([vendorOrderId, status, requestedAt])
   @@index([status, requestedAt])
+  @@index([orderId])
 }
 
 model ReturnRequestHistory {
