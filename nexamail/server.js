@@ -37,6 +37,9 @@ async function migrate() {
       id bigserial PRIMARY KEY, message_id uuid REFERENCES nexamail_messages(id) ON DELETE SET NULL,
       event_type text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE INDEX IF NOT EXISTS nexamail_events_message_id_idx ON nexamail_events(message_id);
+    ALTER TABLE nexamail_messages ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE nexamail_events ENABLE ROW LEVEL SECURITY;
   `);
 }
 function authorized(req, expected) { return safeEqual(req.headers.authorization?.replace(/^Bearer\s+/i,''), expected); }
