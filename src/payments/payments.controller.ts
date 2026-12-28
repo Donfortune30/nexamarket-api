@@ -12,26 +12,31 @@ export class PaymentsController {
   constructor(private readonly payments: PaymentsService, @Optional() private readonly payouts?: PayoutsService) {}
 
   @Get('pay-with-bank/banks')
+  @Roles(UserRole.CUSTOMER)
   listPayWithBankBanks() {
     return this.payments.listPayWithBankBanks();
   }
 
   @Post('orders/:orderId/initialize')
+  @Roles(UserRole.CUSTOMER)
   initialize(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { method?: string; bankCode?: string; accountNumber?: string; phone?: string; token?: string }) {
     return this.payments.initialize(req.user.id, orderId, body?.method ?? 'card', body);
   }
 
   @Post('orders/:orderId/pay-with-bank/action')
+  @Roles(UserRole.CUSTOMER)
   submitPayWithBankAction(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { action?: string; value?: string; address?: string; city?: string; state?: string; zipCode?: string }) {
     return this.payments.submitPayWithBankAction(req.user.id, orderId, body);
   }
 
   @Post('orders/:orderId/pay-with-bank/otp')
+  @Roles(UserRole.CUSTOMER)
   submitPayWithBankOtp(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { otp?: string }) {
     return this.payments.submitPayWithBankOtp(req.user.id, orderId, body?.otp ?? '');
   }
 
   @Post('orders/:orderId/bank-transfer-reference')
+  @Roles(UserRole.CUSTOMER)
   submitTransferReference(@Req() req: RequestWithUser, @Param('orderId') orderId: string, @Body() body: { reference?: string }) {
     return this.payments.submitTransferReference(req.user.id, orderId, body.reference ?? '');
   }
@@ -110,6 +115,7 @@ export class PaymentsController {
   }
 
   @Post('paystack/verify/:reference')
+  @Roles(UserRole.CUSTOMER)
   verify(@Req() req: RequestWithUser, @Param('reference') reference: string) {
     return this.payments.verifyForCustomer(req.user.id, reference);
   }
