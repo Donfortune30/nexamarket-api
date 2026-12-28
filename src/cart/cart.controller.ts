@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
 import { CartService } from './cart.service';
 
@@ -23,6 +25,7 @@ class UpdateCartItemDto {
 type AuthenticatedRequest = { user: { id: string } };
 
 @Controller('cart')
+@Roles(UserRole.CUSTOMER)
 export class CartController {
   constructor(private readonly cart: CartService) {}
 
