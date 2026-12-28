@@ -210,6 +210,10 @@ export class ProductsService {
     const promotionPrice = dto.promotionPrice ?? null;
     const promotionStartsAt = dto.promotionStartsAt ? new Date(dto.promotionStartsAt) : null;
     const promotionEndsAt = dto.promotionEndsAt ? new Date(dto.promotionEndsAt) : null;
+    const status = dto.status === 'DRAFT' ? ProductStatus.DRAFT : ProductStatus.ACTIVE;
+    if (status === ProductStatus.ACTIVE && (dto.images?.length ?? 0) < 3) {
+      throw new BadRequestException('Add at least 3 product photos before publishing this listing.');
+    }
     if (promotionPrice !== null && promotionPrice >= dto.price) throw new BadRequestException('Promotion price must be lower than the regular product price.');
     if ((promotionStartsAt && !promotionPrice) || (promotionEndsAt && !promotionPrice)) throw new BadRequestException('Set a promotion price before configuring its dates.');
     if (promotionStartsAt && promotionEndsAt && promotionEndsAt <= promotionStartsAt) throw new BadRequestException('Promotion end must be after its start.');
@@ -235,7 +239,7 @@ export class ProductsService {
           stock: dto.stock,
           images: dto.images ?? [],
           // Approved sellers control publication; drafts remain optional.
-          status: dto.status === 'DRAFT' ? ProductStatus.DRAFT : ProductStatus.ACTIVE,
+          status,
           displaySection: dto.displaySection ?? ProductDisplaySection.STANDARD,
           publishAt,
           promotionPrice,
@@ -308,7 +312,7 @@ export class ProductsService {
     const nextStatus = dto.status === 'DRAFT' ? ProductStatus.DRAFT
       : dto.status === 'ACTIVE' ? ProductStatus.ACTIVE : existing.status;
     const nextImages = dto.images !== undefined ? dto.images : existing.images;
-    if (dto.status === 'ACTIVE' && nextImages.length < 3) {
+    if (nextStatus === ProductStatus.ACTIVE && nextImages.length < 3) {
       throw new BadRequestException('Add at least 3 product photos before publishing this listing.');
     }
     return this.prisma.$transaction(async tx => {
