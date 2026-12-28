@@ -1,10 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { AddressesService } from './addresses.service';
 import { AddressDto } from './dto/address.dto';
 
 type AuthenticatedRequest = { user: { id: string } };
 
 @Controller('addresses')
+@Roles(UserRole.CUSTOMER)
 export class AddressesController {
   constructor(private readonly addresses: AddressesService) {}
   @Get() list(@Req() req: AuthenticatedRequest) { return this.addresses.list(req.user.id); }

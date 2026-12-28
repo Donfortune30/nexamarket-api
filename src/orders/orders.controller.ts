@@ -153,6 +153,7 @@ export class OrdersController {
   }
 
   @Post()
+  @Roles(UserRole.CUSTOMER)
   create(
     @Req() request: AuthenticatedRequest,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
@@ -165,16 +166,19 @@ export class OrdersController {
   }
 
   @Get()
+  @Roles(UserRole.CUSTOMER)
   list(@Req() request: AuthenticatedRequest) {
     return this.orders.listForCustomer(request.user.id);
   }
 
   @Patch(':id/cancel')
+  @Roles(UserRole.CUSTOMER)
   cancelPendingOrder(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.orders.cancelPendingOrder(request.user.id, id);
   }
 
   @Get(':id')
+  @Roles(UserRole.CUSTOMER)
   get(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.orders.getForCustomer(request.user.id, id);
   }
