@@ -14,7 +14,7 @@ test('seller product creation records its initial stock balance', async () => {
     $transaction: async callback => callback(tx),
   };
   const result = await new ProductsService(prisma).createForVendor('seller-1', {
-    name: 'Stocked item', price: 2500, stock: 12, images: [],
+    name: 'Stocked item', price: 2500, stock: 12, images: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg', 'https://cdn.example.com/3.jpg'],
   });
   assert.equal(result.id, 'product-1');
   assert.equal(adjustments.length, 1);
