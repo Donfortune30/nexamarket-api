@@ -90,6 +90,7 @@ export class ProductsController {
   }
 
   @Post(':id/questions')
+  @Roles(UserRole.CUSTOMER)
   createQuestion(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: CreateProductQuestionDto) {
     return this.products.createProductQuestion(request.user.id, id, dto.question);
   }
@@ -101,6 +102,7 @@ export class ProductsController {
   }
 
   @Post(':id/reviews')
+  @Roles(UserRole.CUSTOMER)
   saveReview(@Req() request: { user: { id: string } }, @Param('id') id: string, @Body() dto: SaveProductReviewDto) {
     return this.products.saveReview(request.user.id, id, dto);
   }
