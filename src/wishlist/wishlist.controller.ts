@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Req } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { IsString, MaxLength } from 'class-validator';
 import { WishlistService } from './wishlist.service';
 
@@ -11,6 +13,7 @@ class SaveWishlistItemDto {
 type AuthenticatedRequest = { user: { id: string } };
 
 @Controller('wishlist')
+@Roles(UserRole.CUSTOMER)
 export class WishlistController {
   constructor(private readonly wishlist: WishlistService) {}
 
