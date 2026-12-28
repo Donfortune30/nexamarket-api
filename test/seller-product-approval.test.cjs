@@ -35,7 +35,7 @@ test('seller edits keep an active listing active without requiring admin approva
   };
   const prisma = {
     vendor: { findUnique: async () => ({ id: 'vendor-1', status: 'APPROVED' }) },
-    product: { findFirst: async () => ({ id: 'product-1', status: 'ACTIVE', stock: 5 }) },
+    product: { findFirst: async () => ({ id: 'product-1', status: 'ACTIVE', stock: 5, images: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg', 'https://cdn.example.com/3.jpg'] }) },
     $transaction: async (callback, options) => {
       assert.equal(options.isolationLevel, 'Serializable');
       return callback(tx);
