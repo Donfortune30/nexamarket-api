@@ -1309,3 +1309,28 @@ model MarketplacePluginExecution {
   @@index([pluginSlug, createdAt])
   @@index([status, createdAt])
 }
+
+model MarketplacePluginSubmission {
+  id              String                           @id @default(cuid())
+  pluginSlug      String                           @db.VarChar(64)
+  pluginName      String                           @db.VarChar(80)
+  manifestVersion String                           @db.VarChar(40)
+  manifest        Json
+  developerName   String                           @db.VarChar(120)
+  developerEmail  String                           @db.VarChar(254)
+  organization    String?                          @db.VarChar(160)
+  repositoryUrl   String?                          @db.VarChar(500)
+  adapterNotes    String                           @db.VarChar(4000)
+  status          MarketplacePluginSubmissionStatus @default(SUBMITTED)
+  submittedById   String                           @db.VarChar(100)
+  submittedAt     DateTime                         @default(now())
+  reviewedById    String?                          @db.VarChar(100)
+  reviewedAt      DateTime?
+  reviewNote      String?                          @db.VarChar(2000)
+  adapterReference String?                         @db.VarChar(120)
+  createdAt       DateTime                         @default(now())
+  updatedAt       DateTime                         @updatedAt
+  @@unique([pluginSlug, manifestVersion])
+  @@index([status, submittedAt])
+  @@index([developerEmail, submittedAt])
+}
