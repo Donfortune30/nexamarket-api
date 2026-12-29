@@ -3,7 +3,10 @@ name: Keep NexaMarket services awake
 on:
   schedule:
     # Ping both Render Free services before their 15-minute inactivity window.
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
