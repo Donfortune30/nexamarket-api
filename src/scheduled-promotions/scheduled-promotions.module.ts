@@ -5,5 +5,6 @@ import { ScheduledPromotionsService } from './scheduled-promotions.service';
 @Module({
   imports: [PriceDropAlertsModule],
   providers: [ScheduledPromotionsService],
+  exports: [ScheduledPromotionsService],
 })
 export class ScheduledPromotionsModule {}
