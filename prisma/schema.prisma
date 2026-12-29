@@ -239,6 +239,7 @@ model Vendor {
   reviewedById    String?
   status          VendorStatus @default(PENDING)
   products        Product[]
+  productImportSources ProductImportSource[]
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
   supportTickets  SupportTicket[] @relation("SupportTicketVendor")
@@ -1195,4 +1196,49 @@ model PriceDropSubscription {
   @@unique([userId, productId])
   @@index([productId, isActive])
   @@index([userId, isActive, updatedAt])
+}
+
+
+enum ProductImportStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+model ProductImportSource {
+  id String @id @default(cuid())
+  name String @db.VarChar(120)
+  feedUrl String? @db.VarChar(1000)
+  vendorId String
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  markupPercent Decimal @default(0) @db.Decimal(7,2)
+  isActive Boolean @default(true)
+  lastImportedAt DateTime?
+  imports ImportedProduct[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([vendorId, isActive])
+}
+model ImportedProduct {
+  id String @id @default(cuid())
+  sourceId String
+  source ProductImportSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  externalId String @db.VarChar(180)
+  name String @db.VarChar(180)
+  description String? @db.VarChar(5000)
+  sourcePrice Decimal @db.Decimal(14,2)
+  proposedPrice Decimal @db.Decimal(14,2)
+  currency String @default("NGN") @db.VarChar(3)
+  stock Int @default(0)
+  images String[] @default([])
+  categoryHint String? @db.VarChar(120)
+  status ProductImportStatus @default(PENDING)
+  reviewNote String? @db.VarChar(1000)
+  reviewedById String?
+  reviewedAt DateTime?
+  productId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([sourceId, externalId])
+  @@index([status, createdAt])
+  @@index([sourceId, status])
 }
