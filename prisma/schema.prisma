@@ -1257,3 +1257,41 @@ model SupplierExchangeRate {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
+
+
+enum MarketplacePluginKind {
+  NATIVE
+  EXTERNAL
+}
+
+enum MarketplacePluginStatus {
+  AVAILABLE
+  INSTALLED
+  ENABLED
+  DISABLED
+  ERROR
+}
+
+model MarketplacePlugin {
+  id                 String                  @id @default(cuid())
+  slug               String                  @unique
+  name               String
+  description        String
+  version            String                  @default("1.0.0")
+  kind               MarketplacePluginKind
+  category           String
+  provider           String?
+  status             MarketplacePluginStatus @default(AVAILABLE)
+  manifest           Json
+  configCiphertext   String?
+  configKeyVersion   Int                     @default(1)
+  installedAt        DateTime?
+  enabledAt          DateTime?
+  lastHealthStatus   String?
+  lastHealthAt       DateTime?
+  lastError          String?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  @@index([kind, category])
+  @@index([status, updatedAt])
+}

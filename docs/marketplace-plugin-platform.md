@@ -1,0 +1,27 @@
+# NexaMarket Plugin Platform
+
+## Plugin types
+- **NexaMarket-native**: first-party modules shipped and maintained with NexaMarket.
+- **External integrations**: provider adapters for authorised third-party APIs.
+
+## Admin API
+All endpoints require an authenticated ADMIN:
+- GET /api/v1/admin/plugins/catalog
+- GET /api/v1/admin/plugins
+- POST /api/v1/admin/plugins/:slug/install
+- PATCH /api/v1/admin/plugins/:slug/config with { "config": { ... } }
+- POST /api/v1/admin/plugins/:slug/enable
+- POST /api/v1/admin/plugins/:slug/disable
+- DELETE /api/v1/admin/plugins/:slug
+
+## Security
+This release is a curated registry, not an arbitrary code uploader. Each manifest declares its plugin type, category, capabilities and configuration fields. External plugins cannot execute merely because they are listed or installed; only verified adapters can be enabled. Arbitrary uploaded scripts and binaries are never loaded into the production API.
+
+Plugin credentials are encrypted using AES-256-GCM before storage. Set PLUGIN_CONFIG_ENCRYPTION_KEY to exactly 32 random bytes encoded as 64 hexadecimal characters in Render's secret environment variables. Never expose this key to the browser. Existing integrations, including CJ, retain their existing server-side credential handling until migrated to the vault.
+
+## Initial catalogue
+Native: Nexa Smart Promotions, Nexa Inventory Automation, Nexa Seller Tools.
+External: CJdropshipping (existing adapter), Printify, Printful, Paystack, Monnify, Termii, Brevo and Resend. Catalogue entries without verified runtime adapters cannot be enabled.
+
+## Adapter contract
+Future adapters must declare least-privilege capabilities, validate configuration, implement health checks, emit structured audit events, and use documented provider APIs.

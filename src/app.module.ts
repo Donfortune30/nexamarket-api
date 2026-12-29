@@ -26,6 +26,7 @@ import { CouponsModule } from './coupons/coupons.module';
 import { ScheduledPromotionsModule } from './scheduled-promotions/scheduled-promotions.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { ProductImportsModule } from './product-imports/product-imports.module';
+import { MarketplacePluginsModule } from './marketplace-plugins/marketplace-plugins.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { ProductImportsModule } from './product-imports/product-imports.module';
     ScheduledPromotionsModule,
     AssistantModule,
     ProductImportsModule,
+    MarketplacePluginsModule,
   ],
   controllers: [HealthController],
 })

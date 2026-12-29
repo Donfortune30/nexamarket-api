@@ -1,0 +1,64 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { createCipheriv, randomBytes } from 'crypto';
+import { MarketplacePluginKind, MarketplacePluginStatus } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+const CATALOG = [
+ {slug:'nexa-smart-promotions',name:'Nexa Smart Promotions',description:'First-party campaign scheduling, flash-sale placement and promotion rules.',kind:MarketplacePluginKind.NATIVE,category:'marketing',capabilities:['campaigns.manage','promotions.schedule'],configFields:['defaultTimezone'],adapterReady:true,requiresCredentials:false},
+ {slug:'nexa-inventory-automation',name:'Nexa Inventory Automation',description:'First-party stock thresholds, low-stock alerts and inventory automation.',kind:MarketplacePluginKind.NATIVE,category:'inventory',capabilities:['inventory.alerts','inventory.rules'],configFields:['lowStockThreshold'],adapterReady:true,requiresCredentials:false},
+ {slug:'nexa-seller-tools',name:'Nexa Seller Tools',description:'First-party seller productivity and marketplace workflow enhancements.',kind:MarketplacePluginKind.NATIVE,category:'marketplace',capabilities:['seller.insights','seller.workflow'],configFields:[],adapterReady:true,requiresCredentials:false},
+ {slug:'cj-dropshipping',name:'CJdropshipping',description:'Existing authorised CJ API supplier adapter; credentials remain managed by its current integration.',kind:MarketplacePluginKind.EXTERNAL,category:'suppliers',provider:'CJdropshipping',capabilities:['supplier.search','supplier.product_import'],configFields:[],adapterReady:true,requiresCredentials:false},
+ {slug:'printify',name:'Printify',description:'Print-on-demand supplier connector; adapter activation requires implementation and an authorised token.',kind:MarketplacePluginKind.EXTERNAL,category:'suppliers',provider:'Printify',capabilities:['supplier.catalogue','print_on_demand'],configFields:['apiToken'],adapterReady:false,requiresCredentials:true},
+ {slug:'printful',name:'Printful',description:'Print-on-demand supplier connector; adapter activation requires implementation and an authorised token.',kind:MarketplacePluginKind.EXTERNAL,category:'suppliers',provider:'Printful',capabilities:['supplier.catalogue','print_on_demand'],configFields:['apiToken'],adapterReady:false,requiresCredentials:true},
+ {slug:'paystack',name:'Paystack',description:'Payment provider integration; current NexaMarket payment flow remains authoritative.',kind:MarketplacePluginKind.EXTERNAL,category:'payments',provider:'Paystack',capabilities:['payments.initialize','payments.verify'],configFields:['secretKey'],adapterReady:false,requiresCredentials:true},
+ {slug:'monnify',name:'Monnify',description:'Alternative payment provider adapter for authorised accounts.',kind:MarketplacePluginKind.EXTERNAL,category:'payments',provider:'Monnify',capabilities:['payments.initialize','payments.verify'],configFields:['apiKey','secretKey','contractCode'],adapterReady:false,requiresCredentials:true},
+ {slug:'termii',name:'Termii',description:'SMS and phone OTP delivery connector.',kind:MarketplacePluginKind.EXTERNAL,category:'communications',provider:'Termii',capabilities:['sms.send','otp.deliver'],configFields:['apiKey','senderId'],adapterReady:false,requiresCredentials:true},
+ {slug:'brevo',name:'Brevo',description:'Transactional email delivery connector for NexaMail.',kind:MarketplacePluginKind.EXTERNAL,category:'communications',provider:'Brevo',capabilities:['email.send'],configFields:['apiKey'],adapterReady:false,requiresCredentials:true},
+ {slug:'resend',name:'Resend',description:'Transactional email delivery connector for NexaMail.',kind:MarketplacePluginKind.EXTERNAL,category:'communications',provider:'Resend',capabilities:['email.send'],configFields:['apiKey'],adapterReady:false,requiresCredentials:true}
+] as const;
+
+@Injectable()
+export class MarketplacePluginsService {
+ constructor(private readonly prisma:PrismaService) {}
+ catalog(){return CATALOG;}
+ async list(){
+  const rows=await this.prisma.marketplacePlugin.findMany({orderBy:[{category:'asc'},{name:'asc'}]});
+  const bySlug=new Map(rows.map(r=>[r.slug,r]));
+  return CATALOG.map(p=>({...p,installation:bySlug.has(p.slug)?this.publicRecord(bySlug.get(p.slug)!):null}));
+ }
+ async install(slug:string){
+  const def=CATALOG.find(p=>p.slug===slug); if(!def) throw new NotFoundException('Plugin is not in the approved catalogue.');
+  const old=await this.prisma.marketplacePlugin.findUnique({where:{slug}});
+  if(old && old.status!==MarketplacePluginStatus.AVAILABLE) throw new ConflictException('Plugin is already installed.');
+  const data={name:def.name,description:def.description,version:'1.0.0',kind:def.kind,category:def.category,provider:'provider' in def?def.provider:null,manifest:{capabilities:def.capabilities,configFields:def.configFields,adapterReady:def.adapterReady,requiresCredentials:def.requiresCredentials} as any,status:MarketplacePluginStatus.INSTALLED,installedAt:new Date(),lastHealthStatus:'not_checked'};
+  const row=old?await this.prisma.marketplacePlugin.update({where:{slug},data}):await this.prisma.marketplacePlugin.create({data:{slug,...data}});
+  return this.publicRecord(row);
+ }
+ async configure(slug:string,config:Record<string,unknown>){
+  const row=await this.prisma.marketplacePlugin.findUnique({where:{slug}}); if(!row) throw new NotFoundException('Install the plugin before configuring it.');
+  if(!config || typeof config!=='object' || Array.isArray(config)) throw new BadRequestException('Configuration must be an object.');
+  const allowed=(row.manifest as any)?.configFields??[];
+  const unknown=Object.keys(config).filter(k=>!allowed.includes(k)); if(unknown.length) throw new BadRequestException('Unsupported configuration field(s): '+unknown.join(', '));
+  const ciphertext=this.encrypt(JSON.stringify(config));
+  return this.publicRecord(await this.prisma.marketplacePlugin.update({where:{slug},data:{configCiphertext:ciphertext,lastError:null}}));
+ }
+ async setEnabled(slug:string,enabled:boolean){
+  const row=await this.prisma.marketplacePlugin.findUnique({where:{slug}}); if(!row) throw new NotFoundException('Plugin is not installed.');
+  const manifest=row.manifest as any;
+  if(enabled&&!manifest.adapterReady) throw new BadRequestException('This connector is catalogued but its runtime adapter is not implemented and verified yet.');
+  if(enabled&&manifest.requiresCredentials&&!row.configCiphertext) throw new BadRequestException('Configure credentials before enabling this plugin.');
+  return this.publicRecord(await this.prisma.marketplacePlugin.update({where:{slug},data:{status:enabled?MarketplacePluginStatus.ENABLED:MarketplacePluginStatus.DISABLED,enabledAt:enabled?new Date():null,lastHealthStatus:enabled?'ready':'disabled',lastHealthAt:new Date()}}));
+ }
+ async uninstall(slug:string){
+  const row=await this.prisma.marketplacePlugin.findUnique({where:{slug}}); if(!row) throw new NotFoundException('Plugin is not installed.');
+  await this.prisma.marketplacePlugin.delete({where:{slug}}); return {slug,uninstalled:true};
+ }
+ private publicRecord(row:any){return {id:row.id,slug:row.slug,name:row.name,description:row.description,version:row.version,kind:row.kind,category:row.category,provider:row.provider,status:row.status,manifest:row.manifest,hasConfiguration:!!row.configCiphertext,installedAt:row.installedAt,enabledAt:row.enabledAt,lastHealthStatus:row.lastHealthStatus,lastHealthAt:row.lastHealthAt,lastError:row.lastError};}
+ private encrypt(value:string){
+  const key=process.env.PLUGIN_CONFIG_ENCRYPTION_KEY;
+  if(!key||!/^[a-f0-9]{64}$/i.test(key)) throw new BadRequestException('Plugin vault is not configured. Set PLUGIN_CONFIG_ENCRYPTION_KEY to 32 random bytes encoded as 64 hexadecimal characters.');
+  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',Buffer.from(key,'hex'),iv);
+  const data=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
+  return [iv.toString('hex'),cipher.getAuthTag().toString('hex'),data.toString('hex')].join(':');
+ }
+}
