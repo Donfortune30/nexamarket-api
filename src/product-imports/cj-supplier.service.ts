@@ -52,7 +52,7 @@ export class CjSupplierService {
 
     this.tokenPromise = (async () => {
       let next: CjToken;
-      if (this.token?.refreshToken && this.tokenExpiresAt <= Date.now() + 120000) {
+      if (this.token?.refreshToken && (forceRefresh || this.tokenExpiresAt <= Date.now() + 120000)) {
         try {
           next = await this.requestToken('refreshAccessToken', { refreshToken: this.token.refreshToken });
         } catch {
