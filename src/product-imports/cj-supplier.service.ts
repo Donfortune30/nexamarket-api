@@ -14,14 +14,84 @@ export class CjSupplierService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  status() {
+  async status() {
+    const exchangeRate = await this.getExchangeRate();
     return {
       provider: 'CJdropshipping',
       configured: Boolean(process.env.CJ_API_KEY),
-      exchangeRateConfigured: Number.isFinite(Number(process.env.CJ_USD_NGN_RATE)) && Number(process.env.CJ_USD_NGN_RATE) > 0,
       mode: 'live-api',
       credentialSource: 'Render environment variables',
+      exchangeRate: exchangeRate ? {
+        from: 'USD', to: 'NGN', rate: exchangeRate.rate,
+        provider: exchangeRate.provider, fetchedAt: exchangeRate.fetchedAt,
+        nextUpdateAt: exchangeRate.nextUpdateAt,
+        manualOverride: exchangeRate.manualOverride,
+        stale: exchangeRate.stale,
+      } : null,
+      exchangeRateConfigured: Boolean(exchangeRate),
     };
+  }
+
+  private async fetchUsdNgnRate() {
+    const response = await fetch('https://open.er-api.com/v6/latest/USD', {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new ServiceUnavailableException('Exchange-rate provider returned HTTP ' + response.status + '.');
+    const payload = await response.json() as { result?: string; time_last_update_unix?: number; time_next_update_unix?: number; rates?: { NGN?: number } };
+    const rate = Number(payload.rates?.NGN);
+    if (payload.result !== 'success' || !Number.isFinite(rate) || rate <= 0 || rate > 100000) {
+      throw new ServiceUnavailableException('Exchange-rate provider returned an invalid USD/NGN rate.');
+    }
+    const now = new Date();
+    const fetchedAt = Number(payload.time_last_update_unix) > 0 ? new Date(Number(payload.time_last_update_unix) * 1000) : now;
+    const nextUpdateAt = Number(payload.time_next_update_unix) > 0
+      ? new Date(Number(payload.time_next_update_unix) * 1000)
+      : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    return this.prisma.supplierExchangeRate.upsert({
+      where: { id: 'USD_NGN' },
+      create: { id: 'USD_NGN', rate, provider: 'open.er-api.com', fetchedAt, nextUpdateAt, manualOverride: false },
+      update: { rate, provider: 'open.er-api.com', fetchedAt, nextUpdateAt, manualOverride: false, updatedById: null },
+    });
+  }
+
+  private async getExchangeRate(forceRefresh = false) {
+    const cached = await this.prisma.supplierExchangeRate.findUnique({ where: { id: 'USD_NGN' } });
+    if (!forceRefresh && cached?.manualOverride) return { ...cached, rate: Number(cached.rate), stale: false };
+    if (!forceRefresh && cached && cached.nextUpdateAt.getTime() > Date.now()) {
+      return { ...cached, rate: Number(cached.rate), stale: false };
+    }
+    try {
+      const refreshed = await this.fetchUsdNgnRate();
+      return { ...refreshed, rate: Number(refreshed.rate), stale: false };
+    } catch (error) {
+      if (cached) return { ...cached, rate: Number(cached.rate), stale: true };
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('Unable to obtain a USD-to-NGN rate and no cached rate is available.');
+    }
+  }
+
+  async refreshExchangeRate() {
+    try {
+      const refreshed = await this.fetchUsdNgnRate();
+      return { from: 'USD', to: 'NGN', rate: Number(refreshed.rate), provider: refreshed.provider, fetchedAt: refreshed.fetchedAt, nextUpdateAt: refreshed.nextUpdateAt, manualOverride: false, stale: false };
+    } catch {
+      throw new ServiceUnavailableException('Could not refresh the USD/NGN rate. The previous cached rate has been retained.');
+    }
+  }
+
+  async overrideExchangeRate(value: unknown, adminId: string) {
+    const rate = Number(value);
+    if (!Number.isFinite(rate) || rate < 1 || rate > 100000) {
+      throw new BadRequestException('Enter a valid USD-to-NGN rate between 1 and 100,000.');
+    }
+    const now = new Date();
+    const saved = await this.prisma.supplierExchangeRate.upsert({
+      where: { id: 'USD_NGN' },
+      create: { id: 'USD_NGN', rate, provider: 'admin-override', fetchedAt: now, nextUpdateAt: new Date(now.getTime() + 365 * 86400000), manualOverride: true, updatedById: adminId },
+      update: { rate, provider: 'admin-override', fetchedAt: now, nextUpdateAt: new Date(now.getTime() + 365 * 86400000), manualOverride: true, updatedById: adminId },
+    });
+    return { from: 'USD', to: 'NGN', rate: Number(saved.rate), provider: saved.provider, fetchedAt: saved.fetchedAt, nextUpdateAt: saved.nextUpdateAt, manualOverride: true, stale: false };
   }
 
   private isSuccessful(payload: CjEnvelope<unknown>): boolean {
@@ -133,10 +203,9 @@ export class CjSupplierService {
     if (!/^[a-zA-Z0-9-]{6,200}$/.test(pid)) throw new BadRequestException('Invalid CJ product ID.');
     const source = await this.prisma.productImportSource.findFirst({ where: { id: sourceId, isActive: true } });
     if (!source) throw new BadRequestException('Select an active supplier source assigned to an approved seller.');
-    const rate = Number(process.env.CJ_USD_NGN_RATE);
-    if (!Number.isFinite(rate) || rate <= 0 || rate > 100000) {
-      throw new ServiceUnavailableException('Set CJ_USD_NGN_RATE to the current USD-to-NGN conversion rate before importing products.');
-    }
+    const exchangeRate = await this.getExchangeRate();
+    if (!exchangeRate) throw new ServiceUnavailableException('A current USD-to-NGN exchange rate is unavailable.');
+    const rate = exchangeRate.rate;
 
     const detail = await this.cjGet<any>('product/query', { pid, countryCode: 'CN' });
     const images = [detail?.bigImage, ...(Array.isArray(detail?.productImageSet) ? detail.productImageSet : [])]
@@ -160,6 +229,8 @@ export class CjSupplierService {
       name,
       description: String(detail?.description || '').slice(0, 5000) || null,
       sourcePrice: sourcePriceNgn,
+      sourcePriceUsd: sourcePrice,
+      exchangeRate: rate,
       proposedPrice,
       stock: Math.max(0, Math.min(1000000, Number(detail?.warehouseInventoryNum) || 0)),
       images,

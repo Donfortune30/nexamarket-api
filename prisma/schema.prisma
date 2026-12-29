@@ -1226,6 +1226,8 @@ model ImportedProduct {
   name String @db.VarChar(180)
   description String? @db.VarChar(5000)
   sourcePrice Decimal @db.Decimal(14,2)
+  sourcePriceUsd Decimal? @db.Decimal(14,2)
+  exchangeRate Decimal? @db.Decimal(14,6)
   proposedPrice Decimal @db.Decimal(14,2)
   currency String @default("NGN") @db.VarChar(3)
   stock Int @default(0)
@@ -1241,4 +1243,17 @@ model ImportedProduct {
   @@unique([sourceId, externalId])
   @@index([status, createdAt])
   @@index([sourceId, status])
+}
+
+
+model SupplierExchangeRate {
+  id             String   @id @default("USD_NGN")
+  rate           Decimal  @db.Decimal(14, 6)
+  provider       String   @db.VarChar(80)
+  fetchedAt      DateTime
+  nextUpdateAt   DateTime
+  manualOverride Boolean  @default(false)
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
