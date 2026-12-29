@@ -7,8 +7,10 @@ const root = path.join(__dirname, '..');
 const contract = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-developer.contract.ts'), 'utf8');
 const runtime = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugin-runtime.service.ts'), 'utf8');
 const controller = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.controller.ts'), 'utf8');
+const service = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.service.ts'), 'utf8');
 const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'prisma/migrations/20261229230000_plugin_execution_audit/migration.sql'), 'utf8');
+const submissionMigration = fs.readFileSync(path.join(root, 'prisma/migrations/20261229233000_plugin_submission_review/migration.sql'), 'utf8');
 
 test('plugin manifest contract constrains versions, ids, actions and capabilities', () => {
   assert.match(contract, /schemaVersion: '1\.0'/);
@@ -47,6 +49,6 @@ test('external adapter submissions require validated manifests and expose an adm
   assert.match(service, /registered adapter reference/);
   assert.match(schema, /model MarketplacePluginSubmission/);
   assert.match(schema, /MarketplacePluginSubmissionStatus/);
-  assert.match(migration, /CREATE TABLE "MarketplacePluginSubmission"/);
-  assert.match(migration, /MarketplacePluginSubmission_pluginSlug_manifestVersion_key/);
+  assert.match(submissionMigration, /CREATE TABLE "MarketplacePluginSubmission"/);
+  assert.match(submissionMigration, /MarketplacePluginSubmission_pluginSlug_manifestVersion_key/);
 });
