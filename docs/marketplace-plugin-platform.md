@@ -64,3 +64,14 @@ Manifest requirements: schema version 1.0, unique lowercase plugin id, semantic 
 Runtime hardening: an action must be explicitly declared in the installed plugin manifest and implemented by a reviewed server adapter. Plugin action attempts are recorded in MarketplacePluginExecution with plugin, action, actor, outcome, duration and timestamp; the admin execution-history endpoint returns the latest 100 records for a plugin.
 
 Important: v1 is an adapter SDK and validation/approval foundation, not an arbitrary code-upload facility. New plugin packages are not installed or executed directly from ZIPs, URLs or user-submitted JavaScript. External developers submit a manifest and adapter source for code review; NexaMarket maintainers register and deploy approved adapters. This prevents third-party code from inheriting unrestricted API/database access.
+
+## External adapter submission and review workflow
+
+Administrators can create a versioned external-plugin submission using `POST /api/v1/admin/plugins/developer/submissions`. The request includes a valid EXTERNAL manifest, developer contact details, implementation notes and an optional HTTPS source repository URL. Source repositories are recorded for human review only; the platform never fetches or executes submitted code.
+
+- `GET /api/v1/admin/plugins/developer/submissions` lists the latest 100 submissions; an optional `status` query filters the review queue.
+- `PATCH /api/v1/admin/plugins/developer/submissions/:id/review` moves a submission to UNDER_REVIEW, NEEDS_CHANGES, APPROVED or REJECTED.
+- APPROVED requires a registered adapter reference in the platform's internal identifier format. It is not a command to install, enable or execute the adapter.
+- Duplicate plugin ID/version submissions are rejected. Manifests are revalidated server-side and only EXTERNAL plugins are accepted.
+
+The review record stores submitter, reviewer, timestamps, decision notes and adapter reference. Production activation remains a separate controlled deployment/registry operation after security review, tests, capability mapping and release verification.

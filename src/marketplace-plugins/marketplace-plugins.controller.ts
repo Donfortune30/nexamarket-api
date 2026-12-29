@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
@@ -11,6 +11,9 @@ export class MarketplacePluginsController {
  @Get('catalog') catalog(){return this.plugins.catalog();}
  @Get('developer/sdk') sdk(){return NEXAMARKET_PLUGIN_SDK;}
  @Post('developer/validate-manifest') validateManifest(@Body() body:{manifest:unknown}){return validateNexaPluginManifest(body?.manifest);}
+ @Post('developer/submissions') submitDeveloperPlugin(@Body() body:any,@Req() req:{user?:{id?:string}}){return this.plugins.submitDeveloperPlugin(body,req.user?.id??'admin');}
+ @Get('developer/submissions') developerSubmissions(@Query('status') status?:string){return this.plugins.developerSubmissions(status);}
+ @Patch('developer/submissions/:id/review') reviewDeveloperSubmission(@Param('id') id:string,@Body() body:{status:string;reviewNote?:string;adapterReference?:string},@Req() req:{user?:{id?:string}}){return this.plugins.reviewDeveloperSubmission(id,body,req.user?.id??'admin');}
  @Get() list(){return this.plugins.list();}
  @Post(':slug/install') install(@Param('slug') slug:string){return this.plugins.install(slug);}
  @Patch(':slug/config') configure(@Param('slug') slug:string,@Body() body:{config:Record<string,unknown>}){return this.plugins.configure(slug,body?.config??{});}

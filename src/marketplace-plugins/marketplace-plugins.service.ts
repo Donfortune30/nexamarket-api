@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
-import { MarketplacePluginKind, MarketplacePluginStatus } from '@prisma/client';
+import { MarketplacePluginKind, MarketplacePluginStatus, MarketplacePluginSubmissionStatus } from '@prisma/client';
+import { validateNexaPluginManifest } from './plugin-developer.contract';
 import { PrismaService } from '../prisma/prisma.service';
 
 const CATALOG = [
@@ -21,6 +22,45 @@ const CATALOG = [
 export class MarketplacePluginsService {
  constructor(private readonly prisma:PrismaService) {}
  catalog(){return CATALOG;}
+ async submitDeveloperPlugin(input:{manifest:unknown;developerName:string;developerEmail:string;organization?:string;repositoryUrl?:string;adapterNotes:string},actorId:string){
+  if(!input||typeof input!=='object') throw new BadRequestException('Submission payload is required.');
+  const validation=validateNexaPluginManifest(input.manifest);
+  if(!validation.valid||!validation.manifest) throw new BadRequestException({message:'Plugin manifest validation failed.',errors:validation.errors});
+  const manifest=validation.manifest;
+  if(manifest.kind!=='EXTERNAL') throw new BadRequestException('Developer submissions must declare kind EXTERNAL.');
+  const developerName=String(input.developerName??'').trim();
+  const developerEmail=String(input.developerEmail??'').trim().toLowerCase();
+  const adapterNotes=String(input.adapterNotes??'').trim();
+  if(developerName.length<2||developerName.length>120) throw new BadRequestException('Developer name must contain 2–120 characters.');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(developerEmail)||developerEmail.length>254) throw new BadRequestException('A valid developer email is required.');
+  if(adapterNotes.length<20||adapterNotes.length>4000) throw new BadRequestException('Adapter implementation notes must contain 20–4000 characters.');
+  const repositoryUrl=input.repositoryUrl?String(input.repositoryUrl).trim():null;
+  if(repositoryUrl&&(!/^https:\/\//i.test(repositoryUrl)||repositoryUrl.length>500)) throw new BadRequestException('Repository URL must be an HTTPS URL.');
+  const duplicate=await this.prisma.marketplacePluginSubmission.findFirst({where:{pluginSlug:manifest.id,manifestVersion:manifest.version}});
+  if(duplicate) throw new ConflictException('A submission for this plugin ID and version already exists.');
+  return this.prisma.marketplacePluginSubmission.create({data:{
+   pluginSlug:manifest.id,pluginName:manifest.name,manifestVersion:manifest.version,manifest:manifest as any,
+   developerName,developerEmail,organization:input.organization?String(input.organization).trim().slice(0,160):null,
+   repositoryUrl,adapterNotes,submittedById:actorId
+  }});
+ }
+ async developerSubmissions(status?:string){
+  if(status&&!Object.values(MarketplacePluginSubmissionStatus).includes(status as any)) throw new BadRequestException('Unknown submission status.');
+  return this.prisma.marketplacePluginSubmission.findMany({where:status?{status:status as any}:undefined,orderBy:{submittedAt:'desc'},take:100});
+ }
+ async reviewDeveloperSubmission(id:string,input:{status:string;reviewNote?:string;adapterReference?:string},reviewerId:string){
+  const row=await this.prisma.marketplacePluginSubmission.findUnique({where:{id}});
+  if(!row) throw new NotFoundException('Plugin submission not found.');
+  const allowed=[MarketplacePluginSubmissionStatus.UNDER_REVIEW,MarketplacePluginSubmissionStatus.NEEDS_CHANGES,MarketplacePluginSubmissionStatus.APPROVED,MarketplacePluginSubmissionStatus.REJECTED];
+  if(!allowed.includes(input.status as any)) throw new BadRequestException('Review status must be UNDER_REVIEW, NEEDS_CHANGES, APPROVED or REJECTED.');
+  const note=input.reviewNote?String(input.reviewNote).trim().slice(0,2000):null;
+  const adapterReference=input.adapterReference?String(input.adapterReference).trim():null;
+  if(input.status===MarketplacePluginSubmissionStatus.APPROVED&&(!adapterReference||!/^[a-z0-9][a-z0-9._/-]{2,119}$/.test(adapterReference)||adapterReference.includes('..'))) throw new BadRequestException('Approval requires a registered adapter reference, not a URL or uploaded code.');
+  return this.prisma.marketplacePluginSubmission.update({where:{id},data:{
+   status:input.status as any,reviewNote:note,adapterReference:input.status===MarketplacePluginSubmissionStatus.APPROVED?adapterReference:null,
+   reviewedById:reviewerId,reviewedAt:new Date()
+  }});
+ }
  async list(){
   const rows=await this.prisma.marketplacePlugin.findMany({orderBy:[{category:'asc'},{name:'asc'}]});
   const bySlug=new Map(rows.map(r=>[r.slug,r]));
