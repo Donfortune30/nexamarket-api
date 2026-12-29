@@ -34,7 +34,7 @@ export class MarketplacePluginRuntimeService {
   }
 
   async execute(slug: string, action: string, input: PluginInput = {}, actorId?: string) {
-    await this.getEnabledPlugin(slug, true);
+    const plugin = await this.getEnabledPlugin(slug, true);
     const declaredActions = (plugin.manifest as { actions?: unknown } | null)?.actions;
     if (!Array.isArray(declaredActions) || !declaredActions.includes(action)) throw new BadRequestException('Action is not declared in this plugin manifest.');
     const startedAt = Date.now();
