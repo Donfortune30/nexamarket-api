@@ -238,7 +238,7 @@ model Vendor {
   reviewedAt      DateTime?
   reviewedById    String?
   status          VendorStatus @default(PENDING)
-  products        Product[]
+  products        Product[]\n  productImportSources ProductImportSource[]
   orderItems      OrderItem[]
   vendorOrders    VendorOrder[]
   supportTickets  SupportTicket[] @relation("SupportTicketVendor")
@@ -1198,7 +1198,7 @@ model PriceDropSubscription {
 }
 
 
-enum ProductImportStatus { PENDING APPROVED REJECTED }
+enum ProductImportStatus {\n  PENDING\n  APPROVED\n  REJECTED\n}
 model ProductImportSource {
   id String @id @default(cuid())
   name String @db.VarChar(120)
