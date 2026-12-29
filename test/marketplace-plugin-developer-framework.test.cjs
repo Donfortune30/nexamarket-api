@@ -1,0 +1,38 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const contract = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-developer.contract.ts'), 'utf8');
+const runtime = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugin-runtime.service.ts'), 'utf8');
+const controller = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.controller.ts'), 'utf8');
+const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
+const migration = fs.readFileSync(path.join(root, 'prisma/migrations/20261229230000_plugin_execution_audit/migration.sql'), 'utf8');
+
+test('plugin manifest contract constrains versions, ids, actions and capabilities', () => {
+  assert.match(contract, /schemaVersion: '1\\.0'/);
+  assert.match(contract, /const SEMVER =/);
+  assert.match(contract, /const SLUG =/);
+  assert.match(contract, /CAPABILITIES/);
+  assert.match(contract, /unique lowercase action slugs/);
+});
+
+test('plugin execution requires an action and its declared least-privilege capability', () => {
+  assert.match(runtime, /declaredActions\.includes\(action\)/);
+  assert.match(runtime, /declaredCapabilities\.includes\(requiredCapability\)/);
+  assert.match(runtime, /private requiredCapability\(/);
+});
+
+test('plugin developer endpoints are admin-scoped and execution history is exposed', () => {
+  assert.match(controller, /@Roles\(UserRole\.ADMIN\)/);
+  assert.match(controller, /developer\/validate-manifest/);
+  assert.match(controller, /developer\/sdk/);
+  assert.match(controller, /:slug\/executions/);
+});
+
+test('plugin executions have durable indexed audit storage', () => {
+  assert.match(schema, /model MarketplacePluginExecution/);
+  assert.match(migration, /CREATE TABLE "MarketplacePluginExecution"/);
+  assert.match(migration, /MarketplacePluginExecution_pluginSlug_createdAt_idx/);
+});
