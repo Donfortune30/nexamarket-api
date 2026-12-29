@@ -18,7 +18,7 @@ Configure these API-service environment variables in Render:
 - CJ_API_KEY: API key created in the CJ account after installing the API app.
 - CJ_USD_NGN_RATE: current USD-to-NGN conversion rate chosen by the marketplace operator.
 
-Never put provider credentials in browser code or commit them to Git. CJ's official developer documentation describes its product API as free to access, but the supplier account must still authorize API access and CJ may apply its published daily point limits and account eligibility rules.
+Never put provider credentials in browser code or commit them to Git. CJ API calls consume account points: the current official points table lists 50 points for each product/listV2 search and 10 points for each product/query detail request. Daily point availability and account eligibility apply; check the CJ account's available points before bulk importing. Do not assume unlimited or cost-free usage.
 
 ## Other providers
 
