@@ -11,7 +11,7 @@ const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'prisma/migrations/20261229230000_plugin_execution_audit/migration.sql'), 'utf8');
 
 test('plugin manifest contract constrains versions, ids, actions and capabilities', () => {
-  assert.match(contract, /schemaVersion: '1\\.0'/);
+  assert.match(contract, /schemaVersion: '1\.0'/);
   assert.match(contract, /const SEMVER =/);
   assert.match(contract, /const SLUG =/);
   assert.match(contract, /CAPABILITIES/);
