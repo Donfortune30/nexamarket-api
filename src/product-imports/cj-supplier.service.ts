@@ -11,6 +11,19 @@ export class CjSupplierService {
   private token?: CjToken;
   private tokenExpiresAt = 0;
   private tokenPromise?: Promise<CjToken>;
+  private cjRequestQueue: Promise<void> = Promise.resolve();
+  private lastCjRequestAt = 0;
+
+  private async paceCjRequest() {
+    const previous = this.cjRequestQueue;
+    let release!: () => void;
+    this.cjRequestQueue = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    const waitMs = Math.max(0, 1100 - (Date.now() - this.lastCjRequestAt));
+    if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    this.lastCjRequestAt = Date.now();
+    release();
+  }
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -100,6 +113,7 @@ export class CjSupplierService {
   }
 
   private async requestToken(endpoint: 'getAccessToken' | 'refreshAccessToken', body: Record<string, string>): Promise<CjToken> {
+    await this.paceCjRequest();
     const response = await fetch(`https://developers.cjdropshipping.com/api2.0/v1/authentication/${endpoint}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -149,12 +163,27 @@ export class CjSupplierService {
     const makeRequest = async (token: CjToken) => {
       const url = new URL(`https://developers.cjdropshipping.com/api2.0/v1/${path}`);
       for (const [key, value] of Object.entries(params)) if (value) url.searchParams.set(key, value);
+      await this.paceCjRequest();
       const response = await fetch(url, {
         headers: { 'CJ-Access-Token': token.accessToken, accept: 'application/json' },
         signal: AbortSignal.timeout(20000),
       });
-      if (!response.ok) throw new ServiceUnavailableException(`CJ API returned HTTP ${response.status}.`);
-      return await response.json() as CjEnvelope<T>;
+      const raw = await response.text();
+      let payload: CjEnvelope<T> & { pointsInfo?: { usedToday?: number; remaining?: number; total?: number; required?: number } };
+      try { payload = JSON.parse(raw) as typeof payload; }
+      catch { throw new ServiceUnavailableException(`CJ API returned HTTP ${response.status} without a readable response.`); }
+      if (!response.ok) {
+        const message = String(payload.message || `CJ API returned HTTP ${response.status}.`);
+        const points = payload.pointsInfo;
+        if (response.status === 429 && points) {
+          throw new ServiceUnavailableException(`${message} (used today: ${points.usedToday ?? 'unknown'}, remaining: ${points.remaining ?? 'unknown'}, required: ${points.required ?? 'unknown'}). Check your CJ API points quota; waiting will not restore exhausted daily points.`);
+        }
+        if (response.status === 429) {
+          throw new ServiceUnavailableException(`CJ is rate-limiting NexaMarket (HTTP 429): ${message} Wait at least one second before searching again. The integration now spaces its API calls to respect CJ's request-frequency limit.`);
+        }
+        throw new ServiceUnavailableException(`CJ API returned HTTP ${response.status}: ${message}`);
+      }
+      return payload;
     };
 
     let token = await this.getToken();
