@@ -4,5 +4,6 @@ import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { MarketplacePluginRuntimeService } from './marketplace-plugin-runtime.service';
 import { ProductImportsModule } from '../product-imports/product-imports.module';
 import { ScheduledPromotionsModule } from '../scheduled-promotions/scheduled-promotions.module';
-@Module({imports:[ProductImportsModule,ScheduledPromotionsModule],controllers:[MarketplacePluginsController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService]})
+import { PrintifySupplierService } from './printify-supplier.service';
+@Module({imports:[ProductImportsModule,ScheduledPromotionsModule],controllers:[MarketplacePluginsController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService]})
 export class MarketplacePluginsModule {}

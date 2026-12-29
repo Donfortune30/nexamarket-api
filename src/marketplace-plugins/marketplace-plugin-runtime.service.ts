@@ -3,6 +3,8 @@ import { MarketplacePluginStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CjSupplierService } from '../product-imports/cj-supplier.service';
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
+import { MarketplacePluginsService } from './marketplace-plugins.service';
+import { PrintifySupplierService } from './printify-supplier.service';
 
 type PluginInput = Record<string, unknown>;
 
@@ -12,12 +14,15 @@ export class MarketplacePluginRuntimeService {
     private readonly prisma: PrismaService,
     private readonly cj: CjSupplierService,
     private readonly promotions: ScheduledPromotionsService,
+    private readonly registry: MarketplacePluginsService,
+    private readonly printify: PrintifySupplierService,
   ) {}
 
   async health(slug: string) {
     const plugin = await this.getEnabledPlugin(slug, false);
     let provider: Record<string, unknown> = { ready: true };
     if (slug === 'cj-dropshipping') provider = await this.cj.status();
+    if (slug === 'printify') { const config=await this.registry.runtimeConfig(slug); provider=await this.printify.health(String(config.apiToken??'')); }
     return {
       slug,
       status: plugin.status,
@@ -30,6 +35,7 @@ export class MarketplacePluginRuntimeService {
 
   async execute(slug: string, action: string, input: PluginInput = {}) {
     await this.getEnabledPlugin(slug, true);
+    const config = slug==='printify' ? await this.registry.runtimeConfig(slug) : {};
     switch (slug) {
       case 'nexa-smart-promotions':
         if (action === 'process-due') return this.promotions.processDuePromotions();
@@ -40,6 +46,15 @@ export class MarketplacePluginRuntimeService {
       case 'nexa-seller-tools':
         if (action === 'overview') return this.sellerOverview();
         break;
+      case 'printify': {
+        const token=String(config.apiToken??'').trim();
+        if(!token) throw new BadRequestException('Configure the Printify personal access token before using this plugin.');
+        if(action==='shops') return this.printify.shops(token);
+        if(action==='blueprints') return this.printify.blueprints(token,String(input.query??''),Number(input.page??1));
+        if(action==='providers') return this.printify.providers(token,input.blueprintId);
+        if(action==='variants') return this.printify.variants(token,input.blueprintId,input.providerId);
+        break;
+      }
       case 'cj-dropshipping':
         if (action === 'status') return this.cj.status();
         if (action === 'search') {
