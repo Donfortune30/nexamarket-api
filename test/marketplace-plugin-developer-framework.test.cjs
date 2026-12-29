@@ -36,3 +36,17 @@ test('plugin executions have durable indexed audit storage', () => {
   assert.match(migration, /CREATE TABLE "MarketplacePluginExecution"/);
   assert.match(migration, /MarketplacePluginExecution_pluginSlug_createdAt_idx/);
 });
+
+test('external adapter submissions require validated manifests and expose an admin review workflow', () => {
+  assert.match(controller, /@Roles\(UserRole\.ADMIN\)/);
+  assert.match(controller, /developer\/submissions/);
+  assert.match(controller, /developerSubmissions\(@Query\('status'\)/);
+  assert.match(service, /validateNexaPluginManifest/);
+  assert.match(service, /manifest\.kind!=='EXTERNAL'/);
+  assert.match(service, /adapterReference/);
+  assert.match(service, /registered adapter reference/);
+  assert.match(schema, /model MarketplacePluginSubmission/);
+  assert.match(schema, /MarketplacePluginSubmissionStatus/);
+  assert.match(migration, /CREATE TABLE "MarketplacePluginSubmission"/);
+  assert.match(migration, /MarketplacePluginSubmission_pluginSlug_manifestVersion_key/);
+});
