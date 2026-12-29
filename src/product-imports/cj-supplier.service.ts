@@ -174,6 +174,11 @@ export class CjSupplierService {
       catch { throw new ServiceUnavailableException(`CJ API returned HTTP ${response.status} without a readable response.`); }
       if (!response.ok) {
         const message = String(payload.message || `CJ API returned HTTP ${response.status}.`);
+        if (response.status === 429 && /one ip limit 3 users/i.test(message)) {
+          throw new ServiceUnavailableException(
+            `CJ rejected the request because its shared-IP rule allows only 3 different CJ accounts per IP in a rolling 24-hour period. NexaMarket's Render outbound IP has already been used by 3 CJ accounts. This is not your daily API-points quota. Do not keep retrying; wait for CJ's 24-hour IP window to reset, or ask CJ whether your account is eligible for IP Whitelist (sales level 2+). Changing your phone network or VPN will not change the Render server IP.`,
+          );
+        }
         const points = payload.pointsInfo;
         if (response.status === 429 && points) {
           throw new ServiceUnavailableException(`${message} (used today: ${points.usedToday ?? 'unknown'}, remaining: ${points.remaining ?? 'unknown'}, required: ${points.required ?? 'unknown'}). Check your CJ API points quota; waiting will not restore exhausted daily points.`);
