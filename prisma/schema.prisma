@@ -1272,6 +1272,14 @@ enum MarketplacePluginStatus {
   ERROR
 }
 
+enum MarketplacePluginSubmissionStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  NEEDS_CHANGES
+  APPROVED
+  REJECTED
+}
+
 model MarketplacePlugin {
   id                 String                  @id @default(cuid())
   slug               String                  @unique
