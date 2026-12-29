@@ -41,3 +41,15 @@ Runtime endpoints (ADMIN only):
 A plugin must be installed and enabled before its actions can run. The action name is checked against the adapter's explicit allow-list; unknown plugin/action combinations are rejected. Existing CJ source/vendor assignment, three-image validation, currency conversion, duplicate protection and pending-review rules remain in force.
 
 The first-party adapters reuse existing NexaMarket business services and read-only database operations rather than loading external code. External catalogue entries remain unavailable for activation until a separately reviewed provider adapter is implemented and tested.
+
+
+## Printify adapter
+Printify is the first additional third-party runtime adapter. It uses a merchant Personal Access Token stored in the encrypted plugin vault and calls Printify server-side with a required User-Agent header. Configure the token with the least-privilege scopes `shops.read` and `catalog.read`; `print_providers.read` is required for provider discovery.
+
+Supported actions:
+- `shops`: list connected Printify shops.
+- `blueprints`: browse/search catalog blueprints with pagination.
+- `providers`: list fulfillment providers for a blueprint.
+- `variants`: list provider variants for a blueprint.
+
+This adapter is catalogue/provider discovery only. Printify blueprints are blank print-on-demand products: artwork creation, product publishing, order creation and fulfilment have not been wired to NexaMarket checkout in this release. The adapter does not pretend these catalogue records are stocked goods and does not automatically publish them as NexaMarket products.
