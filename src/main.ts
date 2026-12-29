@@ -5,6 +5,7 @@ import { securityHeaders } from './security/security-headers.middleware';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
+  app.useBodyParser('json', { limit: '3mb' });
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.use(securityHeaders);
