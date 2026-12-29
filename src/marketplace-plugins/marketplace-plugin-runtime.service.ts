@@ -35,8 +35,11 @@ export class MarketplacePluginRuntimeService {
 
   async execute(slug: string, action: string, input: PluginInput = {}, actorId?: string) {
     const plugin = await this.getEnabledPlugin(slug, true);
-    const declaredActions = (plugin.manifest as { actions?: unknown } | null)?.actions;
+    const declaredActions = (plugin.manifest as { actions?: unknown; capabilities?: unknown } | null)?.actions;
+    const declaredCapabilities = (plugin.manifest as { capabilities?: unknown } | null)?.capabilities;
     if (!Array.isArray(declaredActions) || !declaredActions.includes(action)) throw new BadRequestException('Action is not declared in this plugin manifest.');
+    const requiredCapability = this.requiredCapability(slug, action);
+    if (!requiredCapability || !Array.isArray(declaredCapabilities) || !declaredCapabilities.includes(requiredCapability)) throw new BadRequestException('The plugin manifest does not grant the capability required for this action.');
     const startedAt = Date.now();
     let executionError: unknown;
     try {
@@ -86,8 +89,20 @@ export class MarketplacePluginRuntimeService {
   }
 
   async executions(slug: string) {
+    const installed = await this.prisma.marketplacePlugin.findUnique({ where: { slug }, select: { slug: true } });
+    if (!installed) throw new NotFoundException('Plugin is not installed.');
     const rows = await this.prisma.marketplacePluginExecution.findMany({ where: { pluginSlug: slug }, orderBy: { createdAt: 'desc' }, take: 100 });
     return rows;
+  }
+
+  private requiredCapability(slug: string, action: string): string | null {
+    if (slug === 'nexa-smart-promotions' && action === 'process-due') return 'promotions.schedule';
+    if (slug === 'nexa-inventory-automation' && action === 'low-stock') return 'inventory.alerts';
+    if (slug === 'nexa-seller-tools' && action === 'overview') return 'seller.insights';
+    if (slug === 'cj-dropshipping' && ['status', 'search'].includes(action)) return 'supplier.search';
+    if (slug === 'cj-dropshipping' && action === 'import') return 'supplier.product_import';
+    if (slug === 'printify' && ['shops', 'blueprints', 'providers', 'variants'].includes(action)) return 'supplier.catalogue';
+    return null;
   }
 
   private async recordExecution(slug: string, action: string, actorId: string | undefined, startedAt: number, error?: unknown) {
