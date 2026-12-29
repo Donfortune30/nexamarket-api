@@ -53,3 +53,14 @@ Supported actions:
 - `variants`: list provider variants for a blueprint.
 
 This adapter is catalogue/provider discovery only. Printify blueprints are blank print-on-demand products: artwork creation, product publishing, order creation and fulfilment have not been wired to NexaMarket checkout in this release. The adapter does not pretend these catalogue records are stocked goods and does not automatically publish them as NexaMarket products.
+
+
+## Plugin Developer Framework v1
+
+NexaMarket publishes a versioned manifest contract for first-party and approved third-party plugin authors. The contract is available to authenticated administrators at `GET /api/v1/admin/plugins/developer/sdk`; validate a proposed manifest with `POST /api/v1/admin/plugins/developer/validate-manifest` and body `{ "manifest": { ... } }`.
+
+Manifest requirements: schema version 1.0, unique lowercase plugin id, semantic version, bounded metadata, unique action identifiers, typed configuration fields, and capabilities from the NexaMarket least-privilege allow-list. Unknown capabilities and malformed manifests are rejected.
+
+Runtime hardening: an action must be explicitly declared in the installed plugin manifest and implemented by a reviewed server adapter. Plugin action attempts are recorded in MarketplacePluginExecution with plugin, action, actor, outcome, duration and timestamp; the admin execution-history endpoint returns the latest 100 records for a plugin.
+
+Important: v1 is an adapter SDK and validation/approval foundation, not an arbitrary code-upload facility. New plugin packages are not installed or executed directly from ZIPs, URLs or user-submitted JavaScript. External developers submit a manifest and adapter source for code review; NexaMarket maintainers register and deploy approved adapters. This prevents third-party code from inheriting unrestricted API/database access.
