@@ -1,0 +1,117 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { MarketplacePluginStatus } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { CjSupplierService } from '../product-imports/cj-supplier.service';
+import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
+
+type PluginInput = Record<string, unknown>;
+
+@Injectable()
+export class MarketplacePluginRuntimeService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cj: CjSupplierService,
+    private readonly promotions: ScheduledPromotionsService,
+  ) {}
+
+  async health(slug: string) {
+    const plugin = await this.getEnabledPlugin(slug, false);
+    let provider: Record<string, unknown> = { ready: true };
+    if (slug === 'cj-dropshipping') provider = await this.cj.status();
+    return {
+      slug,
+      status: plugin.status,
+      adapter: 'registered',
+      runtime: 'ready',
+      provider,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  async execute(slug: string, action: string, input: PluginInput = {}) {
+    await this.getEnabledPlugin(slug, true);
+    switch (slug) {
+      case 'nexa-smart-promotions':
+        if (action === 'process-due') return this.promotions.processDuePromotions();
+        break;
+      case 'nexa-inventory-automation':
+        if (action === 'low-stock') return this.lowStock(input);
+        break;
+      case 'nexa-seller-tools':
+        if (action === 'overview') return this.sellerOverview();
+        break;
+      case 'cj-dropshipping':
+        if (action === 'status') return this.cj.status();
+        if (action === 'search') {
+          const query = String(input.query ?? '').trim();
+          const page = Number(input.page ?? 1);
+          const countryCode = String(input.countryCode ?? 'CN').slice(0, 2).toUpperCase();
+          return this.cj.search(query, page, countryCode);
+        }
+        if (action === 'import') {
+          const sourceId = String(input.sourceId ?? '');
+          const productId = String(input.productId ?? '');
+          if (!sourceId || !productId) throw new BadRequestException('sourceId and productId are required.');
+          return this.cj.stageProduct(sourceId, productId);
+        }
+        break;
+    }
+    throw new NotFoundException('This action is not registered for the selected plugin.');
+  }
+
+  private async getEnabledPlugin(slug: string, requireEnabled: boolean) {
+    const plugin = await this.prisma.marketplacePlugin.findUnique({ where: { slug } });
+    if (!plugin) throw new NotFoundException('Install this plugin before using its runtime.');
+    if (requireEnabled && plugin.status !== MarketplacePluginStatus.ENABLED) {
+      throw new ConflictException('Enable this plugin before running its actions.');
+    }
+    const manifest = plugin.manifest as { adapterReady?: boolean } | null;
+    if (!manifest?.adapterReady) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
+    return plugin;
+  }
+
+  private async lowStock(input: PluginInput) {
+    const raw = input.threshold === undefined ? 5 : Number(input.threshold);
+    if (!Number.isInteger(raw) || raw < 0 || raw > 10000) {
+      throw new BadRequestException('threshold must be a whole number between 0 and 10,000.');
+    }
+    const products = await this.prisma.product.findMany({
+      where: {
+        status: 'ACTIVE',
+        stock: { lte: raw },
+        vendor: { status: 'APPROVED' },
+      },
+      select: {
+        id: true,
+        name: true,
+        stock: true,
+        vendor: { select: { id: true, name: true } },
+      },
+      orderBy: [{ stock: 'asc' }, { name: 'asc' }],
+      take: 200,
+    });
+    return {
+      threshold: raw,
+      count: products.length,
+      truncated: products.length === 200,
+      products,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  private async sellerOverview() {
+    const [approvedVendors, pendingVendors, activeProducts, customers] = await Promise.all([
+      this.prisma.vendor.count({ where: { status: 'APPROVED' } }),
+      this.prisma.vendor.count({ where: { status: 'PENDING' } }),
+      this.prisma.product.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.user.count({ where: { role: 'CUSTOMER', isActive: true } }),
+    ]);
+    return {
+      approvedVendors,
+      pendingVendors,
+      activeProducts,
+      activeCustomers: customers,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+}
