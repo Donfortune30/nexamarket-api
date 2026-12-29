@@ -15,9 +15,9 @@ export interface NexaPluginManifest {
 }
 
 const CAPABILITIES = new Set([
-  'catalog.read', 'catalog.import.stage', 'inventory.read', 'inventory.write',
-  'orders.read', 'orders.fulfil', 'payments.initialize', 'payments.verify',
-  'payments.refund', 'promotions.manage', 'seller.read', 'seller.manage',
+  'catalog.read', 'catalog.import.stage', 'inventory.read', 'inventory.write', 'inventory.alerts', 'inventory.rules',
+  'orders.read', 'orders.fulfil', 'supplier.search', 'supplier.product_import', 'supplier.catalogue', 'print_on_demand', 'payments.initialize', 'payments.verify',
+  'payments.refund', 'promotions.manage', 'promotions.schedule', 'campaigns.manage', 'seller.read', 'seller.manage', 'seller.insights', 'seller.workflow',
   'email.send', 'sms.send', 'shipping.quote', 'shipping.track',
   'analytics.read', 'webhooks.receive',
 ]);
