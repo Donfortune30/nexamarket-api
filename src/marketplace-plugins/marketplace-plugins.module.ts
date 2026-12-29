@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MarketplacePluginsController } from './marketplace-plugins.controller';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
-@Module({controllers:[MarketplacePluginsController],providers:[MarketplacePluginsService]})
+import { MarketplacePluginRuntimeService } from './marketplace-plugin-runtime.service';
+import { ProductImportsModule } from '../product-imports/product-imports.module';
+import { ScheduledPromotionsModule } from '../scheduled-promotions/scheduled-promotions.module';
+@Module({imports:[ProductImportsModule,ScheduledPromotionsModule],controllers:[MarketplacePluginsController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService]})
 export class MarketplacePluginsModule {}

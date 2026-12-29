@@ -25,3 +25,19 @@ External: CJdropshipping (existing adapter), Printify, Printful, Paystack, Monni
 
 ## Adapter contract
 Future adapters must declare least-privilege capabilities, validate configuration, implement health checks, emit structured audit events, and use documented provider APIs.
+
+
+## Runtime adapters (initial release)
+The first verified runtime adapters are:
+- `nexa-smart-promotions`: `process-due` delegates to the existing database-locked scheduled-promotion processor.
+- `nexa-inventory-automation`: `low-stock` returns active products at or below a supplied stock threshold (default 5), capped at 200 rows. This first release is read-only; it does not alter stock.
+- `nexa-seller-tools`: `overview` returns aggregate counts for approved/pending vendors, active products and active customers.
+- `cj-dropshipping`: `status`, `search` and `import` delegate to the existing official CJ API adapter and its existing product-import review queue.
+
+Runtime endpoints (ADMIN only):
+- GET /api/v1/admin/plugins/:slug/health
+- POST /api/v1/admin/plugins/:slug/actions/:action
+
+A plugin must be installed and enabled before its actions can run. The action name is checked against the adapter's explicit allow-list; unknown plugin/action combinations are rejected. Existing CJ source/vendor assignment, three-image validation, currency conversion, duplicate protection and pending-review rules remain in force.
+
+The first-party adapters reuse existing NexaMarket business services and read-only database operations rather than loading external code. External catalogue entries remain unavailable for activation until a separately reviewed provider adapter is implemented and tested.
