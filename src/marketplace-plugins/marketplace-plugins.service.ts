@@ -32,7 +32,7 @@ export class MarketplacePluginsService {
   const developerEmail=String(input.developerEmail??'').trim().toLowerCase();
   const adapterNotes=String(input.adapterNotes??'').trim();
   if(developerName.length<2||developerName.length>120) throw new BadRequestException('Developer name must contain 2–120 characters.');
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(developerEmail)||developerEmail.length>254) throw new BadRequestException('A valid developer email is required.');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(developerEmail)||developerEmail.length>254) throw new BadRequestException('A valid developer email is required.');
   if(adapterNotes.length<20||adapterNotes.length>4000) throw new BadRequestException('Adapter implementation notes must contain 20–4000 characters.');
   const repositoryUrl=input.repositoryUrl?String(input.repositoryUrl).trim():null;
   if(repositoryUrl&&(!/^https:\/\//i.test(repositoryUrl)||repositoryUrl.length>500)) throw new BadRequestException('Repository URL must be an HTTPS URL.');
