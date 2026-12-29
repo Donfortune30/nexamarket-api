@@ -11,4 +11,4 @@ CSV requires `id` (or `sku`), `name` (or `title`), and `price`. Optional fields 
 
 Feed fetches have a 15-second timeout, reject redirects, limit payloads to 2 MB and 1,000 rows, and block HTTPS URLs containing credentials or targeting obvious local/private hosts. Connect only supplier feeds for which NexaMarket or the assigned seller has permission to access and republish the supplied product data and images.
 
-This initial version supports CSV feeds and administrator-triggered refreshes. Scheduled recurring refresh and XML/JSON provider adapters are separate follow-on work; a feed is not polled automatically merely because it is saved.
+Active supplier feeds are fetched automatically about one minute after API startup and then every six hours while the API process is running. Admins can also trigger an immediate fetch. On a free instance that sleeps when idle, the schedule is best-effort and pauses while the process is stopped; it is not a guaranteed always-on polling service. XML/JSON provider adapters and provider-specific authenticated APIs remain follow-on work.
