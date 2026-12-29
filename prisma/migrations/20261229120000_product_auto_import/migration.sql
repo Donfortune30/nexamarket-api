@@ -1,0 +1,10 @@
+CREATE TYPE "ProductImportStatus" AS ENUM ('PENDING','APPROVED','REJECTED');
+CREATE TABLE "ProductImportSource" ("id" TEXT NOT NULL,"name" VARCHAR(120) NOT NULL,"feedUrl" VARCHAR(1000),"vendorId" TEXT NOT NULL,"markupPercent" DECIMAL(7,2) NOT NULL DEFAULT 0,"isActive" BOOLEAN NOT NULL DEFAULT true,"lastImportedAt" TIMESTAMP(3),"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMP(3) NOT NULL,CONSTRAINT "ProductImportSource_pkey" PRIMARY KEY ("id"));
+CREATE TABLE "ImportedProduct" ("id" TEXT NOT NULL,"sourceId" TEXT NOT NULL,"externalId" VARCHAR(180) NOT NULL,"name" VARCHAR(180) NOT NULL,"description" VARCHAR(5000),"sourcePrice" DECIMAL(14,2) NOT NULL,"proposedPrice" DECIMAL(14,2) NOT NULL,"currency" VARCHAR(3) NOT NULL DEFAULT 'NGN',"stock" INTEGER NOT NULL DEFAULT 0,"images" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],"categoryHint" VARCHAR(120),"status" "ProductImportStatus" NOT NULL DEFAULT 'PENDING',"reviewNote" VARCHAR(1000),"reviewedById" TEXT,"reviewedAt" TIMESTAMP(3),"productId" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMP(3) NOT NULL,CONSTRAINT "ImportedProduct_pkey" PRIMARY KEY ("id"));
+CREATE UNIQUE INDEX "ImportedProduct_productId_key" ON "ImportedProduct"("productId");
+CREATE UNIQUE INDEX "ImportedProduct_sourceId_externalId_key" ON "ImportedProduct"("sourceId","externalId");
+CREATE INDEX "ProductImportSource_vendorId_isActive_idx" ON "ProductImportSource"("vendorId","isActive");
+CREATE INDEX "ImportedProduct_status_createdAt_idx" ON "ImportedProduct"("status","createdAt");
+CREATE INDEX "ImportedProduct_sourceId_status_idx" ON "ImportedProduct"("sourceId","status");
+ALTER TABLE "ProductImportSource" ADD CONSTRAINT "ProductImportSource_vendorId_fkey" FOREIGN KEY ("vendorId") REFERENCES "Vendor"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "ImportedProduct" ADD CONSTRAINT "ImportedProduct_sourceId_fkey" FOREIGN KEY ("sourceId") REFERENCES "ProductImportSource"("id") ON DELETE CASCADE ON UPDATE CASCADE;
