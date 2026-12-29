@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 import { MarketplacePluginKind, MarketplacePluginStatus, MarketplacePluginSubmissionStatus } from '@prisma/client';
 import { validateNexaPluginManifest } from './plugin-developer.contract';
+import { getRegisteredPluginAdapterByReference } from './plugin-adapter.registry';
 import { PrismaService } from '../prisma/prisma.service';
 
 const CATALOG = [
@@ -55,7 +56,10 @@ export class MarketplacePluginsService {
   if(!allowed.includes(input.status as any)) throw new BadRequestException('Review status must be UNDER_REVIEW, NEEDS_CHANGES, APPROVED or REJECTED.');
   const note=input.reviewNote?String(input.reviewNote).trim().slice(0,2000):null;
   const adapterReference=input.adapterReference?String(input.adapterReference).trim():null;
-  if(input.status===MarketplacePluginSubmissionStatus.APPROVED&&(!adapterReference||!/^[a-z0-9][a-z0-9._/-]{2,119}$/.test(adapterReference)||adapterReference.includes('..'))) throw new BadRequestException('Approval requires a registered adapter reference, not a URL or uploaded code.');
+  if(input.status===MarketplacePluginSubmissionStatus.APPROVED){
+   const registered=adapterReference?getRegisteredPluginAdapterByReference(adapterReference):undefined;
+   if(!registered||registered.pluginSlug!==row.pluginSlug) throw new BadRequestException('Approval requires a deployed, code-registered adapter reference for this exact plugin. A formatted identifier alone is not sufficient.');
+  }
   return this.prisma.marketplacePluginSubmission.update({where:{id},data:{
    status:input.status as any,reviewNote:note,adapterReference:input.status===MarketplacePluginSubmissionStatus.APPROVED?adapterReference:null,
    reviewedById:reviewerId,reviewedAt:new Date()
