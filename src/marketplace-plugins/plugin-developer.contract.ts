@@ -24,7 +24,7 @@ const CAPABILITIES = new Set([
 const ACTION = /^[a-z][a-z0-9-]{1,47}$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const KEY = /^[a-z][a-zA-Z0-9]{0,39}$/;
-const SEMVER = /^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;
+const SEMVER = /^(0|[1-9]\d*)\\.(0|[1-9]\d*)\\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$/;
 
 export function validateNexaPluginManifest(value: unknown): { valid: boolean; errors: string[]; manifest?: NexaPluginManifest } {
   const errors: string[] = [];
