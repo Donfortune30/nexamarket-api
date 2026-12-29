@@ -27,8 +27,15 @@ function safeUrl(raw:string):URL{
  return u;
 }
 @Injectable()
-export class ProductImportsService{
+export class ProductImportsService implements OnModuleInit, OnModuleDestroy{
+ private startupTimer?:NodeJS.Timeout;
+ private syncTimer?:NodeJS.Timeout;
+ private syncing=false;
  constructor(private readonly prisma:PrismaService){}
+ onModuleInit(){this.startupTimer=setTimeout(()=>void this.syncActiveSources(),60_000);this.startupTimer.unref?.();this.syncTimer=setInterval(()=>void this.syncActiveSources(),6*60*60*1000);this.syncTimer.unref?.();}
+ onModuleDestroy(){if(this.startupTimer)clearTimeout(this.startupTimer);if(this.syncTimer)clearInterval(this.syncTimer);}
+ private async syncActiveSources(){if(this.syncing)return;this.syncing=true;try{const sources=await this.prisma.productImportSource.findMany({where:{isActive:true,feedUrl:{not:null}},select:{id:true}});for(const source of sources){try{await this.importFeed(source.id);}catch(error){/* Continue with other suppliers when one feed fails. */}}}catch(error){/* Retry database or network failures during the next scheduled pass. */}finally{this.syncing=false;}}
+
  listSources(){return this.prisma.productImportSource.findMany({orderBy:{createdAt:'desc'},include:{vendor:{select:{id:true,name:true,status:true}},_count:{select:{imports:true}}}});}
  async createSource(x:any){
   const name=String(x.name||'').trim(),markup=Number(x.markupPercent??0);
