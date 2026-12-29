@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { createCipheriv, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 import { MarketplacePluginKind, MarketplacePluginStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -48,6 +48,26 @@ export class MarketplacePluginsService {
   if(enabled&&!manifest.adapterReady) throw new BadRequestException('This connector is catalogued but its runtime adapter is not implemented and verified yet.');
   if(enabled&&manifest.requiresCredentials&&!row.configCiphertext) throw new BadRequestException('Configure credentials before enabling this plugin.');
   return this.publicRecord(await this.prisma.marketplacePlugin.update({where:{slug},data:{status:enabled?MarketplacePluginStatus.ENABLED:MarketplacePluginStatus.DISABLED,enabledAt:enabled?new Date():null,lastHealthStatus:enabled?'ready':'disabled',lastHealthAt:new Date()}}));
+ }
+
+ async runtimeConfig(slug:string):Promise<Record<string,unknown>>{
+  const row=await this.prisma.marketplacePlugin.findUnique({where:{slug}});
+  if(!row) throw new NotFoundException('Plugin is not installed.');
+  if(!row.configCiphertext) return {};
+  const key=process.env.PLUGIN_CONFIG_ENCRYPTION_KEY;
+  if(!key||!/^[a-f0-9]{64}$/i.test(key)) throw new BadRequestException('Plugin configuration vault is not configured correctly.');
+  const [ivHex,tagHex,dataHex]=row.configCiphertext.split(':');
+  if(!ivHex||!tagHex||!dataHex) throw new BadRequestException('Stored plugin configuration is unreadable.');
+  try{
+   const decipher=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),Buffer.from(ivHex,'hex'));
+   decipher.setAuthTag(Buffer.from(tagHex,'hex'));
+   const plain=Buffer.concat([decipher.update(Buffer.from(dataHex,'hex')),decipher.final()]).toString('utf8');
+   const parsed=JSON.parse(plain);
+   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)) throw new Error('Invalid configuration payload');
+   return parsed as Record<string,unknown>;
+  }catch{
+   throw new BadRequestException('Plugin configuration could not be decrypted. Verify the plugin vault key before saving new settings.');
+  }
  }
  async uninstall(slug:string){
   const row=await this.prisma.marketplacePlugin.findUnique({where:{slug}}); if(!row) throw new NotFoundException('Plugin is not installed.');
