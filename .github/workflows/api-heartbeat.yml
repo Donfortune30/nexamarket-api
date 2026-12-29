@@ -33,8 +33,9 @@ jobs:
             --output /dev/null \
             --write-out 'HTTP %{http_code} from ${{ matrix.service }} in %{time_total}s\n' \
             --connect-timeout 20 \
-            --max-time 90 \
-            --retry 4 \
-            --retry-delay 10 \
+            --max-time 60 \
+            --retry 12 \
+            --retry-delay 15 \
+            --retry-max-time 300 \
             --retry-all-errors \
             "$HEALTH_URL"
