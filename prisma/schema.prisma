@@ -1295,3 +1295,17 @@ model MarketplacePlugin {
   @@index([kind, category])
   @@index([status, updatedAt])
 }
+
+
+model MarketplacePluginExecution {
+  id         String   @id @default(cuid())
+  pluginSlug String
+  action     String
+  actorId    String?
+  status     String
+  durationMs Int
+  errorCode  String?
+  createdAt  DateTime @default(now())
+  @@index([pluginSlug, createdAt])
+  @@index([status, createdAt])
+}
