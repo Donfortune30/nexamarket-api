@@ -33,8 +33,13 @@ export class MarketplacePluginRuntimeService {
     };
   }
 
-  async execute(slug: string, action: string, input: PluginInput = {}) {
+  async execute(slug: string, action: string, input: PluginInput = {}, actorId?: string) {
     await this.getEnabledPlugin(slug, true);
+    const declaredActions = (plugin.manifest as { actions?: unknown } | null)?.actions;
+    if (!Array.isArray(declaredActions) || !declaredActions.includes(action)) throw new BadRequestException('Action is not declared in this plugin manifest.');
+    const startedAt = Date.now();
+    let executionError: unknown;
+    try {
     const config = slug==='printify' ? await this.registry.runtimeConfig(slug) : {};
     switch (slug) {
       case 'nexa-smart-promotions':
@@ -72,6 +77,21 @@ export class MarketplacePluginRuntimeService {
         break;
     }
     throw new NotFoundException('This action is not registered for the selected plugin.');
+    } catch (error) {
+      executionError = error;
+      throw error;
+    } finally {
+      await this.recordExecution(slug, action, actorId, startedAt, executionError);
+    }
+  }
+
+  async executions(slug: string) {
+    const rows = await this.prisma.marketplacePluginExecution.findMany({ where: { pluginSlug: slug }, orderBy: { createdAt: 'desc' }, take: 100 });
+    return rows;
+  }
+
+  private async recordExecution(slug: string, action: string, actorId: string | undefined, startedAt: number, error?: unknown) {
+    await this.prisma.marketplacePluginExecution.create({ data: { pluginSlug: slug, action, actorId, status: error ? 'FAILED' : 'SUCCEEDED', durationMs: Math.max(0, Date.now() - startedAt), errorCode: error && typeof error === 'object' && 'status' in error ? String((error as any).status) : null } });
   }
 
   private async getEnabledPlugin(slug: string, requireEnabled: boolean) {
