@@ -75,3 +75,9 @@ Administrators can create a versioned external-plugin submission using `POST /ap
 - Duplicate plugin ID/version submissions are rejected. Manifests are revalidated server-side and only EXTERNAL plugins are accepted.
 
 The review record stores submitter, reviewer, timestamps, decision notes and adapter reference. Production activation remains a separate controlled deployment/registry operation after security review, tests, capability mapping and release verification.
+
+## Verified adapter registry
+
+The API contains a compiled allow-list in `plugin-adapter.registry.ts`. Runtime access requires both the installed manifest's adapter-ready flag and a matching registered adapter for the plugin slug. Submission approval additionally requires an exact adapter reference whose registered plugin slug matches the submitted manifest ID. A syntactically valid string is not enough.
+
+The registry currently includes the three first-party Nexa adapters plus CJdropshipping and Printify. To onboard a different external provider, maintainers must implement and test its server-side adapter, add its exact reference and least-privilege capabilities to this registry, and deploy that reviewed code before approving the corresponding submission. The registry never loads code from a submitted repository.

@@ -8,6 +8,8 @@ const contract = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin
 const runtime = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugin-runtime.service.ts'), 'utf8');
 const controller = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.controller.ts'), 'utf8');
 const service = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.service.ts'), 'utf8');
+const adapterRegistry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
+const runtimeService = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugin-runtime.service.ts'), 'utf8');
 const schema = fs.readFileSync(path.join(root, 'prisma/schema.prisma'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'prisma/migrations/20261229230000_plugin_execution_audit/migration.sql'), 'utf8');
 const submissionMigration = fs.readFileSync(path.join(root, 'prisma/migrations/20261229233000_plugin_submission_review/migration.sql'), 'utf8');
@@ -51,4 +53,13 @@ test('external adapter submissions require validated manifests and expose an adm
   assert.match(schema, /MarketplacePluginSubmissionStatus/);
   assert.match(submissionMigration, /CREATE TABLE "MarketplacePluginSubmission"/);
   assert.match(submissionMigration, /MarketplacePluginSubmission_pluginSlug_manifestVersion_key/);
+});
+
+test('plugin approvals and runtime are bound to compiled, reviewed adapter registrations', () => {
+  assert.match(adapterRegistry, /REGISTERED_PLUGIN_ADAPTERS/);
+  assert.match(adapterRegistry, /getRegisteredPluginAdapterByReference/);
+  assert.match(service, /getRegisteredPluginAdapterByReference/);
+  assert.match(service, /registered\.pluginSlug!==row\.pluginSlug/);
+  assert.match(runtimeService, /getRegisteredPluginAdapterBySlug\(slug\)/);
+  assert.match(runtimeService, /No verified runtime adapter is registered/);
 });
