@@ -23,7 +23,8 @@ export class MarketplacePluginsService {
  constructor(private readonly prisma:PrismaService) {}
  catalog(){return CATALOG;}
  async submitDeveloperPlugin(input:{manifest:unknown;developerName:string;developerEmail:string;organization?:string;repositoryUrl?:string;adapterNotes:string},actorId:string){
-  const validation=validateNexaPluginManifest(input?.manifest);
+  if(!input||typeof input!=='object') throw new BadRequestException('Submission payload is required.');
+  const validation=validateNexaPluginManifest(input.manifest);
   if(!validation.valid||!validation.manifest) throw new BadRequestException({message:'Plugin manifest validation failed.',errors:validation.errors});
   const manifest=validation.manifest;
   if(manifest.kind!=='EXTERNAL') throw new BadRequestException('Developer submissions must declare kind EXTERNAL.');
