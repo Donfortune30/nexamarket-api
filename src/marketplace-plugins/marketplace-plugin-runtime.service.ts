@@ -5,6 +5,7 @@ import { CjSupplierService } from '../product-imports/cj-supplier.service';
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
+import { getRegisteredPluginAdapterBySlug } from './plugin-adapter.registry';
 
 type PluginInput = Record<string, unknown>;
 
@@ -116,7 +117,7 @@ export class MarketplacePluginRuntimeService {
       throw new ConflictException('Enable this plugin before running its actions.');
     }
     const manifest = plugin.manifest as { adapterReady?: boolean } | null;
-    if (!manifest?.adapterReady) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
+    if (!manifest?.adapterReady || !getRegisteredPluginAdapterBySlug(slug)) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
     return plugin;
   }
 
