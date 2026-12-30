@@ -5,6 +5,7 @@ import { CjSupplierService } from '../product-imports/cj-supplier.service';
 import { ProductImportsService } from '../product-imports/product-imports.service';
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
 import { MerchandisingService } from '../merchandising/merchandising.service';
+import { ProductsService } from '../products/products.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
 import { PrintfulSupplierService } from './printful-supplier.service';
@@ -19,6 +20,7 @@ export class MarketplacePluginRuntimeService {
     private readonly cj: CjSupplierService,
     private readonly promotions: ScheduledPromotionsService,
     private readonly merchandising: MerchandisingService,
+    private readonly products: ProductsService,
     private readonly registry: MarketplacePluginsService,
     private readonly printify: PrintifySupplierService,
     private readonly printful: PrintfulSupplierService,
@@ -46,6 +48,21 @@ export class MarketplacePluginRuntimeService {
     try {
       const config = ['printify','printful'].includes(slug) ? await this.registry.runtimeConfig(slug) : {};
       switch (slug) {
+        case 'nexa-smart-search':
+          if (action === 'preview') {
+            const query: Record<string, string | undefined> = {
+              q: String(input.query ?? '').trim().slice(0, 100),
+              category: input.category ? String(input.category).slice(0, 80) : undefined,
+              minPrice: input.minPrice !== undefined ? String(input.minPrice) : undefined,
+              maxPrice: input.maxPrice !== undefined ? String(input.maxPrice) : undefined,
+              inStockOnly: input.inStockOnly === undefined ? undefined : String(input.inStockOnly),
+              sort: input.sort ? String(input.sort) : undefined,
+              page: input.page ? String(input.page) : '1',
+              limit: input.limit ? String(input.limit) : '12',
+            };
+            return this.products.listPublic(query);
+          }
+          break;
         case 'nexa-recommendations':
           if (action === 'preview') return { featured: await this.merchandising.listFeatured(), flashSales: await this.merchandising.listFlashSalesPublic(), generatedAt: new Date().toISOString() };
           break;
@@ -115,6 +132,7 @@ export class MarketplacePluginRuntimeService {
   }
 
   private requiredCapability(slug: string, action: string): string | null {
+    if (slug === 'nexa-smart-search' && action === 'preview') return 'search.read';
     if (slug === 'nexa-recommendations' && action === 'preview') return 'recommendations.read';
     if (slug === 'nexa-smart-promotions' && action === 'process-due') return 'promotions.schedule';
     if (slug === 'nexa-inventory-automation' && action === 'low-stock') return 'inventory.alerts';
