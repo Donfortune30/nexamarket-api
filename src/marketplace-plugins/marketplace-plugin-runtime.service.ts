@@ -72,6 +72,21 @@ export class MarketplacePluginRuntimeService {
         case 'nexa-inventory-automation':
           if (action === 'low-stock') return this.lowStock(input);
           break;
+        case 'nexa-wishlist-alerts':
+        case 'nexa-reviews-trust':
+        case 'nexa-rewards-referrals':
+        case 'nexa-customer-support':
+        case 'nexa-notifications':
+        case 'nexa-business-intelligence':
+        case 'nexa-cart-recovery':
+        case 'nexa-order-automation':
+        case 'nexa-returns-refunds':
+        case 'nexa-vendor-intelligence':
+          if (action === 'overview') return this.coreOverview(slug);
+          break;
+        case 'nexa-sales-booster':
+          if (action === 'preview') return { flashSales: await this.merchandising.listFlashSalesPublic(), generatedAt: new Date().toISOString() };
+          break;
         case 'nexa-seller-tools':
           if (action === 'overview') return this.sellerOverview();
           break;
@@ -136,6 +151,17 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-recommendations' && action === 'preview') return 'recommendations.read';
     if (slug === 'nexa-smart-promotions' && action === 'process-due') return 'promotions.schedule';
     if (slug === 'nexa-inventory-automation' && action === 'low-stock') return 'inventory.alerts';
+    if (slug === 'nexa-wishlist-alerts' && action === 'overview') return 'wishlist.read';
+    if (slug === 'nexa-reviews-trust' && action === 'overview') return 'reviews.read';
+    if (slug === 'nexa-sales-booster' && action === 'preview') return 'promotions.read';
+    if (slug === 'nexa-rewards-referrals' && action === 'overview') return 'loyalty.read';
+    if (slug === 'nexa-customer-support' && action === 'overview') return 'support.read';
+    if (slug === 'nexa-notifications' && action === 'overview') return 'notifications.read';
+    if (slug === 'nexa-business-intelligence' && action === 'overview') return 'analytics.read';
+    if (slug === 'nexa-cart-recovery' && action === 'overview') return 'cart.read';
+    if (slug === 'nexa-order-automation' && action === 'overview') return 'orders.read';
+    if (slug === 'nexa-returns-refunds' && action === 'overview') return 'returns.read';
+    if (slug === 'nexa-vendor-intelligence' && action === 'overview') return 'vendor.analytics';
     if (slug === 'nexa-seller-tools' && action === 'overview') return 'seller.insights';
     if (slug === 'cj-dropshipping' && ['status', 'search'].includes(action)) return 'supplier.search';
     if (slug === 'cj-dropshipping' && action === 'import') return 'supplier.product_import';
@@ -157,6 +183,95 @@ export class MarketplacePluginRuntimeService {
     const manifest = plugin.manifest as { adapterReady?: boolean } | null;
     if (!manifest?.adapterReady || !getRegisteredPluginAdapterBySlug(slug)) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
     return plugin;
+  }
+
+  private async coreOverview(slug: string): Promise<Record<string, unknown>> {
+    const generatedAt = new Date().toISOString();
+    switch (slug) {
+      case 'nexa-wishlist-alerts': {
+        const [savedItems, priceAlerts, restockAlerts] = await Promise.all([
+          this.prisma.wishlistItem.count(),
+          this.prisma.priceDropSubscription.count({ where: { isActive: true } }),
+          this.prisma.backInStockSubscription.count({ where: { active: true } }),
+        ]);
+        return { savedItems, activePriceAlerts: priceAlerts, activeRestockAlerts: restockAlerts, generatedAt };
+      }
+      case 'nexa-reviews-trust': {
+        const [approvedReviews, hiddenReviews, verifiedReviews, openQuestions, answeredQuestions, rating] = await Promise.all([
+          this.prisma.productReview.count({ where: { status: 'APPROVED' } }),
+          this.prisma.productReview.count({ where: { status: 'HIDDEN' } }),
+          this.prisma.productReview.count({ where: { status: 'APPROVED', verifiedPurchase: true } }),
+          this.prisma.productQuestion.count({ where: { status: 'OPEN' } }),
+          this.prisma.productQuestion.count({ where: { status: 'ANSWERED' } }),
+          this.prisma.productReview.aggregate({ where: { status: 'APPROVED' }, _avg: { rating: true } }),
+        ]);
+        return { approvedReviews, hiddenReviews, verifiedReviews, openQuestions, answeredQuestions, averageRating: rating._avg.rating, generatedAt };
+      }
+      case 'nexa-rewards-referrals': {
+        const [program, entries, points] = await Promise.all([
+          this.prisma.rewardProgram.findUnique({ where: { id: 'default' } }),
+          this.prisma.rewardLedgerEntry.count(),
+          this.prisma.rewardLedgerEntry.aggregate({ _sum: { pointsDelta: true } }),
+        ]);
+        return { programActive: Boolean(program?.isActive), ledgerEntries: entries, netPointsIssued: points._sum.pointsDelta ?? 0, generatedAt };
+      }
+      case 'nexa-customer-support': {
+        const [open, inProgress, resolved, total] = await Promise.all([
+          this.prisma.supportTicket.count({ where: { status: 'OPEN' } }),
+          this.prisma.supportTicket.count({ where: { status: 'IN_PROGRESS' } }),
+          this.prisma.supportTicket.count({ where: { status: 'RESOLVED' } }),
+          this.prisma.supportTicket.count(),
+        ]);
+        return { open, inProgress, resolved, total, generatedAt };
+      }
+      case 'nexa-notifications': {
+        const [total, unread] = await Promise.all([
+          this.prisma.notification.count(),
+          this.prisma.notification.count({ where: { readAt: null } }),
+        ]);
+        return { total, unread, generatedAt };
+      }
+      case 'nexa-business-intelligence': {
+        const [products, customers, vendors, paidOrders, grossSales] = await Promise.all([
+          this.prisma.product.count({ where: { status: 'ACTIVE' } }),
+          this.prisma.user.count({ where: { role: 'CUSTOMER', isActive: true } }),
+          this.prisma.vendor.count({ where: { status: 'APPROVED' } }),
+          this.prisma.order.count({ where: { payment: { is: { status: 'SUCCESS' } } } }),
+          this.prisma.order.aggregate({ where: { payment: { is: { status: 'SUCCESS' } } }, _sum: { total: true } }),
+        ]);
+        return { activeProducts: products, activeCustomers: customers, approvedVendors: vendors, successfulOrders: paidOrders, grossSales: grossSales._sum.total?.toString() ?? '0', generatedAt };
+      }
+      case 'nexa-cart-recovery': {
+        const cutoff = new Date(Date.now() - 60 * 60 * 1000);
+        const [totalCarts, staleCarts] = await Promise.all([
+          this.prisma.cart.count({ where: { items: { some: {} } } }),
+          this.prisma.cart.count({ where: { updatedAt: { lt: cutoff }, items: { some: {} } } }),
+        ]);
+        return { cartsWithItems: totalCarts, staleCartCandidates: staleCarts, inactivityWindowMinutes: 60, messagesSent: 0, generatedAt };
+      }
+      case 'nexa-order-automation': {
+        const [orders, vendorOrders] = await Promise.all([
+          this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.vendorOrder.groupBy({ by: ['status'], _count: { _all: true } }),
+        ]);
+        return { ordersByStatus: orders, vendorOrdersByStatus: vendorOrders, generatedAt };
+      }
+      case 'nexa-returns-refunds': {
+        const requests = await this.prisma.returnRequest.groupBy({ by: ['status'], _count: { _all: true } });
+        return { requestsByStatus: requests, generatedAt };
+      }
+      case 'nexa-vendor-intelligence': {
+        const [approvedVendors, pendingVendors, activeProducts, vendorOrders] = await Promise.all([
+          this.prisma.vendor.count({ where: { status: 'APPROVED' } }),
+          this.prisma.vendor.count({ where: { status: 'PENDING' } }),
+          this.prisma.product.count({ where: { status: 'ACTIVE', vendor: { status: 'APPROVED' } } }),
+          this.prisma.vendorOrder.groupBy({ by: ['status'], _count: { _all: true } }),
+        ]);
+        return { approvedVendors, pendingVendors, activeProducts, vendorOrdersByStatus: vendorOrders, generatedAt };
+      }
+      default:
+        throw new NotFoundException('No core overview is registered for this plugin.');
+    }
   }
 
   private async lowStock(input: PluginInput) {
