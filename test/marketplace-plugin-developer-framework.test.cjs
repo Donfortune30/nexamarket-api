@@ -83,6 +83,8 @@ test('Printful adapter is compiled, configured and exposes bounded catalogue dis
 
 test('Printful adapter exposes bounded discovery of products already synced to the merchant store', () => {
   const printful = fs.readFileSync(path.join(root, 'src/marketplace-plugins/printful-supplier.service.ts'), 'utf8');
+  assert.match(printful, /storeProductsEndpointAvailable/);
+  assert.match(printful, /store\/products\?offset=0&limit=1&status=all/);
   assert.match(printful, /async storeProducts\(/);
   assert.match(printful, /store\/products\?/);
   assert.match(printful, /async storeProduct\(/);
