@@ -67,15 +67,15 @@ test('plugin approvals and runtime are bound to compiled, reviewed adapter regis
 
 test('Printful adapter is compiled, configured and exposes bounded catalogue discovery actions', () => {
   const printful = fs.readFileSync(path.join(root, 'src/marketplace-plugins/printful-supplier.service.ts'), 'utf8');
-  assert.match(adapterRegistry, /suppliers\\.printful/);
-  assert.match(adapterRegistry, /pluginSlug: 'printful'/);
+  assert.ok(adapterRegistry.includes('suppliers.printful'));
+  assert.ok(adapterRegistry.includes("pluginSlug: 'printful'"));
   assert.match(service, /slug:'printful'.*adapterReady:true/);
   assert.match(runtimeService, /case 'printful'/);
   assert.match(runtimeService, /action==='stores'/);
   assert.match(runtimeService, /action==='products'/);
   assert.match(runtimeService, /action==='product'/);
-  assert.match(printful, /https:\\/\\/api\\.printful\\.com/);
-  assert.match(printful, /AbortSignal\\.timeout/);
-  assert.match(printful, /429/);
+  assert.ok(printful.includes('https://api.printful.com'));
+  assert.ok(printful.includes('AbortSignal.timeout'));
+  assert.ok(printful.includes('429'));
   assert.ok(printful.includes("Authorization: 'Bearer '"));
 });
