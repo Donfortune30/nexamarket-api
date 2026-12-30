@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { MarketplacePluginStatus } from '@prisma/client';
+import { MarketplacePluginStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CjSupplierService } from '../product-imports/cj-supplier.service';
 import { ProductImportsService } from '../product-imports/product-imports.service';
@@ -98,6 +98,19 @@ export class MarketplacePluginRuntimeService {
         case 'nexa-store-designer':
           if (action === 'preview') return this.storeDesignerPreview();
           break;
+        case 'nexa-tax-invoicing':
+          if (action === 'overview') return { totalRules: await this.prisma.taxRule.count(), activeRules: await this.prisma.taxRule.count({ where: { isActive: true } }) };
+          if (action === 'list-rules') return this.prisma.taxRule.findMany({ orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }] });
+          if (action === 'save-rule') {
+            const name = String(input.name ?? '').trim();
+            const country = String(input.country ?? '').trim();
+            const rate = Number(input.ratePercent);
+            if (name.length < 2 || !country || !Number.isFinite(rate) || rate < 0 || rate > 100) throw new BadRequestException('Provide a rule name, country and a tax rate from 0 to 100.');
+            const data = { name: name.slice(0,120), country: country.slice(0,80), state: input.state ? String(input.state).trim().slice(0,100) : null, ratePercent: new Prisma.Decimal(rate), appliesToShipping: input.appliesToShipping === true, isActive: input.isActive === true, priority: Math.max(0, Math.min(1000, Math.trunc(Number(input.priority ?? 0)))) };
+            return input.id ? this.prisma.taxRule.update({ where: { id: String(input.id) }, data }) : this.prisma.taxRule.create({ data });
+          }
+          if (action === 'delete-rule') return this.prisma.taxRule.delete({ where: { id: String(input.id ?? '') } });
+          break;
         case 'nexa-content-manager':
           if (action === 'list-pages') return this.contentPages.list();
           if (action === 'create-page' || action === 'update-page') return this.contentPages.save(input as any, actorId);
@@ -186,6 +199,7 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-store-designer' && action === 'preview') return 'storefront.design';
     if (slug === 'nexa-audit-compliance' && action === 'overview') return 'audit.read';
     if (slug === 'nexa-fraud-protection' && action === 'scan') return 'fraud.detect';
+    if (slug === 'nexa-tax-invoicing' && ['overview','list-rules','save-rule','delete-rule'].includes(action)) return 'tax.manage';
     if (slug === 'nexa-content-manager' && ['list-pages', 'create-page', 'update-page', 'publish-page', 'archive-page'].includes(action)) return 'content.manage';
     if (slug === 'nexa-seo-manager' && action === 'audit') return 'seo.manage';
     if (slug === 'nexa-marketing-automation' && action === 'overview') return 'marketing.segment';
