@@ -7,7 +7,6 @@ const root = path.join(__dirname, '..');
 const catalog = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-ecosystem.catalog.ts'), 'utf8');
 const service = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.service.ts'), 'utf8');
 const runtime = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugin-runtime.service.ts'), 'utf8');
-const webApp = fs.readFileSync(path.join(root, '..', 'nexamarket-web', 'admin-console', 'app.js'), 'utf8');
 
 test('first-party storefront and admin ecosystem declares all 16 requested modules', () => {
   const slugs = [
