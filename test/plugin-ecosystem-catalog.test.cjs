@@ -20,9 +20,13 @@ test('first-party storefront and admin ecosystem declares all 16 requested modul
   assert.match(service, /PLUGIN_SURFACES/);
 });
 
-test('all 16 requested ecosystem modules are backed by reviewed adapters before activation', () => {
-  assert.doesNotMatch(catalog, /implementationStatus: 'PLANNED'/);
-  assert.match(catalog, /adapterReady: true/);
+test('planned ecosystem modules remain non-runnable until reviewed adapters exist', () => {
+  const planned = catalog.split('\n').filter(line => line.includes("implementationStatus: 'PLANNED'"));
+  assert.ok(planned.length >= 1);
+  for (const line of planned) {
+    assert.match(line, /adapterReady: false/);
+    assert.match(line, /actions: \[\]/);
+  }
   assert.match(service, /manifest\.adapterReady/);
   assert.match(runtime, /getRegisteredPluginAdapterBySlug/);
 });
@@ -88,4 +92,21 @@ test('every first-party module marked adapter-ready has a compiled adapter regis
     assert.ok(slug, 'catalogue entry must have a slug');
     assert.ok(registry.includes("pluginSlug: '"+slug+"'"), 'missing compiled adapter for '+slug);
   }
+});
+
+test('all eight specialist modules are catalogued with safe reviewed adapters or explicit planned status', () => {
+  const slugs = [
+    'nexa-shipping-hub','nexa-tax-invoicing','nexa-payment-reconciliation','nexa-supplier-hub',
+    'nexa-api-gateway','nexa-store-designer','nexa-content-manager','nexa-audit-compliance'
+  ];
+  for (const slug of slugs) assert.ok(catalog.includes("slug: '"+slug+"'"), 'missing '+slug);
+  const registry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
+  for (const slug of ['nexa-shipping-hub','nexa-payment-reconciliation','nexa-supplier-hub','nexa-store-designer','nexa-audit-compliance']) {
+    assert.ok(registry.includes("pluginSlug: '"+slug+"'"), 'missing reviewed adapter for '+slug);
+  }
+  assert.match(runtime, /shippingRate\.count/);
+  assert.match(runtime, /successfulPaymentAmount/);
+  assert.match(runtime, /activeImportSources/);
+  assert.match(runtime, /authenticationEvents/);
+  assert.match(runtime, /storeDesignerPreview/);
 });

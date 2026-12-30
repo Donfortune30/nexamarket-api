@@ -30,17 +30,26 @@ A plugin may target one or both surfaces. The API remains the authority for perm
 | Nexa SEO Manager | Storefront + Admin | Metadata, structured data, canonical URLs, sitemap and indexing |
 | Nexa Marketing Automation | Admin | Segments, campaign scheduling, coupon journeys and attribution |
 
+| Nexa Shipping Hub | Storefront + Admin | Delivery-rate and fulfilment visibility |
+| Nexa Tax & Invoicing | Storefront + Admin | Tax rules, invoice numbering and downloadable invoices (planned) |
+| Nexa Payment Reconciliation | Admin | Payment, attempt and refund reconciliation |
+| Nexa Supplier Hub | Admin | Supplier sources, import review queues and supplier connections |
+| Nexa API Gateway | Admin | Scoped API credentials, webhooks and usage controls (planned) |
+| Nexa Store Designer | Storefront + Admin | Store identity preview and future layout controls |
+| Nexa Content Manager | Storefront + Admin | Landing pages, FAQs and announcements (planned) |
+| Nexa Audit & Compliance | Admin | Plugin execution, developer review and authentication audit summaries |
+
 ## Existing capabilities to reuse
 
 The platform already contains product reviews and Q&A, wishlists, price-drop and back-in-stock alerts, rewards, returns, coupons, scheduled promotions, product import review, notifications, support tickets, shipping integrations and seller tools. The expansion must connect and improve those systems rather than introduce competing tables or duplicate customer workflows.
 
 ## Current implementation baseline
 
-The initial expansion PR wires reviewed Admin Plugin Manager actions to existing services for Smart Search previews, merchandising recommendations, wishlist/price/restock-alert counts, review and Q&A moderation counts, flash-sale previews, rewards ledger summaries, support queues, notification queues, marketplace analytics, stale-cart detection, order/fulfilment status, returns queues and vendor performance snapshots.
+The first expansion PR wires reviewed Admin Plugin Manager actions to existing services for Smart Search previews, merchandising recommendations, wishlist/price/restock-alert counts, review and Q&A moderation counts, flash-sale previews, rewards ledger summaries, support queues, notification queues, marketplace analytics, stale-cart detection, order/fulfilment status, returns queues and vendor performance snapshots.
 
 These are read-only or preview actions; they do not send campaigns, issue refunds, block payments, alter orders or publish products. Existing customer storefront routes remain the source of truth for their current features.
 
-Fraud Protection now exposes repeated failed-payment signals for manual review only; it does not block payments. SEO Manager audits active product metadata gaps without changing product content. Marketing Automation reports coupons, flash sales and consented newsletter audience counts but does not send campaigns. Their deeper automated workflows remain future work. A public storefront plugin registry and per-feature storefront activation wiring are a subsequent implementation step.
+Fraud Protection now exposes repeated failed-payment signals for manual review only; it does not block payments. SEO Manager audits active product metadata gaps without changing product content. Marketing Automation reports coupons, flash sales and consented newsletter audience counts but does not send campaigns. Their deeper automated workflows remain future work. A public storefront plugin registry and per-feature storefront activation wiring are a subsequent implementation step. The additional specialist suite reuses existing shipping, payments, supplier, store-settings and audit records where available; tax/invoicing, API credential/webhook lifecycle and editorial content management remain planned until their underlying data models and workflows are implemented.
 
 ## Delivery and activation policy
 
