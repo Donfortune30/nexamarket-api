@@ -1,10 +1,10 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, TooManyRequestsException, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, TooManyRequestsException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { createHash, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const NEXA_API_SCOPES = 'nexa_api_scopes';
-export const RequireNexaApiScopes = (...scopes: string[]) => Reflector.createDecorator<string[]>({ key: NEXA_API_SCOPES }) (scopes);
+export const RequireNexaApiScopes = (...scopes: string[]) => SetMetadata(NEXA_API_SCOPES, scopes);
 
 @Injectable()
 export class NexaApiKeyGuard implements CanActivate {
