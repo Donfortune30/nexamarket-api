@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StoreContentStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -30,6 +30,7 @@ export class StoreContentService {
     slug: string; title: string; body: string; summary?: string;
     seoTitle?: string; seoDescription?: string;
   }, actorId?: string) {
+    this.validatePageInput(input, true);
     try {
       return await this.prisma.storeContentPage.create({
         data: { ...input, createdById: actorId, updatedById: actorId },
@@ -46,6 +47,8 @@ export class StoreContentService {
     slug?: string; title?: string; body?: string; summary?: string | null;
     seoTitle?: string | null; seoDescription?: string | null;
   }, actorId?: string) {
+    if (!id?.trim()) throw new BadRequestException('A page ID is required.');
+    this.validatePageInput(input, false);
     const page = await this.prisma.storeContentPage.findUnique({ where: { id }, select: { id: true } });
     if (!page) throw new NotFoundException('Content page not found.');
     try {
@@ -77,6 +80,31 @@ export class StoreContentService {
       where: { id },
       data: { status: StoreContentStatus.ARCHIVED },
     });
+  }
+
+  private validatePageInput(input: Record<string, unknown>, creating: boolean) {
+    if (creating || input.slug !== undefined) {
+      if (typeof input.slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug) || input.slug.length > 120) {
+        throw new BadRequestException('Slug must use lowercase letters, numbers and hyphens.');
+      }
+    }
+    if (creating || input.title !== undefined) {
+      if (typeof input.title !== 'string' || input.title.trim().length < 2 || input.title.length > 180) {
+        throw new BadRequestException('Title must be between 2 and 180 characters.');
+      }
+    }
+    if (creating || input.body !== undefined) {
+      if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > 40000) {
+        throw new BadRequestException('Page body must contain text and be no longer than 40,000 characters.');
+      }
+    }
+    for (const key of ['summary', 'seoTitle', 'seoDescription']) {
+      const value = input[key];
+      const max = key === 'seoDescription' || key === 'summary' ? 320 : 180;
+      if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > max)) {
+        throw new BadRequestException(`${key} is invalid or too long.`);
+      }
+    }
   }
 
   async getPublished(slug: string) {
