@@ -108,7 +108,7 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'cj-dropshipping' && ['status', 'search'].includes(action)) return 'supplier.search';
     if (slug === 'cj-dropshipping' && action === 'import') return 'supplier.product_import';
     if (slug === 'printify' && ['shops', 'blueprints', 'providers', 'variants'].includes(action)) return 'supplier.catalogue';
-    if (slug === 'printful' && ['stores'].includes(action)) return 'supplier.catalogue';
+    if (slug === 'printful' && ['stores','store-products','store-product'].includes(action)) return 'supplier.catalogue';
     if (slug === 'printful' && ['products','product'].includes(action)) return 'supplier.search';
     return null;
   }
