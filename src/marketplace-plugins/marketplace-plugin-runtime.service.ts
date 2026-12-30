@@ -236,8 +236,8 @@ export class MarketplacePluginRuntimeService {
           this.prisma.product.count({ where: { status: 'ACTIVE' } }),
           this.prisma.user.count({ where: { role: 'CUSTOMER', isActive: true } }),
           this.prisma.vendor.count({ where: { status: 'APPROVED' } }),
-          this.prisma.order.count({ where: { payment: { is: { status: 'SUCCESS' } } } }),
-          this.prisma.order.aggregate({ where: { payment: { is: { status: 'SUCCESS' } } }, _sum: { total: true } }),
+          this.prisma.order.count({ where: { status: { notIn: ['CANCELLED', 'REFUNDED'] }, payment: { is: { status: 'SUCCESS' } } } }),
+          this.prisma.order.aggregate({ where: { status: { notIn: ['CANCELLED', 'REFUNDED'] }, payment: { is: { status: 'SUCCESS' } } }, _sum: { total: true } }),
         ]);
         return { activeProducts: products, activeCustomers: customers, approvedVendors: vendors, successfulOrders: paidOrders, grossSales: grossSales._sum.total?.toString() ?? '0', generatedAt };
       }
@@ -257,8 +257,11 @@ export class MarketplacePluginRuntimeService {
         return { ordersByStatus: orders, vendorOrdersByStatus: vendorOrders, generatedAt };
       }
       case 'nexa-returns-refunds': {
-        const requests = await this.prisma.returnRequest.groupBy({ by: ['status'], _count: { _all: true } });
-        return { requestsByStatus: requests, generatedAt };
+        const [requests, refunds] = await Promise.all([
+          this.prisma.returnRequest.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.refundRequest.groupBy({ by: ['status'], _count: { _all: true } }),
+        ]);
+        return { requestsByStatus: requests, refundsByStatus: refunds, generatedAt };
       }
       case 'nexa-vendor-intelligence': {
         const [approvedVendors, pendingVendors, activeProducts, vendorOrders] = await Promise.all([
