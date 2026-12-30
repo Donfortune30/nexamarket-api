@@ -10,5 +10,6 @@ import { PriceDropAlertsModule } from '../price-drop-alerts/price-drop-alerts.mo
   imports: [PriceDropAlertsModule],
   controllers: [ProductsController, VendorProductsController, CategoriesController],
   providers: [ProductsService, CategoriesService],
+  exports: [ProductsService],
 })
 export class ProductsModule {}
