@@ -12,6 +12,17 @@ export interface RegisteredPluginAdapter {
  */
 export const REGISTERED_PLUGIN_ADAPTERS: readonly RegisteredPluginAdapter[] = Object.freeze([
   { reference: 'native.nexa-smart-search', pluginSlug: 'nexa-smart-search', kind: 'NATIVE', capabilities: ['search.read'] },
+  { reference: 'native.nexa-wishlist-alerts', pluginSlug: 'nexa-wishlist-alerts', kind: 'NATIVE', capabilities: ['wishlist.read'] },
+  { reference: 'native.nexa-reviews-trust', pluginSlug: 'nexa-reviews-trust', kind: 'NATIVE', capabilities: ['reviews.read'] },
+  { reference: 'native.nexa-sales-booster', pluginSlug: 'nexa-sales-booster', kind: 'NATIVE', capabilities: ['promotions.read'] },
+  { reference: 'native.nexa-rewards-referrals', pluginSlug: 'nexa-rewards-referrals', kind: 'NATIVE', capabilities: ['loyalty.read'] },
+  { reference: 'native.nexa-customer-support', pluginSlug: 'nexa-customer-support', kind: 'NATIVE', capabilities: ['support.read'] },
+  { reference: 'native.nexa-notifications', pluginSlug: 'nexa-notifications', kind: 'NATIVE', capabilities: ['notifications.read'] },
+  { reference: 'native.nexa-business-intelligence', pluginSlug: 'nexa-business-intelligence', kind: 'NATIVE', capabilities: ['analytics.read'] },
+  { reference: 'native.nexa-cart-recovery', pluginSlug: 'nexa-cart-recovery', kind: 'NATIVE', capabilities: ['cart.read'] },
+  { reference: 'native.nexa-order-automation', pluginSlug: 'nexa-order-automation', kind: 'NATIVE', capabilities: ['orders.read'] },
+  { reference: 'native.nexa-returns-refunds', pluginSlug: 'nexa-returns-refunds', kind: 'NATIVE', capabilities: ['returns.read'] },
+  { reference: 'native.nexa-vendor-intelligence', pluginSlug: 'nexa-vendor-intelligence', kind: 'NATIVE', capabilities: ['vendor.analytics'] },
   { reference: 'native.nexa-recommendations', pluginSlug: 'nexa-recommendations', kind: 'NATIVE', capabilities: ['recommendations.read'] },
   { reference: 'native.nexa-smart-promotions', pluginSlug: 'nexa-smart-promotions', kind: 'NATIVE', capabilities: ['promotions.schedule'] },
   { reference: 'native.nexa-inventory-automation', pluginSlug: 'nexa-inventory-automation', kind: 'NATIVE', capabilities: ['inventory.alerts'] },
