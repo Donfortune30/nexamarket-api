@@ -146,7 +146,77 @@ export class ProductsService {
       }),
       this.prisma.product.count({ where }),
     ]);
-    return { items, page, limit, total, pages: Math.ceil(total / limit) };
+    if (items.length > 0 || !term || term.length < 3) {
+      return { items, page, limit, total, pages: Math.ceil(total / limit), searchMode: 'EXACT' };
+    }
+
+    // Typo-tolerant fallback: only runs when the exact database search has no
+    // matches. The bounded candidate scan keeps normal catalogue requests fast.
+    const fallbackWhere = { ...where };
+    delete fallbackWhere.OR;
+    const candidates = await this.prisma.product.findMany({
+      where: fallbackWhere,
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        vendor: { select: { name: true } },
+        category: { select: { name: true } },
+      },
+    });
+    const queryTokens = this.searchTokens(term);
+    const ranked = candidates
+      .map(candidate => {
+        const nameScore = this.searchSimilarity(term, candidate.name);
+        const vendorScore = this.searchSimilarity(term, candidate.vendor?.name ?? '');
+        const categoryScore = this.searchSimilarity(term, candidate.category?.name ?? '');
+        const descriptionScore = Math.min(0.45, this.searchSimilarity(term, candidate.description ?? '') * 0.45);
+        const tokenScore = queryTokens.length
+          ? queryTokens.reduce((score, token) => score + (this.searchTokens(candidate.name).some(value => value.startsWith(token) || token.startsWith(value)) ? 1 : 0), 0) / queryTokens.length
+          : 0;
+        return { id: candidate.id, score: Math.max(nameScore, vendorScore * 0.8, categoryScore * 0.7, descriptionScore, tokenScore * 0.65) };
+      })
+      .filter(candidate => candidate.score >= 0.22)
+      .sort((a, b) => b.score - a.score);
+    const fuzzyTotal = ranked.length;
+    const pageIds = ranked.slice(skip, skip + limit).map(candidate => candidate.id);
+    if (!pageIds.length) {
+      return { items: [], page, limit, total: 0, pages: 0, searchMode: 'FUZZY_FALLBACK' };
+    }
+    const fuzzyItems = await this.prisma.product.findMany({
+      where: { ...fallbackWhere, id: { in: pageIds } },
+      include: productRelations,
+    });
+    const byId = new Map(fuzzyItems.map(item => [item.id, item]));
+    return {
+      items: pageIds.flatMap(id => byId.has(id) ? [byId.get(id)] : []),
+      page,
+      limit,
+      total: fuzzyTotal,
+      pages: Math.ceil(fuzzyTotal / limit),
+      searchMode: 'FUZZY_FALLBACK',
+    };
+  }
+
+  private searchTokens(value: string): string[] {
+    return value.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
+  }
+
+  private searchSimilarity(left: string, right: string): number {
+    const trigrams = (value: string) => {
+      const normalized = `  ${value.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()}  `;
+      const grams = new Set<string>();
+      for (let index = 0; index <= normalized.length - 3; index += 1) grams.add(normalized.slice(index, index + 3));
+      return grams;
+    };
+    const a = trigrams(left);
+    const b = trigrams(right);
+    if (!a.size || !b.size) return 0;
+    let intersection = 0;
+    for (const gram of a) if (b.has(gram)) intersection += 1;
+    return intersection / (a.size + b.size - intersection);
   }
 
   async getPublicById(id: string) {
