@@ -36,7 +36,7 @@ A plugin may target one or both surfaces. The API remains the authority for perm
 | Nexa Supplier Hub | Admin | Supplier sources, import review queues and supplier connections |
 | Nexa API Gateway | Admin | Scoped API credentials, webhooks and usage controls (planned) |
 | Nexa Store Designer | Storefront + Admin | Store identity preview and future layout controls |
-| Nexa Content Manager | Storefront + Admin | Landing pages, FAQs and announcements (planned) |
+| Nexa Content Manager | Storefront + Admin | Draft, edit, publish and archive storefront pages, FAQs and announcements |
 | Nexa Audit & Compliance | Admin | Plugin execution, developer review and authentication audit summaries |
 
 ## Existing capabilities to reuse

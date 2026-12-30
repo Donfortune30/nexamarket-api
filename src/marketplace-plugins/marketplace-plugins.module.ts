@@ -7,7 +7,8 @@ import { ProductImportsModule } from '../product-imports/product-imports.module'
 import { ScheduledPromotionsModule } from '../scheduled-promotions/scheduled-promotions.module';
 import { MerchandisingModule } from '../merchandising/merchandising.module';
 import { ProductsModule } from '../products/products.module';
+import { StoreContentModule } from '../content-manager/store-content.module';
 import { PrintifySupplierService } from './printify-supplier.service';
 import { PrintfulSupplierService } from './printful-supplier.service';
-@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService]})
+@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule,StoreContentModule],controllers:[MarketplacePluginsController,StorefrontPluginsController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService]})
 export class MarketplacePluginsModule {}
