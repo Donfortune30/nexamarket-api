@@ -9,6 +9,7 @@ import { ProductsService } from '../products/products.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
 import { PrintfulSupplierService } from './printful-supplier.service';
+import { StoreContentPagesService } from './store-content-pages.service';
 import { getRegisteredPluginAdapterBySlug } from './plugin-adapter.registry';
 
 type PluginInput = Record<string, unknown>;
@@ -25,6 +26,7 @@ export class MarketplacePluginRuntimeService {
     private readonly printify: PrintifySupplierService,
     private readonly printful: PrintfulSupplierService,
     private readonly productImports: ProductImportsService,
+    private readonly contentPages: StoreContentPagesService,
   ) {}
 
   async health(slug: string) {
@@ -95,6 +97,12 @@ export class MarketplacePluginRuntimeService {
           break;
         case 'nexa-store-designer':
           if (action === 'preview') return this.storeDesignerPreview();
+          break;
+        case 'nexa-content-manager':
+          if (action === 'list-pages') return this.contentPages.list();
+          if (action === 'create-page' || action === 'update-page') return this.contentPages.save(input as any, actorId);
+          if (action === 'publish-page') return this.contentPages.publish(String(input.id ?? ''), actorId);
+          if (action === 'archive-page') return this.contentPages.archive(String(input.id ?? ''), actorId);
           break;
         case 'nexa-fraud-protection':
           if (action === 'scan') return this.fraudRiskScan();
@@ -178,6 +186,7 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-store-designer' && action === 'preview') return 'storefront.design';
     if (slug === 'nexa-audit-compliance' && action === 'overview') return 'audit.read';
     if (slug === 'nexa-fraud-protection' && action === 'scan') return 'fraud.detect';
+    if (slug === 'nexa-content-manager' && ['list-pages', 'create-page', 'update-page', 'publish-page', 'archive-page'].includes(action)) return 'content.manage';
     if (slug === 'nexa-seo-manager' && action === 'audit') return 'seo.manage';
     if (slug === 'nexa-marketing-automation' && action === 'overview') return 'marketing.segment';
     if (slug === 'nexa-rewards-referrals' && action === 'overview') return 'loyalty.read';

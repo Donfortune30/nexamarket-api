@@ -9,5 +9,8 @@ import { MerchandisingModule } from '../merchandising/merchandising.module';
 import { ProductsModule } from '../products/products.module';
 import { PrintifySupplierService } from './printify-supplier.service';
 import { PrintfulSupplierService } from './printful-supplier.service';
-@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService]})
+import { StoreContentPagesService } from './store-content-pages.service';
+import { PublicContentPagesController } from './public-content-pages.controller';
+import { AdminContentPagesController } from './admin-content-pages.controller';
+@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController,PublicContentPagesController,AdminContentPagesController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService,StoreContentPagesService]})
 export class MarketplacePluginsModule {}
