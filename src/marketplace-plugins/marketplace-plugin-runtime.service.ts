@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CjSupplierService } from '../product-imports/cj-supplier.service';
 import { ProductImportsService } from '../product-imports/product-imports.service';
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
+import { MerchandisingService } from '../merchandising/merchandising.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
 import { PrintfulSupplierService } from './printful-supplier.service';
@@ -17,6 +18,7 @@ export class MarketplacePluginRuntimeService {
     private readonly prisma: PrismaService,
     private readonly cj: CjSupplierService,
     private readonly promotions: ScheduledPromotionsService,
+    private readonly merchandising: MerchandisingService,
     private readonly registry: MarketplacePluginsService,
     private readonly printify: PrintifySupplierService,
     private readonly printful: PrintfulSupplierService,
@@ -44,6 +46,9 @@ export class MarketplacePluginRuntimeService {
     try {
       const config = ['printify','printful'].includes(slug) ? await this.registry.runtimeConfig(slug) : {};
       switch (slug) {
+        case 'nexa-recommendations':
+          if (action === 'preview') return { featured: await this.merchandising.listFeatured(), flashSales: await this.merchandising.listFlashSalesPublic(), generatedAt: new Date().toISOString() };
+          break;
         case 'nexa-smart-promotions':
           if (action === 'process-due') return this.promotions.processDuePromotions();
           break;
@@ -110,6 +115,7 @@ export class MarketplacePluginRuntimeService {
   }
 
   private requiredCapability(slug: string, action: string): string | null {
+    if (slug === 'nexa-recommendations' && action === 'preview') return 'recommendations.read';
     if (slug === 'nexa-smart-promotions' && action === 'process-due') return 'promotions.schedule';
     if (slug === 'nexa-inventory-automation' && action === 'low-stock') return 'inventory.alerts';
     if (slug === 'nexa-seller-tools' && action === 'overview') return 'seller.insights';
