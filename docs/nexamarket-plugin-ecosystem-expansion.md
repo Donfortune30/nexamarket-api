@@ -34,6 +34,14 @@ A plugin may target one or both surfaces. The API remains the authority for perm
 
 The platform already contains product reviews and Q&A, wishlists, price-drop and back-in-stock alerts, rewards, returns, coupons, scheduled promotions, product import review, notifications, support tickets, shipping integrations and seller tools. The expansion must connect and improve those systems rather than introduce competing tables or duplicate customer workflows.
 
+## Current implementation baseline
+
+The initial expansion PR wires reviewed Admin Plugin Manager actions to existing services for Smart Search previews, merchandising recommendations, wishlist/price/restock-alert counts, review and Q&A moderation counts, flash-sale previews, rewards ledger summaries, support queues, notification queues, marketplace analytics, stale-cart detection, order/fulfilment status, returns queues and vendor performance snapshots.
+
+These are read-only or preview actions; they do not send campaigns, issue refunds, block payments, alter orders or publish products. Existing customer storefront routes remain the source of truth for their current features.
+
+Fraud Protection and SEO Manager remain planned adapters. Marketing Automation reuses existing promotions/coupons/newsletter foundations but still needs its own consent-aware campaign orchestration. A public storefront plugin registry and per-feature storefront activation wiring are a subsequent implementation step.
+
 ## Delivery and activation policy
 
 The initial catalogue records all 16 first-party modules and their intended surfaces. New entries are marked `PLANNED`, have no runtime actions and cannot be enabled until a reviewed adapter, authorization mapping, tests and any required UI are shipped. Catalogue visibility is not a claim that a feature is implemented.
