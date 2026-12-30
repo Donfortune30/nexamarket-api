@@ -29,11 +29,14 @@ export class PrintfulSupplierService {
   }
 
   async health(token: string, storeId?: string) {
-    const stores = await this.request<Array<{ id: number; type?: string; name?: string }>>('stores', token, storeId);
+    // Validate using the store-products scope so single-store private tokens work
+    // without requiring the separate account-level stores_list permission.
+    const products = await this.request<Array<unknown>>('store/products?offset=0&limit=1&status=all', token, storeId);
     return {
       ready: true,
       provider: 'Printful',
-      storeCount: Array.isArray(stores) ? stores.length : 0,
+      storeProductsEndpointAvailable: true,
+      sampleCount: Array.isArray(products) ? products.length : 0,
       checkedAt: new Date().toISOString(),
     };
   }
