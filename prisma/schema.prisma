@@ -1387,3 +1387,34 @@ model TaxRule {
   updatedAt          DateTime @updatedAt
   @@index([country, state, isActive, priority])
 }
+
+model ApiGatewayKey {
+  id                 String   @id @default(cuid())
+  name               String   @db.VarChar(100)
+  keyPrefix          String   @unique @db.VarChar(24)
+  keyHash            String   @unique @db.VarChar(64)
+  scopes             String[] @default([])
+  rateLimitPerMinute Int      @default(60)
+  monthlyQuota       Int?
+  usageCount         Int      @default(0)
+  lastUsedAt         DateTime?
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  createdById        String   @db.VarChar(100)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@index([revokedAt, expiresAt])
+  @@index([createdById, createdAt])
+}
+
+model ApiGatewayWebhook {
+  id          String   @id @default(cuid())
+  name        String   @db.VarChar(100)
+  targetUrl   String   @db.VarChar(500)
+  events      String[] @default([])
+  isActive    Boolean  @default(true)
+  createdById String   @db.VarChar(100)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([isActive, createdAt])
+}
