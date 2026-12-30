@@ -891,6 +891,24 @@ export class OrdersService {
           }
         }
 
+        const destinationCountry = String(shippingAddress.country ?? '').trim();
+        const destinationState = normalizeShippingState(destinationCountry, shippingAddress.state);
+        const taxRules = await tx.taxRule.findMany({
+          where: { isActive: true, country: { equals: destinationCountry, mode: 'insensitive' } },
+          orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+        });
+        const applicableRule = taxRules.find(rule => !rule.state) ??
+          taxRules.find(rule => !!rule.state && rule.state.toLowerCase() === String(destinationState ?? '').toLowerCase());
+        const taxableBase = subtotal.sub(rewardDiscount).sub(couponDiscount);
+        const taxBase = taxableBase.add(applicableRule?.appliesToShipping ? shippingRate.fee : 0);
+        const taxAmount = applicableRule
+          ? taxBase.mul(applicableRule.ratePercent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+          : new Prisma.Decimal(0);
+        const orderTotal = subtotal.add(shippingRate.fee).add(taxAmount).sub(rewardDiscount).sub(couponDiscount);
+        if (paymentMethod === PaymentMethod.PAYSTACK && orderTotal.lt(100)) {
+          throw new BadRequestException('The total payable amount is below Paystack minimum. Choose another payment method.');
+        }
+
         const order = await tx.order.create({
           data: {
             orderNumber: `NXM-${Date.now()}-${randomBytes(3).toString('hex').toUpperCase()}`,
@@ -899,12 +917,14 @@ export class OrdersService {
             paymentMethod,
             subtotal,
             deliveryFee: shippingRate.fee,
+            taxAmount,
+            taxBreakdown: (applicableRule ? [{ ruleId: applicableRule.id, name: applicableRule.name, ratePercent: applicableRule.ratePercent.toString(), amount: taxAmount.toString(), appliesToShipping: applicableRule.appliesToShipping }] : []) as Prisma.InputJsonValue,
             rewardDiscount,
             couponId: reservedCoupon?.id ?? null,
             couponCode: reservedCoupon?.code ?? null,
             couponDiscount,
             pointsRedeemed,
-            total: subtotal.add(shippingRate.fee).sub(rewardDiscount).sub(couponDiscount),
+            total: orderTotal,
             currency: 'NGN',
             shippingAddress: shippingAddress as Prisma.InputJsonValue,
             idempotencyKey: scopedKey,
@@ -917,7 +937,7 @@ export class OrdersService {
             orderId: order.id,
             provider: paymentMethod,
             status: PaymentStatus.PENDING,
-            amount: subtotal.add(shippingRate.fee).sub(rewardDiscount).sub(couponDiscount),
+            amount: orderTotal,
             currency: 'NGN',
             idempotencyKey: `checkout:${scopedKey}`,
           },
@@ -1569,5 +1589,34 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Order not found.');
     return order;
+  }
+
+  async getCustomerInvoice(customerId: string, orderId: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, customerId },
+      include: orderInclude,
+    });
+    if (!order) throw new NotFoundException('Invoice not found.');
+    return {
+      invoiceNumber: order.orderNumber,
+      issuedAt: order.createdAt,
+      orderNumber: order.orderNumber,
+      status: order.status,
+      currency: order.currency,
+      items: order.items.map(item => ({
+        product: item.product.name,
+        vendor: item.vendor.name,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice.toString(),
+        lineTotal: item.lineTotal.toString(),
+      })),
+      subtotal: order.subtotal.toString(),
+      deliveryFee: order.deliveryFee.toString(),
+      taxAmount: order.taxAmount.toString(),
+      taxBreakdown: order.taxBreakdown,
+      couponDiscount: order.couponDiscount.toString(),
+      rewardDiscount: order.rewardDiscount.toString(),
+      total: order.total.toString(),
+    };
   }
 }
