@@ -77,5 +77,5 @@ test('Printful adapter is compiled, configured and exposes bounded catalogue dis
   assert.match(printful, /https:\\/\\/api\\.printful\\.com/);
   assert.match(printful, /AbortSignal\\.timeout/);
   assert.match(printful, /429/);
-  assert.match(printful, /Authorization: 'Bearer '/);
+  assert.ok(printful.includes("Authorization: 'Bearer '"));
 });
