@@ -893,10 +893,12 @@ export class OrdersService {
 
         const destinationCountry = String(shippingAddress.country ?? '').trim();
         const destinationState = normalizeShippingState(destinationCountry, shippingAddress.state);
-        const taxRules = await tx.taxRule.findMany({
-          where: { isActive: true, country: { equals: destinationCountry, mode: 'insensitive' } },
-          orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
-        });
+        const taxRules = tx.taxRule?.findMany
+          ? await tx.taxRule.findMany({
+            where: { isActive: true, country: { equals: destinationCountry, mode: 'insensitive' } },
+            orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+          })
+          : [];
         const applicableRule = taxRules.find(rule => !!rule.state && rule.state.toLowerCase() === String(destinationState ?? '').toLowerCase()) ??
           taxRules.find(rule => !rule.state);
         const taxableBase = subtotal.sub(rewardDiscount).sub(couponDiscount);
