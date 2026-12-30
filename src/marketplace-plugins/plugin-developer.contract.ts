@@ -20,6 +20,8 @@ const CAPABILITIES = new Set([
   'payments.refund', 'promotions.manage', 'promotions.schedule', 'campaigns.manage', 'seller.read', 'seller.manage', 'seller.insights', 'seller.workflow',
   'email.send', 'sms.send', 'shipping.quote', 'shipping.track',
   'analytics.read', 'webhooks.receive',
+  'search.read', 'recommendations.read', 'wishlist.manage', 'reviews.moderate', 'cart.recover', 'returns.manage',
+  'fraud.detect', 'notifications.send', 'seo.manage', 'support.manage', 'loyalty.manage', 'vendor.analytics', 'marketing.segment', 'storefront.configure', 'payments.reconcile', 'shipping.manage', 'tax.manage', 'content.manage',
 ]);
 const ACTION = /^[a-z][a-z0-9-]{1,47}$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
