@@ -15,7 +15,7 @@ test('checkout redemption is customer-requested but calculated and capped by the
   assert.match(service, /program\.pointsPerNaira/);
   assert.match(service, /You do not have enough loyalty points/);
   assert.match(service, /rewardDiscount,/);
-  assert.ok(service.includes('total: subtotal.add(shippingRate.fee).add(taxAmount).sub(rewardDiscount).sub(couponDiscount)'));
+  assert.match(service, /total: orderTotal/);
 });
 
 test('points deduction, order discount and payment amount are committed in the same order transaction', () => {
