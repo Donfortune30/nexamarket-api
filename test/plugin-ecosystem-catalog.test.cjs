@@ -101,7 +101,7 @@ test('all eight specialist modules are catalogued with safe reviewed adapters or
   ];
   for (const slug of slugs) assert.ok(catalog.includes("slug: '"+slug+"'"), 'missing '+slug);
   const registry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
-  for (const slug of ['nexa-shipping-hub','nexa-payment-reconciliation','nexa-supplier-hub','nexa-store-designer','nexa-audit-compliance']) {
+  for (const slug of ['nexa-shipping-hub','nexa-payment-reconciliation','nexa-supplier-hub','nexa-store-designer','nexa-content-manager','nexa-audit-compliance']) {
     assert.ok(registry.includes("pluginSlug: '"+slug+"'"), 'missing reviewed adapter for '+slug);
   }
   assert.match(runtime, /shippingRate\.count/);
@@ -109,4 +109,5 @@ test('all eight specialist modules are catalogued with safe reviewed adapters or
   assert.match(runtime, /activeImportSources/);
   assert.match(runtime, /authenticationEvents/);
   assert.match(runtime, /storeDesignerPreview/);
+  assert.match(runtime, /this\\.content\\.overview\\(\\)/);
 });
