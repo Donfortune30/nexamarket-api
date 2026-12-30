@@ -50,8 +50,9 @@ export class AdminStoreContentController {
   constructor(private readonly content: StoreContentService) {}
 
   @Get()
-  list(@Query('status') status?: StoreContentStatus) {
-    return this.content.list(status);
+  list(@Query('status') status?: string) {
+    const allowed = Object.values(StoreContentStatus);
+    return this.content.list(allowed.includes(status as StoreContentStatus) ? status as StoreContentStatus : undefined);
   }
 
   @Get('overview')
