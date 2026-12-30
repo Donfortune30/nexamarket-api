@@ -1,0 +1,19 @@
+import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { NexaApiGatewayService } from './nexa-api-gateway.service';
+
+@Controller('admin/api-gateway')
+@Roles(UserRole.ADMIN)
+export class NexaApiGatewayController {
+  constructor(private readonly gateway: NexaApiGatewayService) {}
+  @Get('overview') overview() { return this.gateway.overview(); }
+  @Get('keys') keys() { return this.gateway.listKeys(); }
+  @Post('keys') createKey(@Body() body: any, @Req() req: { user?: { id?: string } }) { return this.gateway.createKey(body, req.user?.id ?? 'admin'); }
+  @Post('keys/:id/rotate') rotateKey(@Param('id') id: string) { return this.gateway.rotateKey(id); }
+  @Post('keys/:id/revoke') revokeKey(@Param('id') id: string) { return this.gateway.revokeKey(id); }
+  @Get('webhooks') webhooks() { return this.gateway.listWebhooks(); }
+  @Post('webhooks') createWebhook(@Body() body: any, @Req() req: { user?: { id?: string } }) { return this.gateway.saveWebhook(body, req.user?.id ?? 'admin'); }
+  @Put('webhooks/:id') updateWebhook(@Param('id') id: string, @Body() body: any, @Req() req: { user?: { id?: string } }) { return this.gateway.saveWebhook({ ...body, id }, req.user?.id ?? 'admin'); }
+  @Delete('webhooks/:id') deleteWebhook(@Param('id') id: string) { return this.gateway.deleteWebhook(id); }
+}
