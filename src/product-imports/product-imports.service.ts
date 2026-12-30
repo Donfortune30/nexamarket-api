@@ -87,6 +87,30 @@ export class ProductImportsService implements OnModuleInit, OnModuleDestroy{
   }
   return {created,updated,skipped,processed:batch.length,limitReached:rows.length-1>MAX_ROWS,message:'Imported products are held for admin review; none are visible in the storefront yet.'};
  }
+
+ async stagePrintfulProduct(sourceId:string, product:any){
+  const source=await this.prisma.productImportSource.findFirst({where:{id:sourceId,isActive:true},include:{vendor:{select:{id:true,status:true}}}});
+  if(!source||source.vendor.status!==VendorStatus.APPROVED)throw new BadRequestException('Select an active Printful import source assigned to an approved seller.');
+  const variants=Array.isArray(product?.variants)?product.variants:[];
+  const images=[product?.thumbnail,...variants.flatMap((v:any)=>Array.isArray(v.files)?v.files.map((f:any)=>f.preview_url||f.thumbnail_url||f.url):[])].filter((u:any):u is string=>typeof u==='string'&&/^https:\/\//i.test(u)).filter((u:string,i:number,a:string[])=>a.indexOf(u)===i).slice(0,10);
+  if(images.length<3)throw new BadRequestException('Printful returned fewer than three distinct HTTPS product images. This item cannot enter the review queue until sufficient genuine product images are available.');
+  const priced=variants.find((v:any)=>Number(v.retailPrice)>0);
+  if(!priced)throw new BadRequestException('Printful did not return a valid retail price for any synced variant.');
+  const currency=String(priced.currency||'').toUpperCase();let sourcePrice=Number(priced.retailPrice),sourcePriceUsd:number|null=null,exchangeRate:number|null=null;
+  if(currency==='USD'){
+   const rate=await this.prisma.supplierExchangeRate.findUnique({where:{id:'USD_NGN'}});
+   if(!rate||Number(rate.rate)<=0)throw new BadRequestException('A cached USD-to-NGN exchange rate is required before staging this Printful product.');
+   sourcePriceUsd=sourcePrice;exchangeRate=Number(rate.rate);sourcePrice=Math.round(sourcePrice*exchangeRate*100)/100;
+  }else if(currency!=='NGN')throw new BadRequestException('Only Printful NGN or USD retail prices can currently be staged.');
+  const name=String(product?.name||'').trim().slice(0,180);if(!name)throw new BadRequestException('Printful product has no usable name.');
+  const externalId='printful:'+String(product.id||'').trim();if(!/^printful:\\d+$/.test(externalId))throw new BadRequestException('Invalid Printful store product ID.');
+  const proposedPrice=Math.round(sourcePrice*(1+Number(source.markupPercent)/100)*100)/100;
+  const data={name,description:null,sourcePrice,sourcePriceUsd,exchangeRate,proposedPrice,currency:'NGN',stock:Math.max(0,Math.min(1000000,variants.reduce((n:number,v:any)=>n+(Number(v.availability==='active'?1:0)),0))),images,categoryHint:'Print-on-demand',status:ProductImportStatus.PENDING,reviewNote:null,reviewedAt:null,reviewedById:null,productId:null};
+  const prior=await this.prisma.importedProduct.findUnique({where:{sourceId_externalId:{sourceId,externalId}}});
+  if(prior?.status===ProductImportStatus.APPROVED)return {status:'already-imported',id:prior.id,message:'This Printful product is already published.'};
+  if(prior)return this.prisma.importedProduct.update({where:{id:prior.id},data});
+  return this.prisma.importedProduct.create({data:{...data,sourceId,externalId}});
+ }
  listQueue(){return this.prisma.importedProduct.findMany({orderBy:{createdAt:'desc'},take:200,include:{source:{select:{id:true,name:true,vendor:{select:{id:true,name:true}}}}}});}
  async review(adminId:string,id:string,x:any){
   const item=await this.prisma.importedProduct.findUnique({where:{id},include:{source:true}});if(!item)throw new NotFoundException('Imported product not found.');
