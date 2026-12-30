@@ -1342,3 +1342,29 @@ model MarketplacePluginSubmission {
   @@index([status, submittedAt])
   @@index([developerEmail, submittedAt])
 }
+
+
+enum StoreContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model StoreContentPage {
+  id              String            @id @default(cuid())
+  slug            String            @unique @db.VarChar(120)
+  title           String            @db.VarChar(180)
+  summary         String?           @db.VarChar(320)
+  body            String            @db.Text
+  status          StoreContentStatus @default(DRAFT)
+  seoTitle        String?           @db.VarChar(180)
+  seoDescription  String?           @db.VarChar(320)
+  createdById     String?
+  updatedById     String?
+  publishedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([updatedAt])
+}
