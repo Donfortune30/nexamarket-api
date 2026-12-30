@@ -21,6 +21,7 @@ const CAPABILITIES = new Set([
   'email.send', 'sms.send', 'shipping.quote', 'shipping.track',
   'analytics.read', 'webhooks.receive',
   'search.read', 'recommendations.read', 'wishlist.manage', 'reviews.moderate', 'cart.recover', 'returns.manage',
+  'wishlist.read', 'reviews.read', 'cart.read', 'returns.read', 'support.read', 'notifications.read', 'loyalty.read', 'promotions.read', 'orders.read',
   'fraud.detect', 'notifications.send', 'seo.manage', 'support.manage', 'loyalty.manage', 'vendor.analytics', 'marketing.segment', 'storefront.configure', 'payments.reconcile', 'shipping.manage', 'tax.manage', 'content.manage',
 ]);
 const ACTION = /^[a-z][a-z0-9-]{1,47}$/;
