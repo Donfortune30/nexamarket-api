@@ -21,7 +21,7 @@ Plugin credentials are encrypted using AES-256-GCM before storage. Set PLUGIN_CO
 
 ## Initial catalogue
 Native: Nexa Smart Promotions, Nexa Inventory Automation, Nexa Seller Tools.
-External: CJdropshipping (existing adapter), Printify, Printful, Paystack, Monnify, Termii, Brevo and Resend. Catalogue entries without verified runtime adapters cannot be enabled.
+External: CJdropshipping, Printify and Printful (verified supplier adapters); Paystack, Monnify, Termii, Brevo and Resend remain catalogue-only until their respective adapters are implemented and verified. Catalogue entries without verified runtime adapters cannot be enabled.
 
 ## Adapter contract
 Future adapters must declare least-privilege capabilities, validate configuration, implement health checks, emit structured audit events, and use documented provider APIs.
@@ -81,3 +81,14 @@ The review record stores submitter, reviewer, timestamps, decision notes and ada
 The API contains a compiled allow-list in `plugin-adapter.registry.ts`. Runtime access requires both the installed manifest's adapter-ready flag and a matching registered adapter for the plugin slug. Submission approval additionally requires an exact adapter reference whose registered plugin slug matches the submitted manifest ID. A syntactically valid string is not enough.
 
 The registry currently includes the three first-party Nexa adapters plus CJdropshipping and Printify. To onboard a different external provider, maintainers must implement and test its server-side adapter, add its exact reference and least-privilege capabilities to this registry, and deploy that reviewed code before approving the corresponding submission. The registry never loads code from a submitted repository.
+
+
+## Printful adapter
+Printful is an additional verified print-on-demand supplier adapter. It uses a merchant-created private API token stored in the encrypted plugin configuration vault. Create a private token in the Printful Developer Portal and grant only the scopes needed by the endpoints you intend to use. Store/account access may require a store context; use the optional storeId setting only for account-level tokens.
+
+Supported admin runtime actions:
+- `stores`: list stores visible to the token.
+- `products`: browse the blank-product catalogue; optional query and categoryId filters are applied server-side.
+- `product`: retrieve one catalogue product and its available variants/options.
+
+The adapter is discovery-only. It does not create Printful products, generate artwork/mockups, publish listings, create orders, or fulfil NexaMarket checkout orders. Product records are returned as provider catalogue data and are not automatically published into the marketplace. Printful API credentials remain server-side and all calls are HTTPS with bounded timeouts and explicit handling for authentication and rate-limit errors.

@@ -16,6 +16,7 @@ export const REGISTERED_PLUGIN_ADAPTERS: readonly RegisteredPluginAdapter[] = Ob
   { reference: 'native.nexa-seller-tools', pluginSlug: 'nexa-seller-tools', kind: 'NATIVE', capabilities: ['seller.insights'] },
   { reference: 'suppliers.cj-dropshipping', pluginSlug: 'cj-dropshipping', kind: 'EXTERNAL', capabilities: ['supplier.search', 'supplier.product_import'] },
   { reference: 'suppliers.printify', pluginSlug: 'printify', kind: 'EXTERNAL', capabilities: ['supplier.catalogue'] },
+  { reference: 'suppliers.printful', pluginSlug: 'printful', kind: 'EXTERNAL', capabilities: ['supplier.search', 'supplier.catalogue'] },
 ]);
 
 export function getRegisteredPluginAdapterByReference(reference: string): RegisteredPluginAdapter | undefined {

@@ -5,6 +5,7 @@ import { CjSupplierService } from '../product-imports/cj-supplier.service';
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
+import { PrintfulSupplierService } from './printful-supplier.service';
 import { getRegisteredPluginAdapterBySlug } from './plugin-adapter.registry';
 
 type PluginInput = Record<string, unknown>;
@@ -17,6 +18,7 @@ export class MarketplacePluginRuntimeService {
     private readonly promotions: ScheduledPromotionsService,
     private readonly registry: MarketplacePluginsService,
     private readonly printify: PrintifySupplierService,
+    private readonly printful: PrintfulSupplierService,
   ) {}
 
   async health(slug: string) {
@@ -24,14 +26,8 @@ export class MarketplacePluginRuntimeService {
     let provider: Record<string, unknown> = { ready: true };
     if (slug === 'cj-dropshipping') provider = await this.cj.status();
     if (slug === 'printify') { const config=await this.registry.runtimeConfig(slug); provider=await this.printify.health(String(config.apiToken??'')); }
-    return {
-      slug,
-      status: plugin.status,
-      adapter: 'registered',
-      runtime: 'ready',
-      provider,
-      checkedAt: new Date().toISOString(),
-    };
+    if (slug === 'printful') { const config=await this.registry.runtimeConfig(slug); provider=await this.printful.health(String(config.apiToken??''), config.storeId ? String(config.storeId) : undefined); }
+    return { slug, status: plugin.status, adapter: 'registered', runtime: 'ready', provider, checkedAt: new Date().toISOString() };
   }
 
   async execute(slug: string, action: string, input: PluginInput = {}, actorId?: string) {
@@ -44,43 +40,51 @@ export class MarketplacePluginRuntimeService {
     const startedAt = Date.now();
     let executionError: unknown;
     try {
-    const config = slug==='printify' ? await this.registry.runtimeConfig(slug) : {};
-    switch (slug) {
-      case 'nexa-smart-promotions':
-        if (action === 'process-due') return this.promotions.processDuePromotions();
-        break;
-      case 'nexa-inventory-automation':
-        if (action === 'low-stock') return this.lowStock(input);
-        break;
-      case 'nexa-seller-tools':
-        if (action === 'overview') return this.sellerOverview();
-        break;
-      case 'printify': {
-        const token=String(config.apiToken??'').trim();
-        if(!token) throw new BadRequestException('Configure the Printify personal access token before using this plugin.');
-        if(action==='shops') return this.printify.shops(token);
-        if(action==='blueprints') return this.printify.blueprints(token,String(input.query??''),Number(input.page??1));
-        if(action==='providers') return this.printify.providers(token,input.blueprintId);
-        if(action==='variants') return this.printify.variants(token,input.blueprintId,input.providerId);
-        break;
+      const config = ['printify','printful'].includes(slug) ? await this.registry.runtimeConfig(slug) : {};
+      switch (slug) {
+        case 'nexa-smart-promotions':
+          if (action === 'process-due') return this.promotions.processDuePromotions();
+          break;
+        case 'nexa-inventory-automation':
+          if (action === 'low-stock') return this.lowStock(input);
+          break;
+        case 'nexa-seller-tools':
+          if (action === 'overview') return this.sellerOverview();
+          break;
+        case 'printify': {
+          const token=String(config.apiToken??'').trim();
+          if(!token) throw new BadRequestException('Configure the Printify personal access token before using this plugin.');
+          if(action==='shops') return this.printify.shops(token);
+          if(action==='blueprints') return this.printify.blueprints(token,String(input.query??''),Number(input.page??1));
+          if(action==='providers') return this.printify.providers(token,input.blueprintId);
+          if(action==='variants') return this.printify.variants(token,input.blueprintId,input.providerId);
+          break;
+        }
+        case 'printful': {
+          const token=String(config.apiToken??'').trim();
+          if(!token) throw new BadRequestException('Configure the Printful private API token before using this plugin.');
+          if(action==='stores') return this.printful.stores(token);
+          if(action==='products') return this.printful.products(token,String(input.query??''),input.categoryId?String(input.categoryId):undefined);
+          if(action==='product') return this.printful.product(token,input.productId);
+          break;
+        }
+        case 'cj-dropshipping':
+          if (action === 'status') return this.cj.status();
+          if (action === 'search') {
+            const query = String(input.query ?? '').trim();
+            const page = Number(input.page ?? 1);
+            const countryCode = String(input.countryCode ?? 'CN').slice(0, 2).toUpperCase();
+            return this.cj.search(query, page, countryCode);
+          }
+          if (action === 'import') {
+            const sourceId = String(input.sourceId ?? '');
+            const productId = String(input.productId ?? '');
+            if (!sourceId || !productId) throw new BadRequestException('sourceId and productId are required.');
+            return this.cj.stageProduct(sourceId, productId);
+          }
+          break;
       }
-      case 'cj-dropshipping':
-        if (action === 'status') return this.cj.status();
-        if (action === 'search') {
-          const query = String(input.query ?? '').trim();
-          const page = Number(input.page ?? 1);
-          const countryCode = String(input.countryCode ?? 'CN').slice(0, 2).toUpperCase();
-          return this.cj.search(query, page, countryCode);
-        }
-        if (action === 'import') {
-          const sourceId = String(input.sourceId ?? '');
-          const productId = String(input.productId ?? '');
-          if (!sourceId || !productId) throw new BadRequestException('sourceId and productId are required.');
-          return this.cj.stageProduct(sourceId, productId);
-        }
-        break;
-    }
-    throw new NotFoundException('This action is not registered for the selected plugin.');
+      throw new NotFoundException('This action is not registered for the selected plugin.');
     } catch (error) {
       executionError = error;
       throw error;
@@ -92,8 +96,7 @@ export class MarketplacePluginRuntimeService {
   async executions(slug: string) {
     const installed = await this.prisma.marketplacePlugin.findUnique({ where: { slug }, select: { slug: true } });
     if (!installed) throw new NotFoundException('Plugin is not installed.');
-    const rows = await this.prisma.marketplacePluginExecution.findMany({ where: { pluginSlug: slug }, orderBy: { createdAt: 'desc' }, take: 100 });
-    return rows;
+    return this.prisma.marketplacePluginExecution.findMany({ where: { pluginSlug: slug }, orderBy: { createdAt: 'desc' }, take: 100 });
   }
 
   private requiredCapability(slug: string, action: string): string | null {
@@ -103,6 +106,8 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'cj-dropshipping' && ['status', 'search'].includes(action)) return 'supplier.search';
     if (slug === 'cj-dropshipping' && action === 'import') return 'supplier.product_import';
     if (slug === 'printify' && ['shops', 'blueprints', 'providers', 'variants'].includes(action)) return 'supplier.catalogue';
+    if (slug === 'printful' && ['stores'].includes(action)) return 'supplier.catalogue';
+    if (slug === 'printful' && ['products','product'].includes(action)) return 'supplier.search';
     return null;
   }
 
@@ -113,9 +118,7 @@ export class MarketplacePluginRuntimeService {
   private async getEnabledPlugin(slug: string, requireEnabled: boolean) {
     const plugin = await this.prisma.marketplacePlugin.findUnique({ where: { slug } });
     if (!plugin) throw new NotFoundException('Install this plugin before using its runtime.');
-    if (requireEnabled && plugin.status !== MarketplacePluginStatus.ENABLED) {
-      throw new ConflictException('Enable this plugin before running its actions.');
-    }
+    if (requireEnabled && plugin.status !== MarketplacePluginStatus.ENABLED) throw new ConflictException('Enable this plugin before running its actions.');
     const manifest = plugin.manifest as { adapterReady?: boolean } | null;
     if (!manifest?.adapterReady || !getRegisteredPluginAdapterBySlug(slug)) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
     return plugin;
@@ -123,31 +126,13 @@ export class MarketplacePluginRuntimeService {
 
   private async lowStock(input: PluginInput) {
     const raw = input.threshold === undefined ? 5 : Number(input.threshold);
-    if (!Number.isInteger(raw) || raw < 0 || raw > 10000) {
-      throw new BadRequestException('threshold must be a whole number between 0 and 10,000.');
-    }
+    if (!Number.isInteger(raw) || raw < 0 || raw > 10000) throw new BadRequestException('threshold must be a whole number between 0 and 10,000.');
     const products = await this.prisma.product.findMany({
-      where: {
-        status: 'ACTIVE',
-        stock: { lte: raw },
-        vendor: { status: 'APPROVED' },
-      },
-      select: {
-        id: true,
-        name: true,
-        stock: true,
-        vendor: { select: { id: true, name: true } },
-      },
-      orderBy: [{ stock: 'asc' }, { name: 'asc' }],
-      take: 200,
+      where: { status: 'ACTIVE', stock: { lte: raw }, vendor: { status: 'APPROVED' } },
+      select: { id: true, name: true, stock: true, vendor: { select: { id: true, name: true } } },
+      orderBy: [{ stock: 'asc' }, { name: 'asc' }], take: 200,
     });
-    return {
-      threshold: raw,
-      count: products.length,
-      truncated: products.length === 200,
-      products,
-      generatedAt: new Date().toISOString(),
-    };
+    return { threshold: raw, count: products.length, truncated: products.length === 200, products, generatedAt: new Date().toISOString() };
   }
 
   private async sellerOverview() {
@@ -157,12 +142,6 @@ export class MarketplacePluginRuntimeService {
       this.prisma.product.count({ where: { status: 'ACTIVE' } }),
       this.prisma.user.count({ where: { role: 'CUSTOMER', isActive: true } }),
     ]);
-    return {
-      approvedVendors,
-      pendingVendors,
-      activeProducts,
-      activeCustomers: customers,
-      generatedAt: new Date().toISOString(),
-    };
+    return { approvedVendors, pendingVendors, activeProducts, activeCustomers: customers, generatedAt: new Date().toISOString() };
   }
 }
