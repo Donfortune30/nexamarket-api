@@ -44,3 +44,16 @@ test('Nexa Recommendations uses the existing merchandising engine through a revi
   assert.match(runtimeModule, /MerchandisingModule/);
   assert.match(merchandisingModule, /exports: \[MerchandisingService\]/);
 });
+
+test('Nexa Smart Search previews only validated public product catalogue filters', () => {
+  const registry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
+  const moduleFile = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.module.ts'), 'utf8');
+  const productsModule = fs.readFileSync(path.join(root, 'src/products/products.module.ts'), 'utf8');
+  assert.match(catalog, /slug: 'nexa-smart-search'.*actions: \['preview'\].*adapterReady: true/);
+  assert.match(registry, /native\.nexa-smart-search/);
+  assert.match(runtime, /nexa-smart-search/);
+  assert.match(runtime, /this\.products\.listPublic\(query\)/);
+  assert.match(runtime, /nexa-smart-search.*search\.read/);
+  assert.match(moduleFile, /ProductsModule/);
+  assert.match(productsModule, /exports: \[ProductsService\]/);
+});
