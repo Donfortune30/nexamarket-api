@@ -21,7 +21,7 @@ test('first-party storefront and admin ecosystem declares all 16 requested modul
 });
 
 test('planned ecosystem modules remain non-runnable until reviewed adapters exist', () => {
-  const planned = catalog.split('\\n').filter(line => line.includes("implementationStatus: 'PLANNED'"));
+  const planned = catalog.split('\n').filter(line => line.includes("implementationStatus: 'PLANNED'"));
   assert.ok(planned.length >= 1);
   for (const line of planned) {
     assert.match(line, /adapterReady: false/);
