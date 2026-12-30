@@ -79,3 +79,13 @@ test('existing marketplace modules are exposed as read-only reviewed plugin dash
   assert.match(runtime, /unread/);
   assert.match(runtime, /vendorOrdersByStatus/);
 });
+
+test('every first-party module marked adapter-ready has a compiled adapter registration', () => {
+  const registry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
+  const entries = catalog.split('\n').filter(line => line.includes('slug:') && line.includes('adapterReady: true'));
+  for (const line of entries) {
+    const slug = line.match(/slug: '([^']+)'/)?.[1];
+    assert.ok(slug, 'catalogue entry must have a slug');
+    assert.ok(registry.includes("pluginSlug: '"+slug+"'"), 'missing compiled adapter for '+slug);
+  }
+});
