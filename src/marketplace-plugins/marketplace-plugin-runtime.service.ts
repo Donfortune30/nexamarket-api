@@ -118,6 +118,7 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'printify' && ['shops', 'blueprints', 'providers', 'variants'].includes(action)) return 'supplier.catalogue';
     if (slug === 'printful' && ['stores','store-products','store-product'].includes(action)) return 'supplier.catalogue';
     if (slug === 'printful' && ['products','product'].includes(action)) return 'supplier.search';
+    if (slug === 'printful' && action === 'stage-import') return 'supplier.product_import';
     return null;
   }
 
