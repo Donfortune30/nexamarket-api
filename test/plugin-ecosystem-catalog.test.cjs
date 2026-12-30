@@ -27,7 +27,7 @@ test('planned ecosystem modules remain non-runnable until reviewed adapters exis
     assert.match(line, /adapterReady: false/);
     assert.match(line, /actions: \[\]/);
   }
-  assert.match(service, /manifest\\.adapterReady/);
+  assert.match(service, /manifest\.adapterReady/);
   assert.match(runtime, /getRegisteredPluginAdapterBySlug/);
 });
 
