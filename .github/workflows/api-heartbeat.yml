@@ -4,9 +4,6 @@ on:
   schedule:
     # Ping both Render Free services before their 15-minute inactivity window.
     - cron: "*/5 * * * *"
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
