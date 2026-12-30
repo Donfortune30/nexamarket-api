@@ -11,7 +11,7 @@ export class PrintfulSupplierService {
       'User-Agent': 'NexaMarket/1.0',
     };
     if (storeId) headers['X-PF-Store-Id'] = storeId;
-    const response = await fetch('https://api.printful.com/' + path.replace(/^\\//, ''), {
+    const response = await fetch('https://api.printful.com/' + path, {
       method: 'GET',
       headers,
       signal: AbortSignal.timeout(15000),
