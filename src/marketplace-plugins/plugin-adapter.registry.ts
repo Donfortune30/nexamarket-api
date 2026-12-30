@@ -11,6 +11,9 @@ export interface RegisteredPluginAdapter {
  * submission or manifest cannot register executable code.
  */
 export const REGISTERED_PLUGIN_ADAPTERS: readonly RegisteredPluginAdapter[] = Object.freeze([
+  { reference: 'native.nexa-fraud-protection', pluginSlug: 'nexa-fraud-protection', kind: 'NATIVE', capabilities: ['fraud.detect'] },
+  { reference: 'native.nexa-seo-manager', pluginSlug: 'nexa-seo-manager', kind: 'NATIVE', capabilities: ['seo.manage'] },
+  { reference: 'native.nexa-marketing-automation', pluginSlug: 'nexa-marketing-automation', kind: 'NATIVE', capabilities: ['marketing.segment'] },
   { reference: 'native.nexa-smart-search', pluginSlug: 'nexa-smart-search', kind: 'NATIVE', capabilities: ['search.read'] },
   { reference: 'native.nexa-wishlist-alerts', pluginSlug: 'nexa-wishlist-alerts', kind: 'NATIVE', capabilities: ['wishlist.read'] },
   { reference: 'native.nexa-reviews-trust', pluginSlug: 'nexa-reviews-trust', kind: 'NATIVE', capabilities: ['reviews.read'] },

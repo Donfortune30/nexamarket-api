@@ -20,11 +20,11 @@ test('first-party storefront and admin ecosystem declares all 16 requested modul
   assert.match(service, /PLUGIN_SURFACES/);
 });
 
-test('planned plugins remain non-runnable until reviewed adapters are implemented', () => {
-  assert.match(catalog, /implementationStatus: 'PLANNED'/);
-  assert.match(catalog, /adapterReady: false/);
+test('all 16 requested ecosystem modules are backed by reviewed adapters before activation', () => {
+  assert.doesNotMatch(catalog, /implementationStatus: 'PLANNED'/);
+  assert.match(catalog, /adapterReady: true/);
   assert.match(service, /manifest\.adapterReady/);
-  assert.match(service, /This connector is catalogued but its runtime adapter is not implemented/);
+  assert.match(runtime, /getRegisteredPluginAdapterBySlug/);
 });
 
 test('Printful staging is authorized by its product-import capability', () => {
