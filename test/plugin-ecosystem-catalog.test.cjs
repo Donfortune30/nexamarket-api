@@ -109,5 +109,5 @@ test('all eight specialist modules are catalogued with safe reviewed adapters or
   assert.match(runtime, /activeImportSources/);
   assert.match(runtime, /authenticationEvents/);
   assert.match(runtime, /storeDesignerPreview/);
-  assert.match(runtime, /this\\.content\\.overview\\(\\)/);
+  assert.match(runtime, /this\.content\.overview\(\)/);
 });
