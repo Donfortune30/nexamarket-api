@@ -63,7 +63,7 @@ export class MarketplacePluginRuntimeService {
         case 'printful': {
           const token=String(config.apiToken??'').trim();
           if(!token) throw new BadRequestException('Configure the Printful private API token before using this plugin.');
-          if(action==='stores') return this.printful.stores(token);
+          if(action==='stores') return this.printful.stores(token);\n          if(action==='store-products') return this.printful.storeProducts(token,config.storeId?String(config.storeId):undefined,String(input.query??''),Number(input.offset??0));\n          if(action==='store-product') return this.printful.storeProduct(token,input.productId,config.storeId?String(config.storeId):undefined);
           if(action==='products') return this.printful.products(token,String(input.query??''),input.categoryId?String(input.categoryId):undefined);
           if(action==='product') return this.printful.product(token,input.productId);
           break;
