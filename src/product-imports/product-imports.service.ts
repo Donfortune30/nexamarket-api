@@ -104,8 +104,9 @@ export class ProductImportsService implements OnModuleInit, OnModuleDestroy{
   }else if(currency!=='NGN')throw new BadRequestException('Only Printful NGN or USD retail prices can currently be staged.');
   const name=String(product?.name||'').trim().slice(0,180);if(!name)throw new BadRequestException('Printful product has no usable name.');
   const externalId='printful:'+String(product.id||'').trim();if(!/^printful:\\d+$/.test(externalId))throw new BadRequestException('Invalid Printful store product ID.');
-  const proposedPrice=Math.round(sourcePrice*(1+Number(source.markupPercent)/100)*100)/100;
-  const data={name,description:null,sourcePrice,sourcePriceUsd,exchangeRate,proposedPrice,currency:'NGN',stock:Math.max(0,Math.min(1000000,variants.reduce((n:number,v:any)=>n+(Number(v.availability==='active'?1:0)),0))),images,categoryHint:'Print-on-demand',status:ProductImportStatus.PENDING,reviewNote:null,reviewedAt:null,reviewedById:null,productId:null};
+  // Printful retail_price is already the merchant's configured storefront price; do not apply a second markup.
+  const proposedPrice=sourcePrice;
+  const data={name,description:null,sourcePrice,sourcePriceUsd,exchangeRate,proposedPrice,currency:'NGN',stock:0,images,categoryHint:'Print-on-demand',status:ProductImportStatus.PENDING,reviewNote:null,reviewedAt:null,reviewedById:null,productId:null};
   const prior=await this.prisma.importedProduct.findUnique({where:{sourceId_externalId:{sourceId,externalId}}});
   if(prior?.status===ProductImportStatus.APPROVED)return {status:'already-imported',id:prior.id,message:'This Printful product is already published.'};
   if(prior)return this.prisma.importedProduct.update({where:{id:prior.id},data});
