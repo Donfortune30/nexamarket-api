@@ -31,3 +31,16 @@ test('Printful staging is authorized by its product-import capability', () => {
   assert.match(runtime, /slug === 'printful' && action === 'stage-import'\) return 'supplier\.product_import'/);
   assert.match(service, /slug:'printful'.*supplier\.product_import/);
 });
+
+test('Nexa Recommendations uses the existing merchandising engine through a reviewed adapter', () => {
+  const registry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
+  const runtimeModule = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.module.ts'), 'utf8');
+  const merchandisingModule = fs.readFileSync(path.join(root, 'src/merchandising/merchandising.module.ts'), 'utf8');
+  assert.match(catalog, /slug: 'nexa-recommendations'.*actions: \['preview'\].*adapterReady: true.*EXISTING_CORE/);
+  assert.match(registry, /native\.nexa-recommendations/);
+  assert.match(runtime, /action === 'preview'.*listFeatured/);
+  assert.match(runtime, /action === 'preview'.*listFlashSalesPublic/);
+  assert.match(runtime, /nexa-recommendations.*recommendations\.read/);
+  assert.match(runtimeModule, /MerchandisingModule/);
+  assert.match(merchandisingModule, /exports: \[MerchandisingService\]/);
+});
