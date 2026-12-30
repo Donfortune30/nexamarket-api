@@ -24,6 +24,21 @@ const CATALOG = [
 export class MarketplacePluginsService {
  constructor(private readonly prisma:PrismaService) {}
  catalog(){return [...CATALOG, ...ECOSYSTEM_PLUGINS].map(p=>({...p,surfaces:PLUGIN_SURFACES[p.slug]??['ADMIN']}));}
+
+ async storefrontRegistry(){
+  const rows=await this.prisma.marketplacePlugin.findMany({
+   where:{status:MarketplacePluginStatus.ENABLED},
+   select:{slug:true,version:true}
+  });
+  const definitions=[...CATALOG,...ECOSYSTEM_PLUGINS];
+  const plugins=rows.flatMap(row=>{
+   const definition=definitions.find(item=>item.slug===row.slug);
+   const surfaces=PLUGIN_SURFACES[row.slug]??['ADMIN'];
+   if(!definition||!surfaces.includes('STOREFRONT'))return [];
+   return [{slug:row.slug,name:definition.name,version:row.version,surfaces,implementationStatus:'implementationStatus' in definition?definition.implementationStatus:'AVAILABLE'}];
+  });
+  return {plugins,generatedAt:new Date().toISOString()};
+ }
  async submitDeveloperPlugin(input:{manifest:unknown;developerName:string;developerEmail:string;organization?:string;repositoryUrl?:string;adapterNotes:string},actorId:string){
   if(!input||typeof input!=='object') throw new BadRequestException('Submission payload is required.');
   const validation=validateNexaPluginManifest(input.manifest);
