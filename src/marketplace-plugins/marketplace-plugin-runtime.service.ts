@@ -87,6 +87,15 @@ export class MarketplacePluginRuntimeService {
         case 'nexa-sales-booster':
           if (action === 'preview') return { flashSales: await this.merchandising.listFlashSalesPublic(), generatedAt: new Date().toISOString() };
           break;
+        case 'nexa-fraud-protection':
+          if (action === 'scan') return this.fraudRiskScan();
+          break;
+        case 'nexa-seo-manager':
+          if (action === 'audit') return this.seoAudit();
+          break;
+        case 'nexa-marketing-automation':
+          if (action === 'overview') return this.marketingOverview();
+          break;
         case 'nexa-seller-tools':
           if (action === 'overview') return this.sellerOverview();
           break;
@@ -154,6 +163,9 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-wishlist-alerts' && action === 'overview') return 'wishlist.read';
     if (slug === 'nexa-reviews-trust' && action === 'overview') return 'reviews.read';
     if (slug === 'nexa-sales-booster' && action === 'preview') return 'promotions.read';
+    if (slug === 'nexa-fraud-protection' && action === 'scan') return 'fraud.detect';
+    if (slug === 'nexa-seo-manager' && action === 'audit') return 'seo.manage';
+    if (slug === 'nexa-marketing-automation' && action === 'overview') return 'marketing.segment';
     if (slug === 'nexa-rewards-referrals' && action === 'overview') return 'loyalty.read';
     if (slug === 'nexa-customer-support' && action === 'overview') return 'support.read';
     if (slug === 'nexa-notifications' && action === 'overview') return 'notifications.read';
@@ -183,6 +195,70 @@ export class MarketplacePluginRuntimeService {
     const manifest = plugin.manifest as { adapterReady?: boolean } | null;
     if (!manifest?.adapterReady || !getRegisteredPluginAdapterBySlug(slug)) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
     return plugin;
+  }
+
+  private async fraudRiskScan() {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const attempts = await this.prisma.paymentAttempt.groupBy({
+      by: ['paymentId'],
+      where: { status: 'FAILED', createdAt: { gte: since } },
+      _count: { _all: true },
+    });
+    const flagged = attempts.filter(item => item._count._all >= 3).slice(0, 50);
+    const payments = flagged.length ? await this.prisma.payment.findMany({
+      where: { id: { in: flagged.map(item => item.paymentId) } },
+      select: { id: true, status: true, amount: true, currency: true, createdAt: true, order: { select: { id: true, orderNumber: true, status: true, createdAt: true } } },
+    }) : [];
+    const byId = new Map(payments.map(payment => [payment.id, payment]));
+    return {
+      windowHours: 24,
+      failureThreshold: 3,
+      flaggedPaymentCount: flagged.length,
+      items: flagged.flatMap(item => {
+        const payment = byId.get(item.paymentId);
+        return payment ? [{ paymentId: payment.id, failedAttempts: item._count._all, paymentStatus: payment.status, amount: payment.amount.toString(), currency: payment.currency, order: payment.order }] : [];
+      }),
+      actionTaken: 'NONE',
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  private async seoAudit() {
+    const products = await this.prisma.product.findMany({
+      where: { status: 'ACTIVE', vendor: { status: 'APPROVED' } },
+      select: { id: true, name: true, slug: true, description: true, images: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 500,
+    });
+    const issues = products.flatMap(product => {
+      const missing: string[] = [];
+      if (!product.description?.trim()) missing.push('missing_description');
+      if (!product.images || product.images.length === 0) missing.push('missing_primary_image');
+      if (!product.slug?.trim()) missing.push('missing_slug');
+      return missing.length ? [{ productId: product.id, productName: product.name, issues: missing }] : [];
+    });
+    return {
+      productsAudited: products.length,
+      truncated: products.length === 500,
+      productsWithIssues: issues.length,
+      missingDescriptions: issues.filter(item => item.issues.includes('missing_description')).length,
+      missingImages: issues.filter(item => item.issues.includes('missing_primary_image')).length,
+      examples: issues.slice(0, 50),
+      changesApplied: 0,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  private async marketingOverview() {
+    const now = new Date();
+    const [activeCoupons, upcomingCoupons, activeFlashSales, subscribedNewsletter, unsubscribedNewsletter] = await Promise.all([
+      this.prisma.coupon.count({ where: { isActive: true, startsAt: { lte: now }, endsAt: { gt: now } } }),
+      this.prisma.coupon.count({ where: { isActive: true, startsAt: { gt: now } } }),
+      this.prisma.flashSale.count({ where: { isActive: true, startsAt: { lte: now }, endsAt: { gt: now } } }),
+      this.prisma.newsletterSubscription.count({ where: { status: 'SUBSCRIBED' } }),
+      this.prisma.newsletterSubscription.count({ where: { status: 'UNSUBSCRIBED' } }),
+    ]);
+    return { activeCoupons, upcomingCoupons, activeFlashSales, consentedNewsletterSubscribers: subscribedNewsletter, unsubscribedNewsletter, outboundMessagesSent: 0, generatedAt: now.toISOString() };
   }
 
   private async coreOverview(slug: string): Promise<Record<string, unknown>> {
