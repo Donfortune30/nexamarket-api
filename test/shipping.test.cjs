@@ -44,7 +44,7 @@ test('shipping rates are configurable and indexed by destination', () => {
 test('checkout rejects destinations without an active delivery rate and charges the configured fee', () => {
   assert.match(orders, /if \(!shippingRate\)/);
   assert.match(orders, /deliveryFee: shippingRate\.fee/);
-  assert.match(orders, /total: subtotal\.add\(shippingRate\.fee\)/);
+  assert.match(orders, /total: orderTotal/);
 });
 
 test('shipping administration is role-protected and deactivation is reversible', () => {
@@ -60,5 +60,5 @@ test('delivery fees are restricted to NGN because checkout totals settle in NGN'
   assert.match(service, /currency: 'NGN',/);
   assert.match(orders, /isActive: true,\s*currency: 'NGN'/);
   assert.match(settings, /shippingRate\.findMany\(\{\s*where: \{ isActive: true, currency: 'NGN' \}/);
-  assert.match(orders, /total: subtotal\.add\(shippingRate\.fee\)/);
+  assert.match(orders, /total: orderTotal/);
 });

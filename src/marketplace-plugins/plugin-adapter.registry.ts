@@ -14,6 +14,7 @@ export const REGISTERED_PLUGIN_ADAPTERS: readonly RegisteredPluginAdapter[] = Ob
   { reference: 'native.nexa-fraud-protection', pluginSlug: 'nexa-fraud-protection', kind: 'NATIVE', capabilities: ['fraud.detect'] },
   { reference: 'native.nexa-seo-manager', pluginSlug: 'nexa-seo-manager', kind: 'NATIVE', capabilities: ['seo.manage'] },
   { reference: 'native.nexa-marketing-automation', pluginSlug: 'nexa-marketing-automation', kind: 'NATIVE', capabilities: ['marketing.segment'] },
+  { reference: 'native.nexa-tax-invoicing', pluginSlug: 'nexa-tax-invoicing', kind: 'NATIVE', capabilities: ['tax.manage'] },
   { reference: 'native.nexa-shipping-hub', pluginSlug: 'nexa-shipping-hub', kind: 'NATIVE', capabilities: ['shipping.read'] },
   { reference: 'native.nexa-payment-reconciliation', pluginSlug: 'nexa-payment-reconciliation', kind: 'NATIVE', capabilities: ['payments.read'] },
   { reference: 'native.nexa-supplier-hub', pluginSlug: 'nexa-supplier-hub', kind: 'NATIVE', capabilities: ['supplier.manage'] },

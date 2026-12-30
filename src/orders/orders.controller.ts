@@ -19,6 +19,12 @@ type AuthenticatedRequest = { user: { id: string } };
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
+  @Get(':id/invoice')
+  @Roles(UserRole.CUSTOMER)
+  getCustomerInvoice(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    return this.orders.getCustomerInvoice(request.user.id, id);
+  }
+
   @Get('returns')
   @Roles(UserRole.CUSTOMER)
   listCustomerReturns(@Req() request: AuthenticatedRequest) {
