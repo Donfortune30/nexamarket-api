@@ -12,5 +12,7 @@ import { PrintfulSupplierService } from './printful-supplier.service';
 import { StoreContentPagesService } from './store-content-pages.service';
 import { PublicContentPagesController } from './public-content-pages.controller';
 import { AdminContentPagesController } from './admin-content-pages.controller';
-@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController,PublicContentPagesController,AdminContentPagesController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService,StoreContentPagesService]})
+import { NexaApiGatewayService } from './nexa-api-gateway.service';
+import { NexaApiGatewayController } from './nexa-api-gateway.controller';
+@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController,PublicContentPagesController,AdminContentPagesController,NexaApiGatewayController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService,StoreContentPagesService,NexaApiGatewayService]})
 export class MarketplacePluginsModule {}
