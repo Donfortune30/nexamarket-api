@@ -360,6 +360,8 @@ model Order {
   status          OrderStatus @default(PENDING)
   subtotal        Decimal     @db.Decimal(14, 2)
   deliveryFee     Decimal     @default(0) @db.Decimal(14, 2)
+  taxAmount       Decimal     @default(0) @db.Decimal(14, 2)
+  taxBreakdown    Json        @default("[]")
   rewardDiscount  Decimal     @default(0) @db.Decimal(14, 2)
   pointsRedeemed  Int         @default(0)
   total           Decimal     @db.Decimal(14, 2)
@@ -1367,6 +1369,23 @@ model StoreContentPage {
 
   @@index([status, publishedAt])
   @@index([updatedAt])
+}
+
+
+model TaxRule {
+  id                 String   @id @default(cuid())
+  name               String   @db.VarChar(120)
+  country            String   @db.VarChar(80)
+  state              String?  @db.VarChar(100)
+  ratePercent        Decimal  @db.Decimal(7, 4)
+  appliesToShipping  Boolean  @default(false)
+  isActive           Boolean  @default(false)
+  priority           Int      @default(0)
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  @@index([country, state, isActive, priority])
 }
 
 model ApiGatewayKey {
