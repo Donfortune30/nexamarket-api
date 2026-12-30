@@ -87,6 +87,15 @@ export class MarketplacePluginRuntimeService {
         case 'nexa-sales-booster':
           if (action === 'preview') return { flashSales: await this.merchandising.listFlashSalesPublic(), generatedAt: new Date().toISOString() };
           break;
+        case 'nexa-shipping-hub':
+        case 'nexa-payment-reconciliation':
+        case 'nexa-supplier-hub':
+        case 'nexa-audit-compliance':
+          if (action === 'overview') return this.coreOverview(slug);
+          break;
+        case 'nexa-store-designer':
+          if (action === 'preview') return this.storeDesignerPreview();
+          break;
         case 'nexa-fraud-protection':
           if (action === 'scan') return this.fraudRiskScan();
           break;
@@ -163,6 +172,11 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-wishlist-alerts' && action === 'overview') return 'wishlist.read';
     if (slug === 'nexa-reviews-trust' && action === 'overview') return 'reviews.read';
     if (slug === 'nexa-sales-booster' && action === 'preview') return 'promotions.read';
+    if (slug === 'nexa-shipping-hub' && action === 'overview') return 'shipping.read';
+    if (slug === 'nexa-payment-reconciliation' && action === 'overview') return 'payments.read';
+    if (slug === 'nexa-supplier-hub' && action === 'overview') return 'supplier.manage';
+    if (slug === 'nexa-store-designer' && action === 'preview') return 'storefront.design';
+    if (slug === 'nexa-audit-compliance' && action === 'overview') return 'audit.read';
     if (slug === 'nexa-fraud-protection' && action === 'scan') return 'fraud.detect';
     if (slug === 'nexa-seo-manager' && action === 'audit') return 'seo.manage';
     if (slug === 'nexa-marketing-automation' && action === 'overview') return 'marketing.segment';
@@ -195,6 +209,14 @@ export class MarketplacePluginRuntimeService {
     const manifest = plugin.manifest as { adapterReady?: boolean } | null;
     if (!manifest?.adapterReady || !getRegisteredPluginAdapterBySlug(slug)) throw new ServiceUnavailableException('No verified runtime adapter is registered for this plugin yet.');
     return plugin;
+  }
+
+  private async storeDesignerPreview() {
+    const settings = await this.prisma.storeSettings.findUnique({
+      where: { id: 'default' },
+      select: { storeName: true, tagline: true, description: true, logoUrl: true, announcement: true, updatedAt: true },
+    });
+    return { settings, changesApplied: 0, note: 'Preview only. Banking and payout details are never exposed.', generatedAt: new Date().toISOString() };
   }
 
   private async fraudRiskScan() {
@@ -264,6 +286,40 @@ export class MarketplacePluginRuntimeService {
   private async coreOverview(slug: string): Promise<Record<string, unknown>> {
     const generatedAt = new Date().toISOString();
     switch (slug) {
+      case 'nexa-shipping-hub': {
+        const [activeRates, totalRates, vendorOrders] = await Promise.all([
+          this.prisma.shippingRate.count({ where: { isActive: true } }),
+          this.prisma.shippingRate.count(),
+          this.prisma.vendorOrder.groupBy({ by: ['status'], _count: { _all: true } }),
+        ]);
+        return { activeDeliveryRates: activeRates, totalDeliveryRates: totalRates, vendorOrdersByStatus: vendorOrders, generatedAt };
+      }
+      case 'nexa-payment-reconciliation': {
+        const [payments, attempts, refunds, successfulAmount] = await Promise.all([
+          this.prisma.payment.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.paymentAttempt.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.refundRequest.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.payment.aggregate({ where: { status: 'SUCCESS' }, _sum: { amount: true } }),
+        ]);
+        return { paymentsByStatus: payments, attemptsByStatus: attempts, refundsByStatus: refunds, successfulPaymentAmount: successfulAmount._sum.amount?.toString() ?? '0', generatedAt };
+      }
+      case 'nexa-supplier-hub': {
+        const [activeSources, sources, imports, supplierPlugins] = await Promise.all([
+          this.prisma.productImportSource.count({ where: { isActive: true } }),
+          this.prisma.productImportSource.count(),
+          this.prisma.importedProduct.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.marketplacePlugin.findMany({ where: { slug: { in: ['cj-dropshipping', 'printify', 'printful'] } }, select: { slug: true, status: true } }),
+        ]);
+        return { activeImportSources: activeSources, totalImportSources: sources, importedProductsByStatus: imports, supplierPlugins, generatedAt };
+      }
+      case 'nexa-audit-compliance': {
+        const [executions, submissions, authEvents] = await Promise.all([
+          this.prisma.marketplacePluginExecution.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.marketplacePluginSubmission.groupBy({ by: ['status'], _count: { _all: true } }),
+          this.prisma.authAuditEvent.groupBy({ by: ['eventType', 'success'], _count: { _all: true } }),
+        ]);
+        return { pluginExecutionsByStatus: executions, developerSubmissionsByStatus: submissions, authenticationEvents: authEvents, generatedAt };
+      }
       case 'nexa-wishlist-alerts': {
         const [savedItems, priceAlerts, restockAlerts] = await Promise.all([
           this.prisma.wishlistItem.count(),
