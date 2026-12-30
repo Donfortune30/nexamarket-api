@@ -6,6 +6,7 @@ import { ProductImportsService } from '../product-imports/product-imports.servic
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
 import { MerchandisingService } from '../merchandising/merchandising.service';
 import { ProductsService } from '../products/products.service';
+import { StoreContentService } from '../content-manager/store-content.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
 import { PrintfulSupplierService } from './printful-supplier.service';
@@ -21,6 +22,7 @@ export class MarketplacePluginRuntimeService {
     private readonly promotions: ScheduledPromotionsService,
     private readonly merchandising: MerchandisingService,
     private readonly products: ProductsService,
+    private readonly content: StoreContentService,
     private readonly registry: MarketplacePluginsService,
     private readonly printify: PrintifySupplierService,
     private readonly printful: PrintfulSupplierService,
@@ -95,6 +97,10 @@ export class MarketplacePluginRuntimeService {
           break;
         case 'nexa-store-designer':
           if (action === 'preview') return this.storeDesignerPreview();
+          break;
+        case 'nexa-content-manager':
+          if (action === 'overview') return this.content.overview();
+          if (action === 'list-pages') return this.content.list();
           break;
         case 'nexa-fraud-protection':
           if (action === 'scan') return this.fraudRiskScan();
@@ -176,6 +182,7 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-payment-reconciliation' && action === 'overview') return 'payments.read';
     if (slug === 'nexa-supplier-hub' && action === 'overview') return 'supplier.manage';
     if (slug === 'nexa-store-designer' && action === 'preview') return 'storefront.design';
+    if (slug === 'nexa-content-manager' && ['overview','list-pages'].includes(action)) return 'content.manage';
     if (slug === 'nexa-audit-compliance' && action === 'overview') return 'audit.read';
     if (slug === 'nexa-fraud-protection' && action === 'scan') return 'fraud.detect';
     if (slug === 'nexa-seo-manager' && action === 'audit') return 'seo.manage';
