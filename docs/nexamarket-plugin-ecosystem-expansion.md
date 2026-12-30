@@ -40,7 +40,7 @@ The initial expansion PR wires reviewed Admin Plugin Manager actions to existing
 
 These are read-only or preview actions; they do not send campaigns, issue refunds, block payments, alter orders or publish products. Existing customer storefront routes remain the source of truth for their current features.
 
-Fraud Protection and SEO Manager remain planned adapters. Marketing Automation reuses existing promotions/coupons/newsletter foundations but still needs its own consent-aware campaign orchestration. A public storefront plugin registry and per-feature storefront activation wiring are a subsequent implementation step.
+Fraud Protection now exposes repeated failed-payment signals for manual review only; it does not block payments. SEO Manager audits active product metadata gaps without changing product content. Marketing Automation reports coupons, flash sales and consented newsletter audience counts but does not send campaigns. Their deeper automated workflows remain future work. A public storefront plugin registry and per-feature storefront activation wiring are a subsequent implementation step.
 
 ## Delivery and activation policy
 
