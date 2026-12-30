@@ -1,0 +1,34 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const catalog = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-ecosystem.catalog.ts'), 'utf8');
+const service = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugins.service.ts'), 'utf8');
+const runtime = fs.readFileSync(path.join(root, 'src/marketplace-plugins/marketplace-plugin-runtime.service.ts'), 'utf8');
+const webApp = fs.readFileSync(path.join(root, '..', 'nexamarket-web', 'admin-console', 'app.js'), 'utf8');
+
+test('first-party storefront and admin ecosystem declares all 16 requested modules', () => {
+  const slugs = [
+    'nexa-recommendations','nexa-smart-search','nexa-wishlist-alerts','nexa-reviews-trust',
+    'nexa-sales-booster','nexa-rewards-referrals','nexa-customer-support','nexa-notifications',
+    'nexa-business-intelligence','nexa-cart-recovery','nexa-order-automation','nexa-fraud-protection',
+    'nexa-returns-refunds','nexa-vendor-intelligence','nexa-seo-manager','nexa-marketing-automation'
+  ];
+  for (const slug of slugs) assert.ok(catalog.includes("slug: '"+slug+"'"), 'missing '+slug);
+  assert.match(service, /ECOSYSTEM_PLUGINS/);
+  assert.match(service, /PLUGIN_SURFACES/);
+});
+
+test('planned plugins remain non-runnable until reviewed adapters are implemented', () => {
+  assert.match(catalog, /implementationStatus: 'PLANNED'/);
+  assert.match(catalog, /adapterReady: false/);
+  assert.match(service, /manifest\.adapterReady/);
+  assert.match(service, /This connector is catalogued but its runtime adapter is not implemented/);
+});
+
+test('Printful staging is authorized by its product-import capability', () => {
+  assert.match(runtime, /slug === 'printful' && action === 'stage-import'\) return 'supplier\.product_import'/);
+  assert.match(service, /slug:'printful'.*supplier\.product_import/);
+});
