@@ -1,9 +1,9 @@
 import { MarketplacePluginKind } from '@prisma/client';
 
 /**
- * First-party ecosystem roadmap catalogue. These entries are intentionally
- * non-runnable until their reviewed adapters and feature contracts ship.
- * A catalogue entry is not an executable plugin and cannot be enabled.
+ * First-party ecosystem catalogue. Existing-core and partial-core modules may
+ * expose reviewed read-only adapters; all other entries remain non-runnable
+ * until their reviewed adapters and feature contracts ship.
  */
 export const ECOSYSTEM_PLUGINS = [
   { slug: 'nexa-recommendations', name: 'Nexa Recommendations', description: 'Admin preview and storefront merchandising recommendations using NexaMarket featured placements, flash sales and existing customer-personalised recommendations.', kind: MarketplacePluginKind.NATIVE, category: 'storefront', capabilities: ['recommendations.read'], actions: ['preview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'EXISTING_CORE' },
