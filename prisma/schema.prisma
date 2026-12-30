@@ -1397,6 +1397,9 @@ model ApiGatewayKey {
   rateLimitPerMinute Int      @default(60)
   monthlyQuota       Int?
   usageCount         Int      @default(0)
+  minuteWindowStart  DateTime?
+  minuteWindowCount  Int      @default(0)
+  quotaWindowStart   DateTime?
   lastUsedAt         DateTime?
   expiresAt          DateTime?
   revokedAt          DateTime?
