@@ -102,7 +102,7 @@ export class MarketplacePluginRuntimeService {
           if (action === 'overview') return this.content.overview();
           if (action === 'list-pages') return this.content.list();
           if (action === 'create-page') return this.content.create(input as any, actorId);
-          if (action === 'update-page') return this.content.update(String(input.id ?? ''), input as any, actorId);
+          if (action === 'update-page') { const { id, ...pageInput } = input; return this.content.update(String(id ?? ''), pageInput as any, actorId); }
           if (action === 'publish-page') return this.content.publish(String(input.id ?? ''));
           if (action === 'archive-page') return this.content.archive(String(input.id ?? ''));
           break;
