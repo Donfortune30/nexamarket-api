@@ -28,7 +28,7 @@ export class MarketplacePluginsService {
  async storefrontRegistry(){
   const rows=await this.prisma.marketplacePlugin.findMany({
    where:{status:MarketplacePluginStatus.ENABLED},
-   select:{slug:true,version:true,manifest:true}
+   select:{slug:true,version:true}
   });
   const definitions=[...CATALOG,...ECOSYSTEM_PLUGINS];
   const plugins=rows.flatMap(row=>{
