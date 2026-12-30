@@ -101,6 +101,10 @@ export class MarketplacePluginRuntimeService {
         case 'nexa-content-manager':
           if (action === 'overview') return this.content.overview();
           if (action === 'list-pages') return this.content.list();
+          if (action === 'create-page') return this.content.create(input as any, actorId);
+          if (action === 'update-page') return this.content.update(String(input.id ?? ''), input as any, actorId);
+          if (action === 'publish-page') return this.content.publish(String(input.id ?? ''));
+          if (action === 'archive-page') return this.content.archive(String(input.id ?? ''));
           break;
         case 'nexa-fraud-protection':
           if (action === 'scan') return this.fraudRiskScan();
@@ -182,7 +186,7 @@ export class MarketplacePluginRuntimeService {
     if (slug === 'nexa-payment-reconciliation' && action === 'overview') return 'payments.read';
     if (slug === 'nexa-supplier-hub' && action === 'overview') return 'supplier.manage';
     if (slug === 'nexa-store-designer' && action === 'preview') return 'storefront.design';
-    if (slug === 'nexa-content-manager' && ['overview','list-pages'].includes(action)) return 'content.manage';
+    if (slug === 'nexa-content-manager' && ['overview','list-pages','create-page','update-page','publish-page','archive-page'].includes(action)) return 'content.manage';
     if (slug === 'nexa-audit-compliance' && action === 'overview') return 'audit.read';
     if (slug === 'nexa-fraud-protection' && action === 'scan') return 'fraud.detect';
     if (slug === 'nexa-seo-manager' && action === 'audit') return 'seo.manage';
