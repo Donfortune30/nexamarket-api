@@ -31,7 +31,7 @@ test('Content Manager admin writes are role-protected and public reads expose pu
 });
 
 test('Content Manager is a reviewed first-party plugin adapter', () => {
-  assert.match(catalog, /slug: 'nexa-content-manager'.*actions: \['overview','list-pages'\].*adapterReady: true/);
+  assert.match(catalog, /slug: 'nexa-content-manager'.*actions: \['overview','list-pages','create-page','update-page','publish-page','archive-page'\].*adapterReady: true/);
   assert.match(registry, /native\.nexa-content-manager/);
   assert.match(runtime, /this\.content\.overview\(\)/);
   assert.match(runtime, /this\.content\.list\(\)/);
