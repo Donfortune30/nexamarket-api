@@ -897,8 +897,8 @@ export class OrdersService {
           where: { isActive: true, country: { equals: destinationCountry, mode: 'insensitive' } },
           orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
         });
-        const applicableRule = taxRules.find(rule => !rule.state) ??
-          taxRules.find(rule => !!rule.state && rule.state.toLowerCase() === String(destinationState ?? '').toLowerCase());
+        const applicableRule = taxRules.find(rule => !!rule.state && rule.state.toLowerCase() === String(destinationState ?? '').toLowerCase()) ??
+          taxRules.find(rule => !rule.state);
         const taxableBase = subtotal.sub(rewardDiscount).sub(couponDiscount);
         const taxBase = taxableBase.add(applicableRule?.appliesToShipping ? shippingRate.fee : 0);
         const taxAmount = applicableRule
