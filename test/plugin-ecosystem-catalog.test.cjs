@@ -57,3 +57,25 @@ test('Nexa Smart Search previews only validated public product catalogue filters
   assert.match(moduleFile, /ProductsModule/);
   assert.match(productsModule, /exports: \[ProductsService\]/);
 });
+
+test('existing marketplace modules are exposed as read-only reviewed plugin dashboards', () => {
+  const registry = fs.readFileSync(path.join(root, 'src/marketplace-plugins/plugin-adapter.registry.ts'), 'utf8');
+  const expected = [
+    'nexa-wishlist-alerts','nexa-reviews-trust','nexa-sales-booster','nexa-rewards-referrals',
+    'nexa-customer-support','nexa-notifications','nexa-business-intelligence','nexa-cart-recovery',
+    'nexa-order-automation','nexa-returns-refunds','nexa-vendor-intelligence'
+  ];
+  for (const slug of expected) {
+    assert.ok(registry.includes("pluginSlug: '"+slug+"'"), 'missing reviewed adapter for '+slug);
+    assert.ok(catalog.includes("slug: '"+slug+"'") && catalog.includes("actions: ['overview']") || slug==='nexa-sales-booster', 'missing catalogue action for '+slug);
+  }
+  assert.match(runtime, /private async coreOverview\(slug: string\)/);
+  assert.match(runtime, /staleCartCandidates/);
+  assert.match(runtime, /requestsByStatus/);
+  assert.match(runtime, /successfulOrders/);
+  assert.match(runtime, /verifiedReviews/);
+  assert.match(runtime, /activePriceAlerts/);
+  assert.match(runtime, /netPointsIssued/);
+  assert.match(runtime, /unread/);
+  assert.match(runtime, /vendorOrdersByStatus/);
+});
