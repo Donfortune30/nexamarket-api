@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { MarketplacePluginStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CjSupplierService } from '../product-imports/cj-supplier.service';
+import { ProductImportsService } from '../product-imports/product-imports.service';
 import { ScheduledPromotionsService } from '../scheduled-promotions/scheduled-promotions.service';
 import { MarketplacePluginsService } from './marketplace-plugins.service';
 import { PrintifySupplierService } from './printify-supplier.service';
@@ -19,6 +20,7 @@ export class MarketplacePluginRuntimeService {
     private readonly registry: MarketplacePluginsService,
     private readonly printify: PrintifySupplierService,
     private readonly printful: PrintfulSupplierService,
+    private readonly productImports: ProductImportsService,
   ) {}
 
   async health(slug: string) {
@@ -66,6 +68,12 @@ export class MarketplacePluginRuntimeService {
           if(action==='stores') return this.printful.stores(token);
           if(action==='store-products') return this.printful.storeProducts(token,config.storeId?String(config.storeId):undefined,String(input.query??''),Number(input.offset??0));
           if(action==='store-product') return this.printful.storeProduct(token,input.productId,config.storeId?String(config.storeId):undefined);
+          if(action==='stage-import') {
+            const sourceId=String(input.sourceId??'').trim(), productId=input.productId;
+            if(!sourceId||!productId)throw new BadRequestException('sourceId and productId are required.');
+            const detail=await this.printful.storeProduct(token,productId,config.storeId?String(config.storeId):undefined);
+            return this.productImports.stagePrintfulProduct(sourceId,detail.product);
+          }
           if(action==='products') return this.printful.products(token,String(input.query??''),input.categoryId?String(input.categoryId):undefined);
           if(action==='product') return this.printful.product(token,input.productId);
           break;
