@@ -79,3 +79,15 @@ test('Printful adapter is compiled, configured and exposes bounded catalogue dis
   assert.ok(printful.includes('429'));
   assert.ok(printful.includes("Authorization: 'Bearer '"));
 });
+
+
+test('Printful adapter exposes bounded discovery of products already synced to the merchant store', () => {
+  const printful = fs.readFileSync(path.join(root, 'src/marketplace-plugins/printful-supplier.service.ts'), 'utf8');
+  assert.match(printful, /async storeProducts\(/);
+  assert.match(printful, /store\/products\?/);
+  assert.match(printful, /async storeProduct\(/);
+  assert.match(printful, /store\/products\/' \+ id/);
+  assert.match(runtimeService, /action==='store-products'/);
+  assert.match(runtimeService, /action==='store-product'/);
+  assert.match(service, /'store-products','store-product'/);
+});

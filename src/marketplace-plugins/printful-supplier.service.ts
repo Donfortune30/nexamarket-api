@@ -70,6 +70,59 @@ export class PrintfulSupplierService {
     };
   }
 
+  async storeProducts(token: string, storeId?: string, query = '', offset = 0) {
+    const safeOffset = Number.isInteger(Number(offset)) ? Math.max(0, Math.min(100000, Number(offset))) : 0;
+    const params = new URLSearchParams({ offset: String(safeOffset), limit: '100', status: 'all' });
+    const rows = await this.request<Array<any>>('store/products?' + params.toString(), token, storeId);
+    const term = String(query ?? '').trim().toLocaleLowerCase().slice(0, 100);
+    const products = (Array.isArray(rows) ? rows : []).filter(row =>
+      !term || [row.name, row.external_id].some(value => String(value ?? '').toLocaleLowerCase().includes(term)),
+    );
+    return {
+      provider: 'Printful',
+      offset: safeOffset,
+      total: products.length,
+      products: products.slice(0, 100).map(row => ({
+        id: row.id,
+        externalId: row.external_id ?? null,
+        name: row.name ?? null,
+        variants: Number(row.variants ?? 0),
+        synced: Number(row.synced ?? 0),
+        thumbnail: row.thumbnail_url ?? null,
+        ignored: Boolean(row.is_ignored),
+      })),
+    };
+  }
+
+  async storeProduct(token: string, productId: unknown, storeId?: string) {
+    const id = Number(productId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new BadRequestException('productId must be a positive integer.');
+    const row = await this.request<any>('store/products/' + id, token, storeId);
+    const product = row?.sync_product ?? row;
+    const variants = Array.isArray(row?.sync_variants) ? row.sync_variants : [];
+    return {
+      provider: 'Printful',
+      product: {
+        id: product?.id ?? id,
+        externalId: product?.external_id ?? null,
+        name: product?.name ?? null,
+        thumbnail: product?.thumbnail_url ?? product?.thumbnail ?? null,
+        variants: variants.slice(0, 100).map((variant: any) => ({
+          id: variant.id ?? null,
+          externalId: variant.external_id ?? null,
+          name: variant.name ?? null,
+          sku: variant.sku ?? null,
+          retailPrice: variant.retail_price ?? null,
+          currency: variant.currency ?? null,
+          productId: variant.product?.product_id ?? null,
+          variantId: variant.product?.variant_id ?? variant.variant_id ?? null,
+          availability: variant.availability_status ?? null,
+          files: Array.isArray(variant.files) ? variant.files.slice(0, 20) : [],
+        })),
+      },
+    };
+  }
+
   async product(token: string, productId: unknown) {
     const id = Number(productId);
     if (!Number.isSafeInteger(id) || id <= 0) throw new BadRequestException('productId must be a positive integer.');
