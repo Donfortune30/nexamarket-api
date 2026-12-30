@@ -22,6 +22,15 @@ export const ECOSYSTEM_PLUGINS = [
   { slug: 'nexa-vendor-intelligence', name: 'Nexa Vendor Intelligence', description: 'Seller and vendor-order performance snapshot; advanced scoring and service-level analytics remain in progress.', kind: MarketplacePluginKind.NATIVE, category: 'analytics', capabilities: ['vendor.analytics'], actions: ['overview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'PARTIAL_CORE' },
   { slug: 'nexa-seo-manager', name: 'Nexa SEO Manager', description: 'Audit active product metadata for missing descriptions and image gaps; does not rewrite product content.', kind: MarketplacePluginKind.NATIVE, category: 'storefront', capabilities: ['seo.manage'], actions: ['audit'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'PARTIAL_CORE' },
   { slug: 'nexa-marketing-automation', name: 'Nexa Marketing Automation', description: 'Read-only overview of active coupons, flash sales and consented newsletter subscribers; no outbound campaign messages are sent.', kind: MarketplacePluginKind.NATIVE, category: 'marketing', capabilities: ['marketing.segment'], actions: ['overview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'PARTIAL_CORE' },
+
+  { slug: 'nexa-shipping-hub', name: 'Nexa Shipping Hub', description: 'Read-only overview of configured delivery rates and vendor fulfilment statuses; carrier booking and tracking automation remain separate work.', kind: MarketplacePluginKind.NATIVE, category: 'shipping', capabilities: ['shipping.read'], actions: ['overview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'PARTIAL_CORE' },
+  { slug: 'nexa-tax-invoicing', name: 'Nexa Tax & Invoicing', description: 'Tax rules, invoice numbering, tax calculations and downloadable customer/vendor invoices.', kind: MarketplacePluginKind.NATIVE, category: 'finance', capabilities: ['tax.manage'], actions: [], configFields: [], adapterReady: false, requiresCredentials: false, implementationStatus: 'PLANNED' },
+  { slug: 'nexa-payment-reconciliation', name: 'Nexa Payment Reconciliation', description: 'Read-only reconciliation snapshot across payments, attempts and refund requests; no payment records are changed.', kind: MarketplacePluginKind.NATIVE, category: 'finance', capabilities: ['payments.read'], actions: ['overview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'EXISTING_CORE' },
+  { slug: 'nexa-supplier-hub', name: 'Nexa Supplier Hub', description: 'Unified view of supplier import sources, imported-product review queues and connected supplier plugins.', kind: MarketplacePluginKind.NATIVE, category: 'integrations', capabilities: ['supplier.manage'], actions: ['overview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'EXISTING_CORE' },
+  { slug: 'nexa-api-gateway', name: 'Nexa API Gateway', description: 'Managed API credentials, scoped access, webhook subscriptions, rotation and usage controls.', kind: MarketplacePluginKind.NATIVE, category: 'integrations', capabilities: ['api.manage'], actions: [], configFields: [], adapterReady: false, requiresCredentials: false, implementationStatus: 'PLANNED' },
+  { slug: 'nexa-store-designer', name: 'Nexa Store Designer', description: 'Safe preview of store identity and public presentation settings; visual layout editing remains in progress.', kind: MarketplacePluginKind.NATIVE, category: 'storefront', capabilities: ['storefront.design'], actions: ['preview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'PARTIAL_CORE' },
+  { slug: 'nexa-content-manager', name: 'Nexa Content Manager', description: 'Manage landing pages, FAQs, announcements, editorial content and publishing workflows.', kind: MarketplacePluginKind.NATIVE, category: 'content', capabilities: ['content.manage'], actions: [], configFields: [], adapterReady: false, requiresCredentials: false, implementationStatus: 'PLANNED' },
+  { slug: 'nexa-audit-compliance', name: 'Nexa Audit & Compliance', description: 'Read-only audit overview for plugin executions, developer submissions and authentication security events.', kind: MarketplacePluginKind.NATIVE, category: 'security', capabilities: ['audit.read'], actions: ['overview'], configFields: [], adapterReady: true, requiresCredentials: false, implementationStatus: 'EXISTING_CORE' },
 ] as const;
 
 export const PLUGIN_SURFACES: Record<string, readonly ('STOREFRONT' | 'ADMIN')[]> = {
@@ -52,4 +61,12 @@ export const PLUGIN_SURFACES: Record<string, readonly ('STOREFRONT' | 'ADMIN')[]
   'nexa-vendor-intelligence': ['ADMIN'],
   'nexa-seo-manager': ['STOREFRONT', 'ADMIN'],
   'nexa-marketing-automation': ['ADMIN'],
+  'nexa-shipping-hub': ['STOREFRONT', 'ADMIN'],
+  'nexa-tax-invoicing': ['STOREFRONT', 'ADMIN'],
+  'nexa-payment-reconciliation': ['ADMIN'],
+  'nexa-supplier-hub': ['ADMIN'],
+  'nexa-api-gateway': ['ADMIN'],
+  'nexa-store-designer': ['STOREFRONT', 'ADMIN'],
+  'nexa-content-manager': ['STOREFRONT', 'ADMIN'],
+  'nexa-audit-compliance': ['ADMIN'],
 };
