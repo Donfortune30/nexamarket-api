@@ -84,7 +84,7 @@ The registry currently includes the three first-party Nexa adapters plus CJdrops
 
 
 ## Printful adapter
-Printful is an additional verified print-on-demand supplier adapter. It uses a merchant-created private API token stored in the encrypted plugin configuration vault. Create a token in the Printful Developer Portal and grant only the read scopes required for the selected endpoints. Store/account access may require a store context; use the optional storeId setting only for account-level tokens.
+Printful is an additional verified print-on-demand supplier adapter. It uses a merchant-created private API token stored in the encrypted plugin configuration vault. Create a private token in the Printful Developer Portal and grant only the scopes needed by the endpoints you intend to use. Store/account access may require a store context; use the optional storeId setting only for account-level tokens.
 
 Supported admin runtime actions:
 - `stores`: list stores visible to the token.
