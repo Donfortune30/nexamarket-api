@@ -58,9 +58,10 @@ test('seller cannot edit regular price below an existing promotion price', async
 
 test('public product listing adds a publication-time gate without overwriting search filters', async () => {
   let query;
+  let fallbackQuery;
   const prisma = {
     product: {
-      findMany: async args => { query = args; return []; },
+      findMany: async args => { if (args.select) { fallbackQuery = args; return []; } query = args; return []; },
       count: async () => 0,
     },
     $transaction: async operations => Promise.all(operations),
@@ -68,4 +69,6 @@ test('public product listing adds a publication-time gate without overwriting se
   await new ProductsService(prisma).listPublic({ q: 'phone' });
   assert.ok(query.where.AND.some(part => part.OR.some(condition => condition.publishAt === null || condition.publishAt?.lte instanceof Date)));
   assert.equal(query.where.OR.length, 3);
+  assert.equal(fallbackQuery.take, 500);
+  assert.equal(fallbackQuery.where.OR, undefined);
 });
