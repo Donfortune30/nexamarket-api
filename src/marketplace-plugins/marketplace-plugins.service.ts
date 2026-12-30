@@ -4,6 +4,7 @@ import { MarketplacePluginKind, MarketplacePluginStatus, MarketplacePluginSubmis
 import { validateNexaPluginManifest } from './plugin-developer.contract';
 import { getRegisteredPluginAdapterByReference } from './plugin-adapter.registry';
 import { PrismaService } from '../prisma/prisma.service';
+import { ECOSYSTEM_PLUGINS, PLUGIN_SURFACES } from './plugin-ecosystem.catalog';
 
 const CATALOG = [
  {slug:'nexa-smart-promotions',name:'Nexa Smart Promotions',description:'First-party campaign scheduling, flash-sale placement and promotion rules.',kind:MarketplacePluginKind.NATIVE,category:'marketing',capabilities:['campaigns.manage','promotions.schedule'],actions:['process-due'],configFields:[],adapterReady:true,requiresCredentials:false},
@@ -22,7 +23,7 @@ const CATALOG = [
 @Injectable()
 export class MarketplacePluginsService {
  constructor(private readonly prisma:PrismaService) {}
- catalog(){return CATALOG;}
+ catalog(){return [...CATALOG, ...ECOSYSTEM_PLUGINS].map(p=>({...p,surfaces:PLUGIN_SURFACES[p.slug]??['ADMIN']}));}
  async submitDeveloperPlugin(input:{manifest:unknown;developerName:string;developerEmail:string;organization?:string;repositoryUrl?:string;adapterNotes:string},actorId:string){
   if(!input||typeof input!=='object') throw new BadRequestException('Submission payload is required.');
   const validation=validateNexaPluginManifest(input.manifest);
@@ -68,13 +69,13 @@ export class MarketplacePluginsService {
  async list(){
   const rows=await this.prisma.marketplacePlugin.findMany({orderBy:[{category:'asc'},{name:'asc'}]});
   const bySlug=new Map(rows.map(r=>[r.slug,r]));
-  return CATALOG.map(p=>({...p,installation:bySlug.has(p.slug)?this.publicRecord(bySlug.get(p.slug)!):null}));
+  return [...CATALOG, ...ECOSYSTEM_PLUGINS].map(p=>({...p,surfaces:PLUGIN_SURFACES[p.slug]??['ADMIN'],installation:bySlug.has(p.slug)?this.publicRecord(bySlug.get(p.slug)!):null}));
  }
  async install(slug:string){
-  const def=CATALOG.find(p=>p.slug===slug); if(!def) throw new NotFoundException('Plugin is not in the approved catalogue.');
+  const def=[...CATALOG, ...ECOSYSTEM_PLUGINS].find(p=>p.slug===slug); if(!def) throw new NotFoundException('Plugin is not in the approved catalogue.');
   const old=await this.prisma.marketplacePlugin.findUnique({where:{slug}});
   if(old && old.status!==MarketplacePluginStatus.AVAILABLE) throw new ConflictException('Plugin is already installed.');
-  const data={name:def.name,description:def.description,version:'1.0.0',kind:def.kind,category:def.category,provider:'provider' in def?def.provider:null,manifest:{capabilities:def.capabilities,configFields:def.configFields,adapterReady:def.adapterReady,requiresCredentials:def.requiresCredentials,actions:'actions' in def?def.actions:[]} as any,status:MarketplacePluginStatus.INSTALLED,installedAt:new Date(),lastHealthStatus:'not_checked'};
+  const data={name:def.name,description:def.description,version:'1.0.0',kind:def.kind,category:def.category,provider:'provider' in def?def.provider:null,manifest:{capabilities:def.capabilities,configFields:def.configFields,adapterReady:def.adapterReady,requiresCredentials:def.requiresCredentials,actions:'actions' in def?def.actions:[],surfaces:PLUGIN_SURFACES[def.slug]??['ADMIN'],implementationStatus:'implementationStatus' in def?def.implementationStatus:(def.adapterReady?'AVAILABLE':'PLANNED')} as any,status:MarketplacePluginStatus.INSTALLED,installedAt:new Date(),lastHealthStatus:'not_checked'};
   const row=old?await this.prisma.marketplacePlugin.update({where:{slug},data}):await this.prisma.marketplacePlugin.create({data:{slug,...data}});
   return this.publicRecord(row);
  }
