@@ -24,7 +24,7 @@ test('all 16 requested ecosystem modules are backed by reviewed adapters before 
   assert.doesNotMatch(catalog, /implementationStatus: 'PLANNED'/);
   assert.match(catalog, /adapterReady: true/);
   assert.match(service, /manifest\.adapterReady/);
-  assert.match(service, /getRegisteredPluginAdapterBySlug/);
+  assert.match(runtime, /getRegisteredPluginAdapterBySlug/);
 });
 
 test('Printful staging is authorized by its product-import capability', () => {
