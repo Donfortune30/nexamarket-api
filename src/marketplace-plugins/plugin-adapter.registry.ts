@@ -18,6 +18,7 @@ export const REGISTERED_PLUGIN_ADAPTERS: readonly RegisteredPluginAdapter[] = Ob
   { reference: 'native.nexa-payment-reconciliation', pluginSlug: 'nexa-payment-reconciliation', kind: 'NATIVE', capabilities: ['payments.read'] },
   { reference: 'native.nexa-supplier-hub', pluginSlug: 'nexa-supplier-hub', kind: 'NATIVE', capabilities: ['supplier.manage'] },
   { reference: 'native.nexa-store-designer', pluginSlug: 'nexa-store-designer', kind: 'NATIVE', capabilities: ['storefront.design'] },
+  { reference: 'native.nexa-content-manager', pluginSlug: 'nexa-content-manager', kind: 'NATIVE', capabilities: ['content.manage'] },
   { reference: 'native.nexa-audit-compliance', pluginSlug: 'nexa-audit-compliance', kind: 'NATIVE', capabilities: ['audit.read'] },
   { reference: 'native.nexa-smart-search', pluginSlug: 'nexa-smart-search', kind: 'NATIVE', capabilities: ['search.read'] },
   { reference: 'native.nexa-wishlist-alerts', pluginSlug: 'nexa-wishlist-alerts', kind: 'NATIVE', capabilities: ['wishlist.read'] },
