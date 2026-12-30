@@ -33,7 +33,7 @@ export class StoreContentService {
     this.validatePageInput(input, true);
     try {
       return await this.prisma.storeContentPage.create({
-        data: { ...input, createdById: actorId, updatedById: actorId },
+        data: { slug: input.slug, title: input.title, body: input.body, summary: input.summary, seoTitle: input.seoTitle, seoDescription: input.seoDescription, createdById: actorId, updatedById: actorId },
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -54,7 +54,7 @@ export class StoreContentService {
     try {
       return await this.prisma.storeContentPage.update({
         where: { id },
-        data: { ...input, updatedById: actorId },
+        data: { ...(input.slug !== undefined ? { slug: input.slug } : {}), ...(input.title !== undefined ? { title: input.title } : {}), ...(input.body !== undefined ? { body: input.body } : {}), ...(input.summary !== undefined ? { summary: input.summary } : {}), ...(input.seoTitle !== undefined ? { seoTitle: input.seoTitle } : {}), ...(input.seoDescription !== undefined ? { seoDescription: input.seoDescription } : {}), updatedById: actorId },
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
