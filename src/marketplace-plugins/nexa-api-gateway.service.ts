@@ -66,13 +66,15 @@ export class NexaApiGatewayService {
   async saveWebhook(input: any, actorId: string) {
     const name = String(input?.name ?? '').trim();
     const targetUrl = String(input?.targetUrl ?? '').trim();
-    const events = Array.isArray(input?.events) ? [...new Set(input.events.map((x: unknown) => String(x).trim()).filter(Boolean))] : [];
+    const events: string[] = Array.isArray(input?.events)
+      ? [...new Set<string>(input.events.map((x: unknown) => String(x).trim()).filter((x: string) => Boolean(x)))]
+      : [];
     if (name.length < 2 || name.length > 100) throw new BadRequestException('Webhook name must contain 2–100 characters.');
-    if (!events.length || events.length > 30 || events.some((x: string) => !SCOPE.test(x))) throw new BadRequestException('Provide 1–30 valid event identifiers.');
+    if (!events.length || events.length > 30 || events.some(x => !SCOPE.test(x))) throw new BadRequestException('Provide 1–30 valid event identifiers.');
     let parsed: URL;
     try { parsed = new URL(targetUrl); } catch { throw new BadRequestException('Webhook target must be a valid HTTPS URL.'); }
     const host = parsed.hostname.toLowerCase();
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || host === 'localhost' || host.endsWith('.local') || host === '::1' || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) throw new BadRequestException('Webhook target must use HTTPS and a publicly routable hostname.');
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || host === 'localhost' || host.endsWith('.local') || host === '::1' || /^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.)/.test(host)) throw new BadRequestException('Webhook target must use HTTPS and a publicly routable hostname.');
     if (targetUrl.length > 500) throw new BadRequestException('Webhook target URL is too long.');
     if (input?.id) {
       const existing = await this.prisma.apiGatewayWebhook.findUnique({ where: { id: String(input.id) } });
