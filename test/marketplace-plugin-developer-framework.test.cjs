@@ -89,5 +89,6 @@ test('Printful adapter exposes bounded discovery of products already synced to t
   assert.match(printful, /store\/products\/' \+ id/);
   assert.match(runtimeService, /action==='store-products'/);
   assert.match(runtimeService, /action==='store-product'/);
+  assert.match(runtimeService, /\['stores','store-products','store-product'\]\.includes\(action\).*supplier\.catalogue/);
   assert.match(service, /'store-products','store-product'/);
 });
