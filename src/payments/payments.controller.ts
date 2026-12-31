@@ -11,6 +11,18 @@ type RequestWithUser = { user: { id: string }; rawBody?: Buffer };
 export class PaymentsController {
   constructor(private readonly payments: PaymentsService, @Optional() private readonly payouts?: PayoutsService) {}
 
+  @Public()
+  @Get('international-card-support')
+  internationalCardSupport() {
+    return this.payments.internationalCardReadiness();
+  }
+
+  @Get('admin/international-card-readiness')
+  @Roles(UserRole.ADMIN)
+  internationalCardReadinessForAdmin() {
+    return this.payments.internationalCardReadiness();
+  }
+
   @Get('pay-with-bank/banks')
   @Roles(UserRole.CUSTOMER)
   listPayWithBankBanks() {
