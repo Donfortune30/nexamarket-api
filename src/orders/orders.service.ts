@@ -1108,7 +1108,7 @@ export class OrdersService {
     const vendor = await this.prisma.vendor.findFirst({ where: { ownerId: userId, status: VendorStatus.APPROVED }, select: { id: true } });
     if (!vendor) throw new NotFoundException('An approved seller account is required to manage fulfilment.');
     try {
-      return await this.prisma.$transaction(async tx => {
+      const updatedVendorOrder = await this.prisma.$transaction(async tx => {
       // Revalidate approval inside the same serializable transaction as the
       // fulfilment write so a concurrent suspension immediately blocks seller actions.
       const activeVendor = await tx.vendor.findFirst({
@@ -1208,6 +1208,18 @@ export class OrdersService {
       });
       return tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      try {
+        await this.webhooks.publishEvent('order.fulfilment.updated', {
+          orderId: updatedVendorOrder.order.id, orderNumber: updatedVendorOrder.order.orderNumber,
+          vendorOrderId: updatedVendorOrder.id, vendorId: updatedVendorOrder.vendor.id,
+          vendorName: updatedVendorOrder.vendor.name, vendorOrderStatus: updatedVendorOrder.status,
+          orderStatus: updatedVendorOrder.order.status, carrierName: updatedVendorOrder.carrierName,
+          trackingNumber: updatedVendorOrder.trackingNumber, trackingUrl: updatedVendorOrder.trackingUrl,
+          estimatedDeliveryAt: updatedVendorOrder.estimatedDeliveryAt?.toISOString() ?? null,
+          updatedAt: updatedVendorOrder.updatedAt.toISOString(),
+        });
+      } catch { /* Keep committed fulfilment changes successful if webhook queuing fails. */ }
+      return updatedVendorOrder;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
         throw new ConflictException('Another fulfilment update was saved at the same time. Refresh and try again.');
@@ -1217,7 +1229,7 @@ export class OrdersService {
   }
 
   async cancelPendingOrder(customerId: string, orderId: string) {
-    return this.prisma.$transaction(async tx => {
+    const cancelledOrder = await this.prisma.$transaction(async tx => {
       const order = await tx.order.findFirst({
         where: { id: orderId, customerId },
         select: {
@@ -1321,6 +1333,13 @@ export class OrdersService {
       });
       return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    try {
+      await this.webhooks.publishEvent('order.cancelled', {
+        orderId: cancelledOrder.id, orderNumber: cancelledOrder.orderNumber,
+        status: cancelledOrder.status, cancelledAt: cancelledOrder.updatedAt.toISOString(),
+      });
+    } catch { /* A webhook queue outage must not undo a committed cancellation. */ }
+    return cancelledOrder;
   }
 
   async getAdminFulfilmentMonitoring(statusInput?: string, limitInput?: string) {
