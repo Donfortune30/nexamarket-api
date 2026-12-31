@@ -11,5 +11,5 @@ test('international card readiness explains Paystack approval without falsely cl
   assert.equal(result.merchantApprovalRequired, true);
   assert.equal(result.merchantApprovalCanBeVerifiedByApi, false);
   assert.match(result.adminAction, /Accept international payments/);
-  assert.match(result.customerNotice, /cardholder currency/);
+  assert.match(result.customerCurrencyConversion, /cardholder currency/);
 });
