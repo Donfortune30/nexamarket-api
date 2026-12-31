@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, ProductDisplaySection, ProductQuestionStatus, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
@@ -22,7 +23,7 @@ const productRelations = {
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService, private readonly webhooks: NexaWebhookDeliveryService, private readonly priceAlerts?: PriceDropAlertsService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService, @Optional() private readonly priceAlerts?: PriceDropAlertsService) {}
 
   private pageOptions(query: Record<string, string | undefined>) {
     const pageValue = Number(query.page ?? 1);
@@ -331,16 +332,14 @@ export class ProductsService {
           reason: 'Initial stock entered when product was created.',
         },
       });
-      return product;
-    });
-    try {
-      await this.webhooks.publishEvent('product.created', {
+      await this.webhooks?.recordEvent(tx, 'product.created', {
         productId: product.id, name: product.name, slug: product.slug,
         vendorId: product.vendor.id, vendorName: product.vendor.name,
         price: product.price.toString(), currency: product.currency, stock: product.stock,
         status: product.status, createdAt: product.createdAt.toISOString(),
       });
-    } catch { /* Product creation is committed independently of webhook availability. */ }
+      return product;
+    });
     return product;
   }
 
@@ -440,16 +439,15 @@ export class ProductsService {
           changedById: ownerId,
         }});
       }
-      return tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    try {
-      await this.webhooks.publishEvent('product.updated', {
+      const product = await tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
+      await this.webhooks?.recordEvent(tx, 'product.updated', {
         productId: product.id, name: product.name, slug: product.slug,
         vendorId: product.vendor.id, vendorName: product.vendor.name,
         price: product.price.toString(), currency: product.currency, stock: product.stock,
         status: product.status, updatedAt: product.updatedAt.toISOString(),
       });
-    } catch { /* Product updates must not fail after the database commit. */ }
+      return product;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return product;
   }
 
@@ -510,14 +508,18 @@ export class ProductsService {
       select: { id: true },
     });
     if (!existing) throw new NotFoundException('Product not found in your store.');
-    const product = await this.prisma.product.update({
-      where: { id: productId },
-      data: { status: ProductStatus.ARCHIVED },
-      select: { id: true, name: true, status: true, updatedAt: true },
+    return this.prisma.$transaction(async tx => {
+      const product = await tx.product.update({
+        where: { id: productId },
+        data: { status: ProductStatus.ARCHIVED },
+        select: { id: true, name: true, status: true, updatedAt: true },
+      });
+      await this.webhooks?.recordEvent(tx, 'product.status_changed', {
+        productId: product.id, name: product.name, status: product.status,
+        changedAt: product.updatedAt.toISOString(),
+      });
+      return product;
     });
-    try { await this.webhooks.publishEvent('product.status_changed', { productId: product.id, name: product.name, status: product.status, changedAt: product.updatedAt.toISOString() }); }
-    catch { /* Preserve the committed product archive if webhook queuing is unavailable. */ }
-    return product;
   }
 
   async listPublicReviews(productId: string) {
@@ -752,7 +754,7 @@ export class ProductsService {
             : 'Your product "' + current.name + '" has been restored to public marketplace view.',
           href: '/vendor/products',
         }});
-        return tx.product.findUniqueOrThrow({
+        const product = await tx.product.findUniqueOrThrow({
           where: { id: productId },
           include: {
             vendor: { select: { id: true, name: true, status: true } },
@@ -760,14 +762,13 @@ export class ProductsService {
             moderationHistory: { orderBy: { createdAt: 'desc' }, take: 10 },
           },
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      try {
-        await this.webhooks.publishEvent('product.status_changed', {
+        await this.webhooks?.recordEvent(tx, 'product.status_changed', {
           productId: product.id, name: product.name, status: product.status,
           vendorId: product.vendor.id, vendorName: product.vendor.name,
           changedAt: new Date().toISOString(),
         });
-      } catch { /* Keep moderation committed even if the webhook queue is unavailable. */ }
+        return product;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return { message: nextStatus === ProductStatus.ARCHIVED ? 'Product listing archived from public view.' : 'Product listing restored to public view.', product };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {

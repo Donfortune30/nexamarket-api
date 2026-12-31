@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus, VendorLedgerEntryType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,7 +8,7 @@ import { NexaWebhookDeliveryService } from '../marketplace-plugins/nexa-webhook-
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService, private readonly webhooks: NexaWebhookDeliveryService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService) {}
 
   private get secret() {
     const key = process.env.PAYSTACK_SECRET_KEY;
@@ -962,7 +962,6 @@ export class PaymentsService {
       throw new ConflictException('Verified payment details do not match the marketplace order.');
     }
 
-    let paymentSucceededEvent = false;
     await this.prisma.$transaction(async tx => {
       const attemptChanged = await tx.paymentAttempt.updateMany({
         where: { id: attempt.id, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
@@ -1007,7 +1006,13 @@ export class PaymentsService {
           where: { id: payment.orderId, status: OrderStatus.PENDING },
           data: { status: OrderStatus.PAID },
         });
-        paymentSucceededEvent = orderChanged.count === 1;
+        if (orderChanged.count === 1) {
+          await this.webhooks?.recordEvent(tx, 'order.paid', {
+            orderId: payment.order.id, orderNumber: payment.order.orderNumber,
+            paymentId: payment.id, provider: payment.provider, providerReference: reference,
+            amount: payment.amount.toString(), currency: payment.currency, paidAt: new Date().toISOString(),
+          });
+        }
       }
 
       if (!cancelled) {
@@ -1037,15 +1042,6 @@ export class PaymentsService {
         }
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    if (paymentSucceededEvent) {
-      try {
-        await this.webhooks.publishEvent('order.paid', {
-          orderId: payment.order.id, orderNumber: payment.order.orderNumber,
-          paymentId: payment.id, provider: payment.provider, providerReference: reference,
-          amount: payment.amount.toString(), currency: payment.currency, paidAt: new Date().toISOString(),
-        });
-      } catch { /* Payment confirmation remains successful if webhook queuing fails. */ }
-    }
     return { accepted: true, providerStatus: verified.status };
   }
 

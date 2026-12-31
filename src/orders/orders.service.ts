@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, UserRole, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
@@ -38,7 +39,7 @@ const orderInclude = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService, private readonly webhooks: NexaWebhookDeliveryService) {}
+  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService) {}
 
 
   async listAdminDisputeQueue(filters: { status?: string; page?: string; limit?: string; query?: string } = {}) {
@@ -1018,18 +1019,17 @@ export class OrdersService {
         }
 
         await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-        return tx.order.findUniqueOrThrow({
+        const createdOrder = await tx.order.findUniqueOrThrow({
           where: { id: order.id },
           include: orderInclude,
         });
+        await this.webhooks?.recordEvent(tx, 'order.created', {
+          orderId: createdOrder.id, orderNumber: createdOrder.orderNumber,
+          status: createdOrder.status, total: createdOrder.total.toString(),
+          currency: createdOrder.currency, createdAt: createdOrder.createdAt.toISOString(),
+        });
+        return createdOrder;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
-      if (this.webhooks) {
-        try {
-          await this.webhooks.publishEvent('order.created', { orderId: createdOrder.id, orderNumber: createdOrder.orderNumber, status: createdOrder.status, total: createdOrder.total.toString(), currency: createdOrder.currency, createdAt: createdOrder.createdAt.toISOString() });
-        } catch {
-          // The order is already committed; a webhook queue outage must not turn checkout into a false failure.
-        }
-      }
       return createdOrder;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -1206,19 +1206,18 @@ export class OrdersService {
           href: `/orders/${current.order.id}`,
         },
       });
-      return tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
+      const updated = await tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
+      await this.webhooks?.recordEvent(tx, 'order.fulfilment.updated', {
+        orderId: updated.order.id, orderNumber: updated.order.orderNumber,
+        vendorOrderId: updated.id, vendorId: updated.vendor.id,
+        vendorName: updated.vendor.name, vendorOrderStatus: updated.status,
+        orderStatus: updated.order.status, carrierName: updated.carrierName,
+        trackingNumber: updated.trackingNumber, trackingUrl: updated.trackingUrl,
+        estimatedDeliveryAt: updated.estimatedDeliveryAt?.toISOString() ?? null,
+        updatedAt: updated.updatedAt.toISOString(),
+      });
+      return updated;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      try {
-        await this.webhooks.publishEvent('order.fulfilment.updated', {
-          orderId: updatedVendorOrder.order.id, orderNumber: updatedVendorOrder.order.orderNumber,
-          vendorOrderId: updatedVendorOrder.id, vendorId: updatedVendorOrder.vendor.id,
-          vendorName: updatedVendorOrder.vendor.name, vendorOrderStatus: updatedVendorOrder.status,
-          orderStatus: updatedVendorOrder.order.status, carrierName: updatedVendorOrder.carrierName,
-          trackingNumber: updatedVendorOrder.trackingNumber, trackingUrl: updatedVendorOrder.trackingUrl,
-          estimatedDeliveryAt: updatedVendorOrder.estimatedDeliveryAt?.toISOString() ?? null,
-          updatedAt: updatedVendorOrder.updatedAt.toISOString(),
-        });
-      } catch { /* Keep committed fulfilment changes successful if webhook queuing fails. */ }
       return updatedVendorOrder;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
@@ -1331,14 +1330,13 @@ export class OrdersService {
           href: `/orders/${order.id}`,
         },
       });
-      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    try {
-      await this.webhooks.publishEvent('order.cancelled', {
+      const cancelledOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
+      await this.webhooks?.recordEvent(tx, 'order.cancelled', {
         orderId: cancelledOrder.id, orderNumber: cancelledOrder.orderNumber,
         status: cancelledOrder.status, cancelledAt: cancelledOrder.updatedAt.toISOString(),
       });
-    } catch { /* A webhook queue outage must not undo a committed cancellation. */ }
+      return cancelledOrder;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return cancelledOrder;
   }
 
