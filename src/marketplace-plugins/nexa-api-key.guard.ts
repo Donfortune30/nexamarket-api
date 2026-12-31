@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, TooManyRequestsException, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, HttpException, HttpStatus, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { createHash, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,7 +13,7 @@ export class NexaApiKeyGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const required = this.reflector.getAllAndOverride<string[]>(NEXA_API_SCOPES, [context.getHandler(), context.getClass()]) ?? [];
     const request = context.switchToHttp().getRequest();
-    const supplied = request.headers['x-nexa-api-key'] ?? request.headers.authorization?.replace(/^Bearer\s+/i, '');
+    const supplied = request.headers['x-nexa-api-key'] ?? request.headers.authorization?.replace(/^Bearer\\s+/i, '');
     if (typeof supplied !== 'string' || !/^nexa_live_[a-f0-9]{64}$/.test(supplied)) throw new UnauthorizedException('A valid NexaMarket API key is required.');
     const prefix = supplied.slice(0, 20);
     const row = await this.prisma.apiGatewayKey.findUnique({ where: { keyPrefix: prefix } });
@@ -45,9 +45,9 @@ export class NexaApiKeyGuard implements CanActivate {
       if (!current || current.revokedAt || (current.expiresAt && current.expiresAt <= new Date())) throw new UnauthorizedException('API key is invalid, expired or revoked.');
       const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
       const minuteStart = new Date(); minuteStart.setUTCSeconds(0, 0);
-      if (current.monthlyQuota !== null && current.quotaWindowStart && current.quotaWindowStart >= monthStart && current.usageCount >= current.monthlyQuota) throw new TooManyRequestsException('Monthly API quota exceeded.');
-      if (current.minuteWindowStart && current.minuteWindowStart >= minuteStart && current.minuteWindowCount >= current.rateLimitPerMinute) throw new TooManyRequestsException('Per-minute API rate limit exceeded.');
-      throw new TooManyRequestsException('API usage limit reached. Retry shortly.');
+      if (current.monthlyQuota !== null && current.quotaWindowStart && current.quotaWindowStart >= monthStart && current.usageCount >= current.monthlyQuota) throw new HttpException('Monthly API quota exceeded.', HttpStatus.TOO_MANY_REQUESTS);
+      if (current.minuteWindowStart && current.minuteWindowStart >= minuteStart && current.minuteWindowCount >= current.rateLimitPerMinute) throw new HttpException('Per-minute API rate limit exceeded.', HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException('API usage limit reached. Retry shortly.', HttpStatus.TOO_MANY_REQUESTS);
     }
     request.nexaApiKey = { id: row.id, name: row.name, scopes: row.scopes };
     return true;
