@@ -1019,10 +1019,17 @@ export class PaymentsService {
       });
       return { accepted: false, providerStatus: verified.status };
     }
-    if (verified.status !== 'success' || verified.currency !== 'NGN') return { accepted: false, providerStatus: verified.status };
+    if (verified.status !== 'success') return { accepted: false, providerStatus: verified.status };
     const payment = await this.prisma.payment.findUnique({ where: { id: attempt.paymentId }, include: { order: { include: { vendorOrders: { select: { id: true, vendorId: true, subtotal: true } } } } } });
     if (!payment) return { accepted: false };
+    // Reconcile against both the immutable attempt snapshot and the canonical
+    // payment record. A valid provider success in a different currency, or a
+    // stale/mismatched attempt amount, must never settle this order.
     const expectedKobo = Math.round(Number(attempt.amount) * 100);
+    const paymentKobo = Math.round(Number(payment.amount) * 100);
+    if (verified.currency !== 'NGN' || attempt.currency !== payment.currency || payment.currency !== 'NGN' || !Number.isSafeInteger(paymentKobo) || paymentKobo !== expectedKobo) {
+      throw new ConflictException('Verified payment currency or amount does not match the marketplace payment record.');
+    }
     const alreadySucceeded = attempt.status === PaymentStatus.SUCCESS;
     const duplicateSuccessfulAttempt = payment.status === PaymentStatus.SUCCESS && payment.providerRef !== reference && !alreadySucceeded;
     if (
