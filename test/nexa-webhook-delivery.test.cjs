@@ -15,7 +15,9 @@ test('webhook delivery queue is durable, idempotent and indexed for due work', (
 
 test('webhook delivery signs event payloads and pins validated public DNS addresses', () => {
   const service = read('src/marketplace-plugins/nexa-webhook-delivery.service.ts');
-  assert.match(service, /createHmac\('sha256'/);
+  const signer = read('src/marketplace-plugins/nexa-webhook-signature.ts');
+  assert.match(signer, /createHmac\('sha256'/);
+  assert.match(service, /createWebhookSignature\(secret, timestamp, delivery\.eventId/);
   assert.match(service, /X-Nexa-Signature/);
   assert.match(service, /lookup\(url\.hostname/);
   assert.match(service, /resolved\.some\(item => !isPublicAddress/);
