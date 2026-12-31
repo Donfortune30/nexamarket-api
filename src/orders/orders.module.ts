@@ -5,10 +5,10 @@ import { CustomerDeliveryConfirmationController } from './customer-delivery-conf
 import { CustomerDeliveryConfirmationService } from './customer-delivery-confirmation.service';
 import { RewardsModule } from '../rewards/rewards.module';
 import { CouponsModule } from '../coupons/coupons.module';
-import { MarketplacePluginsModule } from '../marketplace-plugins/marketplace-plugins.module';
+import { NexaWebhookDeliveryModule } from '../marketplace-plugins/nexa-webhook-delivery.module';
 
 @Module({
-  imports: [RewardsModule, CouponsModule, MarketplacePluginsModule],
+  imports: [RewardsModule, CouponsModule, NexaWebhookDeliveryModule],
   controllers: [OrdersController, CustomerDeliveryConfirmationController],
   providers: [OrdersService, CustomerDeliveryConfirmationService],
 })
