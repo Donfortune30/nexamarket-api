@@ -20,8 +20,15 @@ export class PaymentsService {
     return {
       provider: 'PAYSTACK',
       checkoutCurrency: 'NGN',
+      supportedMerchantCurrencies: ['NGN', 'USD'],
+      defaultSettlementCurrency: 'NGN',
+      usdSettlement: {
+        status: 'NOT_VERIFIED',
+        requires: 'A Nigeria-based merchant must have an approved USD domiciliary account. Paystack currently specifies a Zenith Bank USD domiciliary account for USD payouts.',
+        adminAction: 'If USD settlement is required, confirm the USD account is added and approved in Paystack Dashboard → Settings → Accounts. Do not change NexaMarket order currency until USD charging, payout and ledger reconciliation are separately enabled and tested.',
+      },
       supportedInternationalCardNetworks: ['Visa', 'Mastercard', 'Verve'],
-      customerCurrencyConversion: 'The card issuer converts the NGN charge into the cardholder currency.',
+      customerCurrencyConversion: 'For NGN orders, the card issuer converts the NGN charge into the cardholder currency. USD merchant settlement is separate and does not automatically make NexaMarket orders USD-priced.',
       merchantApprovalRequired: true,
       merchantApprovalCanBeVerifiedByApi: false,
       adminAction: 'In the Paystack Dashboard, open Settings → Preferences and confirm “Accept international payments” is enabled. If it is not enabled, submit the international payments request after completing business activation and compliance.',
