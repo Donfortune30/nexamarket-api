@@ -103,7 +103,17 @@ export class MarketplacePluginsService {
   return this.publicRecord(await this.prisma.marketplacePlugin.update({where:{slug},data:{configCiphertext:ciphertext,lastError:null}}));
  }
  async setEnabled(slug:string,enabled:boolean){
-  const row=await this.prisma.marketplacePlugin.findUnique({where:{slug}}); if(!row) throw new NotFoundException('Plugin is not installed.');
+  let row=await this.prisma.marketplacePlugin.findUnique({where:{slug}});
+  // Heal legacy/catalogue state drift: the Admin UI can expose an installed action
+  // while an older or partially migrated database has no matching installation row.
+  // Recreate only from the server-owned catalogue; never accept a client manifest.
+  if(!row){
+   const def=[...CATALOG,...ECOSYSTEM_PLUGINS].find(p=>p.slug===slug);
+   if(!def) throw new NotFoundException('Plugin is not in the approved catalogue.');
+   if(enabled&&!def.adapterReady) throw new BadRequestException('This connector is catalogued but its runtime adapter is not implemented and verified yet.');
+   const data={name:def.name,description:def.description,version:'1.0.0',kind:def.kind,category:def.category,provider:'provider' in def?def.provider:null,manifest:{capabilities:def.capabilities,configFields:def.configFields,adapterReady:def.adapterReady,requiresCredentials:def.requiresCredentials,actions:'actions' in def?def.actions:[],surfaces:PLUGIN_SURFACES[def.slug]??['ADMIN'],implementationStatus:'implementationStatus' in def?def.implementationStatus:(def.adapterReady?'AVAILABLE':'PLANNED')} as any,status:MarketplacePluginStatus.INSTALLED};
+   row=await this.prisma.marketplacePlugin.upsert({where:{slug},create:{slug,...data},update:{}});
+  }
   const manifest=row.manifest as any;
   if(enabled&&!manifest.adapterReady) throw new BadRequestException('This connector is catalogued but its runtime adapter is not implemented and verified yet.');
   if(enabled&&manifest.requiresCredentials&&!row.configCiphertext) throw new BadRequestException('Configure credentials before enabling this plugin.');
