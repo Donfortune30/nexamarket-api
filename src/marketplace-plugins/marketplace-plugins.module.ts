@@ -14,5 +14,7 @@ import { PublicContentPagesController } from './public-content-pages.controller'
 import { AdminContentPagesController } from './admin-content-pages.controller';
 import { NexaApiGatewayService } from './nexa-api-gateway.service';
 import { NexaApiGatewayController } from './nexa-api-gateway.controller';
-@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController,PublicContentPagesController,AdminContentPagesController,NexaApiGatewayController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService,StoreContentPagesService,NexaApiGatewayService]})
+import { NexaApiKeyGuard } from './nexa-api-key.guard';
+import { NexaPublicApiController } from './nexa-public-api.controller';
+@Module({imports:[ProductImportsModule,ScheduledPromotionsModule,MerchandisingModule,ProductsModule],controllers:[MarketplacePluginsController,StorefrontPluginsController,PublicContentPagesController,AdminContentPagesController,NexaApiGatewayController,NexaPublicApiController],providers:[MarketplacePluginsService,MarketplacePluginRuntimeService,PrintifySupplierService,PrintfulSupplierService,StoreContentPagesService,NexaApiGatewayService,NexaApiKeyGuard]})
 export class MarketplacePluginsModule {}
