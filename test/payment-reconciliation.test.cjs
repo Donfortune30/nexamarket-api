@@ -472,3 +472,59 @@ test('reverification backfills missing seller ledger entries for an already succ
   ]);
   assert.ok(created.every(entry => entry.paymentId === 'payment-paid'));
 });
+
+
+test('Paystack reconciliation rejects a provider currency that differs from the canonical payment currency', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let transactionCalls = 0;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ status: true, message: 'ok', data: {
+      reference: 'NXM-CURRENCY-MISMATCH', status: 'success', amount: 220000, currency: 'NGN',
+      metadata: { orderId: 'order-usd' },
+    } }),
+  });
+  const prisma = {
+    payment: { findFirst: async () => ({
+      id: 'payment-usd', orderId: 'order-usd', provider: 'PAYSTACK', providerRef: 'NXM-CURRENCY-MISMATCH',
+      status: 'PENDING', amount: 2200, currency: 'USD',
+      order: { id: 'order-usd', customerId: 'buyer-1', orderNumber: 'NXM-USD', status: 'PENDING' },
+    }) },
+    $transaction: async () => { transactionCalls++; },
+  };
+  await assert.rejects(
+    new PaymentsService(prisma).reconcile('NXM-CURRENCY-MISMATCH'),
+    error => error instanceof ConflictException && error.message.includes('currency or amount'),
+  );
+  assert.equal(transactionCalls, 0);
+});
+
+test('Paystack reconciliation rejects an attempt amount that differs from the canonical payment amount', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
+  let transactionCalls = 0;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({ status: true, message: 'ok', data: {
+      reference: 'NXM-AMOUNT-MISMATCH', status: 'success', amount: 200000, currency: 'NGN',
+      metadata: { orderId: 'order-amount' },
+    } }),
+  });
+  const payment = {
+    id: 'payment-amount', orderId: 'order-amount', provider: 'PAYSTACK', providerRef: 'NXM-AMOUNT-MISMATCH',
+    status: 'PENDING', amount: 2200, currency: 'NGN',
+    order: { id: 'order-amount', customerId: 'buyer-1', orderNumber: 'NXM-AMOUNT', status: 'PENDING' },
+  };
+  const service = new PaymentsService({
+    payment: { findFirst: async () => payment },
+    $transaction: async () => { transactionCalls++; },
+  });
+  service.prisma.paymentAttempt.findUnique = async () => ({
+    id: 'attempt-amount', paymentId: payment.id, providerRef: 'NXM-AMOUNT-MISMATCH',
+    providerChannel: 'card', status: 'PENDING', amount: 2000, currency: 'NGN',
+  });
+  await assert.rejects(
+    service.reconcile('NXM-AMOUNT-MISMATCH'),
+    error => error instanceof ConflictException && error.message.includes('currency or amount'),
+  );
+  assert.equal(transactionCalls, 0);
+});
