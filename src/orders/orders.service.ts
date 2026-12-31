@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { OrderOperationalCasePriority, OrderOperationalCaseStatus, OrderOperationalCaseType, OrderStatus, UserRole, PaymentMethod, PaymentStatus, Prisma, ProductStatus, VendorOrderStatus, VendorStatus } from '@prisma/client';
@@ -38,7 +39,7 @@ const orderInclude = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService, private readonly webhooks: NexaWebhookDeliveryService) {}
+  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService) {}
 
 
   async listAdminDisputeQueue(filters: { status?: string; page?: string; limit?: string; query?: string } = {}) {
@@ -1022,7 +1023,7 @@ export class OrdersService {
           where: { id: order.id },
           include: orderInclude,
         });
-        await this.webhooks.recordEvent(tx, 'order.created', {
+        await this.webhooks?.recordEvent(tx, 'order.created', {
           orderId: createdOrder.id, orderNumber: createdOrder.orderNumber,
           status: createdOrder.status, total: createdOrder.total.toString(),
           currency: createdOrder.currency, createdAt: createdOrder.createdAt.toISOString(),
@@ -1206,7 +1207,7 @@ export class OrdersService {
         },
       });
       const updated = await tx.vendorOrder.findUniqueOrThrow({ where: { id: current.id }, include: { vendor: { select: { id: true, name: true } }, order: { select: { id: true, orderNumber: true, status: true } }, items: { include: { product: { select: { id: true, name: true, images: true } } } } } });
-      await this.webhooks.recordEvent(tx, 'order.fulfilment.updated', {
+      await this.webhooks?.recordEvent(tx, 'order.fulfilment.updated', {
         orderId: updated.order.id, orderNumber: updated.order.orderNumber,
         vendorOrderId: updated.id, vendorId: updated.vendor.id,
         vendorName: updated.vendor.name, vendorOrderStatus: updated.status,
@@ -1330,7 +1331,7 @@ export class OrdersService {
         },
       });
       const cancelledOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
-      await this.webhooks.recordEvent(tx, 'order.cancelled', {
+      await this.webhooks?.recordEvent(tx, 'order.cancelled', {
         orderId: cancelledOrder.id, orderNumber: cancelledOrder.orderNumber,
         status: cancelledOrder.status, cancelledAt: cancelledOrder.updatedAt.toISOString(),
       });
