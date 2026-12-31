@@ -560,10 +560,11 @@ export class PaymentsService {
       });
       if (changed.count !== 1) throw new ConflictException('This payment was processed by another administrator.');
       if (payment.provider === PaymentMethod.BANK_TRANSFER) {
-        await tx.order.updateMany({
+        const orderChanged = await tx.order.updateMany({
           where: { id: payment.orderId, status: OrderStatus.PENDING },
           data: { status: OrderStatus.PAID },
         });
+        if (orderChanged.count !== 1) throw new ConflictException('The order is no longer awaiting payment. Manual settlement was not applied.');
       }
       await this.postSettlementLedgerEntries(tx, payment, payment.order);
       await tx.notification.create({ data: {
