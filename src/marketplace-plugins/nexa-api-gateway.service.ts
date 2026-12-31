@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { encryptWebhookSecret } from './nexa-webhook-delivery.service';
 
 const SCOPE = /^[a-z][a-z0-9._:-]{1,79}$/;
 
@@ -76,7 +77,7 @@ export class NexaApiGatewayService {
   }
 
   async listWebhooks() {
-    return this.prisma.apiGatewayWebhook.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+    return this.prisma.apiGatewayWebhook.findMany({ orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, targetUrl: true, events: true, isActive: true, createdById: true, createdAt: true, updatedAt: true, signingSecretCiphertext: false } });
   }
 
   async saveWebhook(input: any, actorId: string) {
@@ -95,9 +96,11 @@ export class NexaApiGatewayService {
     if (input?.id) {
       const existing = await this.prisma.apiGatewayWebhook.findUnique({ where: { id: String(input.id) } });
       if (!existing) throw new NotFoundException('Webhook subscription not found.');
-      return this.prisma.apiGatewayWebhook.update({ where: { id: existing.id }, data: { name, targetUrl, events, isActive: input.isActive !== false } });
+      return this.prisma.apiGatewayWebhook.update({ where: { id: existing.id }, data: { name, targetUrl, events, isActive: input.isActive !== false }, select: { id: true, name: true, targetUrl: true, events: true, isActive: true, createdAt: true, updatedAt: true } });
     }
-    return this.prisma.apiGatewayWebhook.create({ data: { name, targetUrl, events, createdById: actorId } });
+    const signingSecret = 'nexa_whsec_' + randomBytes(32).toString('hex');
+    const webhook = await this.prisma.apiGatewayWebhook.create({ data: { name, targetUrl, events, createdById: actorId, signingSecretCiphertext: encryptWebhookSecret(signingSecret) }, select: { id: true, name: true, targetUrl: true, events: true, isActive: true, createdAt: true, updatedAt: true } });
+    return { ...webhook, signingSecret, warning: 'Copy the signing secret now. It is encrypted for delivery and cannot be displayed again.' };
   }
 
   async deleteWebhook(id: string) {
