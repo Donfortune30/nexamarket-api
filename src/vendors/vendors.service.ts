@@ -31,7 +31,7 @@ const vendorOwnerSelect = {
 export class VendorsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly webhooks: NexaWebhookDeliveryService,
+    @Optional() private readonly webhooks?: NexaWebhookDeliveryService,
     @Optional() private readonly businessStorage?: BusinessVerificationStorageService,
   ) {}
 
@@ -715,7 +715,7 @@ export class VendorsService {
         where: { id: vendorId },
         select: { id: true, name: true, slug: true, status: true, reviewNote: true, reviewedAt: true },
       });
-      await this.webhooks.recordEvent(tx, 'vendor.status_changed', {
+      await this.webhooks?.recordEvent(tx, 'vendor.status_changed', {
         vendorId: vendor.id, storeName: vendor.name, slug: vendor.slug, status: vendor.status,
         changedAt: vendor.reviewedAt?.toISOString() ?? null,
       });
@@ -957,7 +957,7 @@ export class VendorsService {
           href: '/vendor',
         },
       });
-      await this.webhooks.recordEvent(tx, nextStatus === VendorStatus.APPROVED ? 'vendor.approved' : 'vendor.rejected', {
+      await this.webhooks?.recordEvent(tx, nextStatus === VendorStatus.APPROVED ? 'vendor.approved' : 'vendor.rejected', {
         vendorId: updated.id, storeName: updated.name, slug: updated.slug, status: updated.status,
         reviewedAt: updated.reviewedAt?.toISOString() ?? null,
       });
