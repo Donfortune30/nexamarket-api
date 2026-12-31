@@ -340,6 +340,7 @@ export class ProductsService {
       });
       return product;
     });
+    return product;
   }
 
   async listForVendor(ownerId: string, query: Record<string, string | undefined>) {
@@ -447,6 +448,7 @@ export class ProductsService {
       });
       return product;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return product;
   }
 
   async updateStock(ownerId: string, productId: string, stock: number, reason?: string) {
