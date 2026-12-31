@@ -1023,7 +1023,13 @@ export class OrdersService {
           include: orderInclude,
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
-      await this.webhooks.publishEvent('order.created', { orderId: createdOrder.id, orderNumber: createdOrder.orderNumber, status: createdOrder.status, total: createdOrder.total.toString(), currency: createdOrder.currency, createdAt: createdOrder.createdAt.toISOString() });
+      if (this.webhooks) {
+        try {
+          await this.webhooks.publishEvent('order.created', { orderId: createdOrder.id, orderNumber: createdOrder.orderNumber, status: createdOrder.status, total: createdOrder.total.toString(), currency: createdOrder.currency, createdAt: createdOrder.createdAt.toISOString() });
+        } catch {
+          // The order is already committed; a webhook queue outage must not turn checkout into a false failure.
+        }
+      }
       return createdOrder;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
