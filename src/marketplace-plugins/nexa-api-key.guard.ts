@@ -13,7 +13,7 @@ export class NexaApiKeyGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const required = this.reflector.getAllAndOverride<string[]>(NEXA_API_SCOPES, [context.getHandler(), context.getClass()]) ?? [];
     const request = context.switchToHttp().getRequest();
-    const supplied = request.headers['x-nexa-api-key'] ?? request.headers.authorization?.replace(/^Bearer\\s+/i, '');
+    const supplied = request.headers['x-nexa-api-key'] ?? request.headers.authorization?.replace(/^Bearer\s+/i, '');
     if (typeof supplied !== 'string' || !/^nexa_live_[a-f0-9]{64}$/.test(supplied)) throw new UnauthorizedException('A valid NexaMarket API key is required.');
     const prefix = supplied.slice(0, 20);
     const row = await this.prisma.apiGatewayKey.findUnique({ where: { keyPrefix: prefix } });
