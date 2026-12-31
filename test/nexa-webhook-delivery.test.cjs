@@ -15,7 +15,9 @@ test('webhook delivery queue is durable, idempotent and indexed for due work', (
 
 test('webhook delivery signs event payloads and pins validated public DNS addresses', () => {
   const service = read('src/marketplace-plugins/nexa-webhook-delivery.service.ts');
-  assert.match(service, /createHmac\('sha256'/);
+  const signer = read('src/marketplace-plugins/nexa-webhook-signature.ts');
+  assert.match(signer, /createHmac\('sha256'/);
+  assert.match(service, /createWebhookSignature\(secret, timestamp, delivery\.eventId/);
   assert.match(service, /X-Nexa-Signature/);
   assert.match(service, /lookup\(url\.hostname/);
   assert.match(service, /resolved\.some\(item => !isPublicAddress/);
@@ -46,4 +48,21 @@ test('admin webhook delivery endpoints are role protected', () => {
   assert.match(controller, /webhooks\/:id\/test/);
   assert.match(controller, /webhook-deliveries\/:id\/retry/);
   assert.match(controller, /webhook-deliveries/);
+});
+
+
+test('webhook signature contract round-trips exact raw bytes and rejects tampering', () => {
+  const { createWebhookSignature, verifyWebhookSignature } = require('../dist/marketplace-plugins/nexa-webhook-signature.js');
+  const secret = 'nexa-test-signing-secret';
+  const timestamp = '1798714800';
+  const eventId = 'evt_contract_123';
+  const rawBody = Buffer.from('{"id":"evt_contract_123","type":"webhook.test","data":{"message":"NexaMarket webhook test"}}', 'utf8');
+  const signature = createWebhookSignature(secret, timestamp, eventId, rawBody);
+
+  assert.match(signature, /^sha256=[a-f0-9]{64}$/);
+  assert.equal(verifyWebhookSignature(secret, timestamp, eventId, rawBody, signature), true);
+  assert.equal(verifyWebhookSignature(secret, timestamp, eventId, Buffer.from(rawBody.toString() + ' '), signature), false);
+  assert.equal(verifyWebhookSignature(secret, timestamp, 'evt_other', rawBody, signature), false);
+  assert.equal(verifyWebhookSignature('wrong-secret', timestamp, eventId, rawBody, signature), false);
+  assert.equal(verifyWebhookSignature(secret, timestamp, eventId, rawBody, 'sha256=invalid'), false);
 });
