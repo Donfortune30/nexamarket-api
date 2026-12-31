@@ -12,6 +12,7 @@ import { notifyBackInStockSubscribers } from '../products/back-in-stock.util';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { normalizeShippingState } from '../shipping/shipping-destination';
 import { CouponsService } from '../coupons/coupons.service';
+import { NexaWebhookDeliveryService } from '../marketplace-plugins/nexa-webhook-delivery.service';
 
 const orderInclude = {
   items: {
@@ -37,7 +38,7 @@ const orderInclude = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly coupons: CouponsService, private readonly webhooks: NexaWebhookDeliveryService) {}
 
 
   async listAdminDisputeQueue(filters: { status?: string; page?: string; limit?: string; query?: string } = {}) {
@@ -681,7 +682,7 @@ export class OrdersService {
     }
 
     try {
-      return await this.prisma.$transaction(async tx => {
+      const createdOrder = await this.prisma.$transaction(async tx => {
         const user = await tx.user.findFirst({
           where: { id: customerId, isActive: true },
           select: { id: true },
@@ -1022,6 +1023,8 @@ export class OrdersService {
           include: orderInclude,
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
+      await this.webhooks.publishEvent('order.created', { orderId: createdOrder.id, orderNumber: createdOrder.orderNumber, status: createdOrder.status, total: createdOrder.total.toString(), currency: createdOrder.currency, createdAt: createdOrder.createdAt.toISOString() });
+      return createdOrder;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const retry = await this.prisma.order.findUnique({
