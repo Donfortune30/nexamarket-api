@@ -3,6 +3,22 @@ import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
 const SCOPE = /^[a-z][a-z0-9._:-]{1,79}$/;
+
+function isPrivateOrLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true;
+  if (host === '::' || host === '::1' || host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host)) return true;
+  if (host.startsWith('::ffff:')) return isPrivateOrLocalHostname(host.slice(7));
+  const parts = host.split('.');
+  if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return false;
+  const [a, b] = parts.map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 0 || b === 168)) ||
+    (a === 198 && (b === 18 || b === 19));
+}
 @Injectable()
 export class NexaApiGatewayService {
   constructor(private readonly prisma: PrismaService) {}
@@ -74,7 +90,7 @@ export class NexaApiGatewayService {
     let parsed: URL;
     try { parsed = new URL(targetUrl); } catch { throw new BadRequestException('Webhook target must be a valid HTTPS URL.'); }
     const host = parsed.hostname.toLowerCase();
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || host === 'localhost' || host.endsWith('.local') || host === '::1' || /^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.)/.test(host)) throw new BadRequestException('Webhook target must use HTTPS and a publicly routable hostname.');
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || isPrivateOrLocalHostname(host)) throw new BadRequestException('Webhook target must use HTTPS and a publicly routable hostname.');
     if (targetUrl.length > 500) throw new BadRequestException('Webhook target URL is too long.');
     if (input?.id) {
       const existing = await this.prisma.apiGatewayWebhook.findUnique({ where: { id: String(input.id) } });
