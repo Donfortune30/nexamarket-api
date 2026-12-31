@@ -109,6 +109,15 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
     if (this.running) return;
     this.running = true;
     try {
+      const staleBefore = new Date(Date.now() - 2 * 60_000);
+      await this.prisma.webhookEventOutbox.updateMany({
+        where: { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+        data: { status: 'PENDING', nextAttemptAt: new Date(), lastError: 'Recovered an interrupted outbox dispatch.' },
+      });
+      await this.prisma.apiGatewayWebhookDelivery.updateMany({
+        where: { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+        data: { status: 'RETRYING', nextAttemptAt: new Date(), lastError: 'Recovered an interrupted webhook delivery.' },
+      });
       await this.processOutboxDue();
       const due = await this.prisma.apiGatewayWebhookDelivery.findMany({
         where: { status: { in: ['PENDING', 'RETRYING'] }, nextAttemptAt: { lte: new Date() } },
