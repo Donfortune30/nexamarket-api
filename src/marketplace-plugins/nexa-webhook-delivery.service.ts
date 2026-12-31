@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -69,7 +70,7 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
     await this.prisma.apiGatewayWebhookDelivery.createMany({
       data: subscriptions.map(webhook => ({
         webhookId: webhook.id, eventId, eventType,
-        payload: { id: eventId, type: eventType, createdAt: new Date().toISOString(), data: payload },
+        payload: { id: eventId, type: eventType, createdAt: new Date().toISOString(), data: payload } as Prisma.InputJsonValue,
       })),
       skipDuplicates: true,
     });
@@ -83,7 +84,7 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
     const eventType = 'webhook.test';
     const eventId = 'test_' + randomBytes(16).toString('hex');
     await this.prisma.apiGatewayWebhookDelivery.create({
-      data: { webhookId, eventId, eventType, payload: { id: eventId, type: eventType, createdAt: new Date().toISOString(), data: { message: 'NexaMarket webhook test', subscriptionId: webhookId } } },
+      data: { webhookId, eventId, eventType, payload: { id: eventId, type: eventType, createdAt: new Date().toISOString(), data: { message: 'NexaMarket webhook test', subscriptionId: webhookId } } as Prisma.InputJsonValue },
     });
     void this.processDue();
     return { queued: true, eventId };
