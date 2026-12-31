@@ -47,3 +47,20 @@ test('admin webhook delivery endpoints are role protected', () => {
   assert.match(controller, /webhook-deliveries\/:id\/retry/);
   assert.match(controller, /webhook-deliveries/);
 });
+
+
+test('webhook signature contract round-trips exact raw bytes and rejects tampering', () => {
+  const { createWebhookSignature, verifyWebhookSignature } = require('../dist/marketplace-plugins/nexa-webhook-signature.js');
+  const secret = 'nexa-test-signing-secret';
+  const timestamp = '1798714800';
+  const eventId = 'evt_contract_123';
+  const rawBody = Buffer.from('{"id":"evt_contract_123","type":"webhook.test","data":{"message":"NexaMarket webhook test"}}', 'utf8');
+  const signature = createWebhookSignature(secret, timestamp, eventId, rawBody);
+
+  assert.match(signature, /^sha256=[a-f0-9]{64}$/);
+  assert.equal(verifyWebhookSignature(secret, timestamp, eventId, rawBody, signature), true);
+  assert.equal(verifyWebhookSignature(secret, timestamp, eventId, Buffer.from(rawBody.toString() + ' '), signature), false);
+  assert.equal(verifyWebhookSignature(secret, timestamp, 'evt_other', rawBody, signature), false);
+  assert.equal(verifyWebhookSignature('wrong-secret', timestamp, eventId, rawBody, signature), false);
+  assert.equal(verifyWebhookSignature(secret, timestamp, eventId, rawBody, 'sha256=invalid'), false);
+});
