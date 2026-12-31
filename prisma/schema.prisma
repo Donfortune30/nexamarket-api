@@ -1416,8 +1416,31 @@ model ApiGatewayWebhook {
   targetUrl   String   @db.VarChar(500)
   events      String[] @default([])
   isActive    Boolean  @default(true)
+  signingSecretCiphertext String? @db.Text
   createdById String   @db.VarChar(100)
+  deliveries  ApiGatewayWebhookDelivery[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   @@index([isActive, createdAt])
+}
+
+model ApiGatewayWebhookDelivery {
+  id             String   @id @default(cuid())
+  webhookId      String
+  webhook        ApiGatewayWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  eventId        String   @db.VarChar(80)
+  eventType      String   @db.VarChar(100)
+  payload        Json
+  status         String   @default("PENDING") @db.VarChar(20)
+  attempts       Int      @default(0)
+  nextAttemptAt  DateTime @default(now())
+  responseStatus Int?
+  responseBody   String?  @db.VarChar(1000)
+  lastError      String?  @db.VarChar(1000)
+  deliveredAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([webhookId, eventId])
+  @@index([status, nextAttemptAt])
+  @@index([webhookId, createdAt])
 }
