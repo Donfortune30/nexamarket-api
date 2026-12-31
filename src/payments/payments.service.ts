@@ -10,6 +10,26 @@ type PaystackResponse<T> = { status: boolean; message: string; data: T };
 export class PaymentsService {
   constructor(private readonly prisma: PrismaService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService) {}
 
+  /**
+   * Paystack can accept cards issued outside Nigeria once the merchant's
+   * Paystack account has been approved for international payments. NexaMarket
+   * cannot query that merchant-level approval, so this endpoint deliberately
+   * reports it as an administrator action rather than claiming it is enabled.
+   */
+  internationalCardReadiness() {
+    return {
+      provider: 'PAYSTACK',
+      checkoutCurrency: 'NGN',
+      supportedInternationalCardNetworks: ['Visa', 'Mastercard', 'Verve'],
+      customerCurrencyConversion: 'The card issuer converts the NGN charge into the cardholder currency.',
+      merchantApprovalRequired: true,
+      merchantApprovalCanBeVerifiedByApi: false,
+      adminAction: 'In the Paystack Dashboard, open Settings → Preferences and confirm “Accept international payments” is enabled. If it is not enabled, submit the international payments request after completing business activation and compliance.',
+      customerNotice: 'International Visa, Mastercard and Verve cards can be used when NexaMarket’s Paystack account has international payments enabled. Your bank may apply its own exchange rate and foreign-currency fees.',
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
   private get secret() {
     const key = process.env.PAYSTACK_SECRET_KEY;
     const mode = (process.env.PAYSTACK_MODE || 'test').trim().toLowerCase();
