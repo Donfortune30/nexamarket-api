@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, ProductDisplaySection, ProductQuestionStatus, ProductStatus, ReviewStatus, VendorStatus } from '@prisma/client';
 import { randomBytes } from 'crypto';
@@ -22,7 +23,7 @@ const productRelations = {
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService, private readonly webhooks: NexaWebhookDeliveryService, private readonly priceAlerts?: PriceDropAlertsService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService, @Optional() private readonly priceAlerts?: PriceDropAlertsService) {}
 
   private pageOptions(query: Record<string, string | undefined>) {
     const pageValue = Number(query.page ?? 1);
@@ -331,7 +332,7 @@ export class ProductsService {
           reason: 'Initial stock entered when product was created.',
         },
       });
-      await this.webhooks.recordEvent(tx, 'product.created', {
+      await this.webhooks?.recordEvent(tx, 'product.created', {
         productId: product.id, name: product.name, slug: product.slug,
         vendorId: product.vendor.id, vendorName: product.vendor.name,
         price: product.price.toString(), currency: product.currency, stock: product.stock,
@@ -438,7 +439,7 @@ export class ProductsService {
         }});
       }
       const product = await tx.product.findUniqueOrThrow({ where: { id: productId }, include: productRelations });
-      await this.webhooks.recordEvent(tx, 'product.updated', {
+      await this.webhooks?.recordEvent(tx, 'product.updated', {
         productId: product.id, name: product.name, slug: product.slug,
         vendorId: product.vendor.id, vendorName: product.vendor.name,
         price: product.price.toString(), currency: product.currency, stock: product.stock,
@@ -511,7 +512,7 @@ export class ProductsService {
         data: { status: ProductStatus.ARCHIVED },
         select: { id: true, name: true, status: true, updatedAt: true },
       });
-      await this.webhooks.recordEvent(tx, 'product.status_changed', {
+      await this.webhooks?.recordEvent(tx, 'product.status_changed', {
         productId: product.id, name: product.name, status: product.status,
         changedAt: product.updatedAt.toISOString(),
       });
@@ -759,7 +760,7 @@ export class ProductsService {
             moderationHistory: { orderBy: { createdAt: 'desc' }, take: 10 },
           },
         });
-        await this.webhooks.recordEvent(tx, 'product.status_changed', {
+        await this.webhooks?.recordEvent(tx, 'product.status_changed', {
           productId: product.id, name: product.name, status: product.status,
           vendorId: product.vendor.id, vendorName: product.vendor.name,
           changedAt: new Date().toISOString(),
