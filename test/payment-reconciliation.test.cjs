@@ -84,7 +84,7 @@ test('late successful Paystack verification records funds without reopening a ca
   process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
   const payment = {
     id: 'payment-1', orderId: 'order-1', provider: 'PAYSTACK', providerRef: 'NXM-LATE-1',
-    status: 'PENDING', amount: 2200,
+    status: 'PENDING', amount: 2200, currency: 'NGN',
     order: { id: 'order-1', customerId: 'buyer-1', orderNumber: 'NXM-ORDER-1', status: 'CANCELLED' },
   };
   let paymentWrite;
@@ -182,7 +182,7 @@ test('duplicate late Paystack success cannot overwrite a refunded payment', asyn
     payment: {
       findFirst: async () => ({
         id: 'payment-refunded', orderId: 'order-refunded', provider: 'PAYSTACK',
-        providerRef: 'NXM-ALREADY-REFUNDED', status: 'REFUNDED', amount: 2200,
+        providerRef: 'NXM-ALREADY-REFUNDED', status: 'REFUNDED', amount: 2200, currency: 'NGN',
         order: { id: 'order-refunded', customerId: 'buyer-1', orderNumber: 'NXM-REFUNDED', status: 'REFUNDED' },
       }),
     },
@@ -274,7 +274,7 @@ test('Paystack reconciliation rejects mismatched payment identity metadata befor
   const prisma = {
     payment: { findFirst: async () => ({
       id: 'payment-1', orderId: 'order-1', provider: 'PAYSTACK', providerRef: 'NXM-METADATA-MISMATCH',
-      status: 'PENDING', amount: 2200,
+      status: 'PENDING', amount: 2200, currency: 'NGN',
       order: { id: 'order-1', customerId: 'buyer-1', orderNumber: 'NXM-ORDER-1', status: 'PENDING' },
     }) },
     $transaction: async () => { transactionCalls++; },
@@ -300,7 +300,7 @@ test('Paystack reconciliation uses serializable isolation for payment and order 
   const prisma = {
     payment: { findFirst: async () => ({
       id: 'payment-1', orderId: 'order-1', provider: 'PAYSTACK', providerRef: 'NXM-SERIALIZABLE',
-      status: 'PENDING', amount: 2200,
+      status: 'PENDING', amount: 2200, currency: 'NGN',
       order: { id: 'order-1', customerId: 'buyer-1', orderNumber: 'NXM-ORDER-1', status: 'PENDING' },
     }) },
     $transaction: async (callback, options) => {
@@ -340,7 +340,7 @@ test('duplicate Paystack success reconciliation does not repeat order writes or 
     payment: {
       findFirst: async () => ({
         id: 'payment-paid', orderId: 'order-paid', provider: 'PAYSTACK',
-        providerRef: 'NXM-ALREADY-PAID', status: 'SUCCESS', amount: 2200,
+        providerRef: 'NXM-ALREADY-PAID', status: 'SUCCESS', amount: 2200, currency: 'NGN',
         order: { id: 'order-paid', customerId: 'buyer-1', orderNumber: 'NXM-PAID', status: 'PAID' },
       }),
     },
@@ -370,7 +370,7 @@ test('customer verification does not report a refunded payment as successful', a
   process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
   const payment = {
     id: 'payment-refunded', orderId: 'order-refunded', provider: 'PAYSTACK',
-    providerRef: 'NXM-CUSTOMER-REFUNDED', status: 'REFUNDED', amount: 2200,
+    providerRef: 'NXM-CUSTOMER-REFUNDED', status: 'REFUNDED', amount: 2200, currency: 'NGN',
     order: { id: 'order-refunded', customerId: 'buyer-1', orderNumber: 'NXM-REFUNDED', status: 'REFUNDED' },
   };
   global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
@@ -394,7 +394,7 @@ test('customer verification flags a late payment on a cancelled order for reconc
   process.env.PAYSTACK_SECRET_KEY = 'sk_live_test_key';
   const payment = {
     id: 'payment-late-cancelled', orderId: 'order-cancelled', provider: 'PAYSTACK',
-    providerRef: 'NXM-CUSTOMER-LATE', status: 'PENDING', amount: 2200,
+    providerRef: 'NXM-CUSTOMER-LATE', status: 'PENDING', amount: 2200, currency: 'NGN',
     order: { id: 'order-cancelled', customerId: 'buyer-1', orderNumber: 'NXM-CANCELLED', status: 'CANCELLED' },
   };
   global.fetch = async () => ({ ok: true, json: async () => ({ status: true, message: 'ok', data: {
@@ -452,7 +452,7 @@ test('reverification backfills missing seller ledger entries for an already succ
   const prisma = {
     payment: { findFirst: async () => ({
       id: 'payment-paid', orderId: 'order-paid', provider: 'PAYSTACK',
-      providerRef: 'NXM-LEDGER-BACKFILL', status: 'SUCCESS', amount: 1000,
+      providerRef: 'NXM-LEDGER-BACKFILL', status: 'SUCCESS', amount: 1000, currency: 'NGN',
       order: {
         id: 'order-paid', customerId: 'buyer-1', orderNumber: 'NXM-PAID', status: 'PAID',
         vendorOrders: [{ id: 'vendor-order-1', vendorId: 'vendor-1', subtotal: 1000 }],
