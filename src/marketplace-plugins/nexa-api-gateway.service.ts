@@ -96,7 +96,9 @@ export class NexaApiGatewayService {
     if (input?.id) {
       const existing = await this.prisma.apiGatewayWebhook.findUnique({ where: { id: String(input.id) } });
       if (!existing) throw new NotFoundException('Webhook subscription not found.');
-      return this.prisma.apiGatewayWebhook.update({ where: { id: existing.id }, data: { name, targetUrl, events, isActive: input.isActive !== false }, select: { id: true, name: true, targetUrl: true, events: true, isActive: true, createdAt: true, updatedAt: true } });
+      const signingSecret = existing.signingSecretCiphertext ? null : 'nexa_whsec_' + randomBytes(32).toString('hex');
+      const updated = await this.prisma.apiGatewayWebhook.update({ where: { id: existing.id }, data: { name, targetUrl, events, isActive: input.isActive !== false, ...(signingSecret ? { signingSecretCiphertext: encryptWebhookSecret(signingSecret) } : {}) }, select: { id: true, name: true, targetUrl: true, events: true, isActive: true, createdAt: true, updatedAt: true } });
+      return signingSecret ? { ...updated, signingSecret, warning: 'A signing secret was generated for this existing subscription. Copy it now; it cannot be displayed again.' } : updated;
     }
     const signingSecret = 'nexa_whsec_' + randomBytes(32).toString('hex');
     const webhook = await this.prisma.apiGatewayWebhook.create({ data: { name, targetUrl, events, createdById: actorId, signingSecretCiphertext: encryptWebhookSecret(signingSecret) }, select: { id: true, name: true, targetUrl: true, events: true, isActive: true, createdAt: true, updatedAt: true } });
