@@ -17,6 +17,12 @@ export class PaymentsController {
     return this.payments.internationalCardReadiness();
   }
 
+  @Get('admin/gateway-eligibility')
+  @Roles(UserRole.ADMIN)
+  gatewayEligibility() {
+    return this.payments.gatewayEligibility();
+  }
+
   @Get('admin/international-card-readiness')
   @Roles(UserRole.ADMIN)
   internationalCardReadinessForAdmin() {
