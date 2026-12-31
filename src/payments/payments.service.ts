@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { PaymentMethod, PaymentStatus, OrderStatus, UserRole, RefundStatus, Prisma, VendorOrderStatus, VendorLedgerEntryType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,7 +8,7 @@ import { NexaWebhookDeliveryService } from '../marketplace-plugins/nexa-webhook-
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService, private readonly webhooks: NexaWebhookDeliveryService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly webhooks?: NexaWebhookDeliveryService) {}
 
   private get secret() {
     const key = process.env.PAYSTACK_SECRET_KEY;
@@ -1007,7 +1007,7 @@ export class PaymentsService {
           data: { status: OrderStatus.PAID },
         });
         if (orderChanged.count === 1) {
-          await this.webhooks.recordEvent(tx, 'order.paid', {
+          await this.webhooks?.recordEvent(tx, 'order.paid', {
             orderId: payment.order.id, orderNumber: payment.order.orderNumber,
             paymentId: payment.id, provider: payment.provider, providerReference: reference,
             amount: payment.amount.toString(), currency: payment.currency, paidAt: new Date().toISOString(),
