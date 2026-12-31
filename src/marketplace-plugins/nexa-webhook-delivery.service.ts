@@ -14,13 +14,13 @@ function encryptionKey(): Buffer {
   if (key.length !== 32) throw new Error('Webhook signing-secret encryption is not configured.');
   return key;
 }
-function encryptSecret(value: string): string {
+export function encryptWebhookSecret(value: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
   const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
   return [iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.');
 }
-function decryptSecret(value: string): string {
+export function decryptWebhookSecret(value: string): string {
   const [iv, tag, data] = value.split('.');
   const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), Buffer.from(iv, 'base64url'));
   decipher.setAuthTag(Buffer.from(tag, 'base64url'));
@@ -141,7 +141,7 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
       const rawBody = JSON.stringify(delivery.payload);
       if (Buffer.byteLength(rawBody, 'utf8') > MAX_PAYLOAD_BYTES) throw new Error('Webhook payload exceeds the delivery limit.');
       const timestamp = Math.floor(Date.now() / 1000).toString();
-      const secret = decryptSecret(delivery.webhook.signingSecretCiphertext);
+      const secret = decryptWebhookSecret(delivery.webhook.signingSecretCiphertext);
       const signature = createHmac('sha256', secret).update(timestamp + '.' + delivery.eventId + '.' + rawBody).digest('hex');
       const result = await this.send(url, pinned.address, pinned.family, rawBody, {
         'Content-Type': 'application/json',
