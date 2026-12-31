@@ -31,8 +31,8 @@ const vendorOwnerSelect = {
 export class VendorsService {
   constructor(
     private readonly prisma: PrismaService,
-    @Optional() private readonly businessStorage?: BusinessVerificationStorageService,
     private readonly webhooks: NexaWebhookDeliveryService,
+    @Optional() private readonly businessStorage?: BusinessVerificationStorageService,
   ) {}
 
   async apply(userId: string, dto: ApplyVendorDto) {
