@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createWebhookSignature } from './nexa-webhook-signature';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
@@ -227,7 +228,7 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
       if (Buffer.byteLength(rawBody, 'utf8') > MAX_PAYLOAD_BYTES) throw new Error('Webhook payload exceeds the delivery limit.');
       const timestamp = Math.floor(Date.now() / 1000).toString();
       const secret = decryptWebhookSecret(delivery.webhook.signingSecretCiphertext);
-      const signature = createHmac('sha256', secret).update(timestamp + '.' + delivery.eventId + '.' + rawBody).digest('hex');
+      const signature = createWebhookSignature(secret, timestamp, delivery.eventId, Buffer.from(rawBody, 'utf8'));
       const result = await this.send(url, pinned.address, pinned.family, rawBody, {
         'Content-Type': 'application/json',
         'User-Agent': 'NexaMarket-Webhooks/1.0',
