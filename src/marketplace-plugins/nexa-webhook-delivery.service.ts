@@ -74,6 +74,35 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
     return result;
   }
 
+  async outboxOverview() {
+    const since = new Date(Date.now() - 24 * 60 * 60_000);
+    const [pending, processing, failed, dispatchedLast24Hours] = await Promise.all([
+      this.prisma.webhookEventOutbox.count({ where: { status: 'PENDING' } }),
+      this.prisma.webhookEventOutbox.count({ where: { status: 'PROCESSING' } }),
+      this.prisma.webhookEventOutbox.count({ where: { status: 'FAILED' } }),
+      this.prisma.webhookEventOutbox.count({ where: { status: 'DISPATCHED', dispatchedAt: { gte: since } } }),
+    ]);
+    return { pending, processing, failed, dispatchedLast24Hours, generatedAt: new Date().toISOString() };
+  }
+
+  async listOutboxEvents() {
+    return this.prisma.webhookEventOutbox.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: { id: true, eventId: true, eventType: true, status: true, attempts: true, nextAttemptAt: true, lastError: true, dispatchedAt: true, createdAt: true },
+    });
+  }
+
+  async retryOutboxEvent(id: string) {
+    const result = await this.prisma.webhookEventOutbox.updateMany({
+      where: { id, status: 'FAILED' },
+      data: { status: 'PENDING', attempts: 0, nextAttemptAt: new Date(), lastError: null, dispatchedAt: null },
+    });
+    if (!result.count) throw new BadRequestException('Only failed outbox events can be retried.');
+    void this.processDue();
+    return { queued: true, id };
+  }
+
   async enqueueTest(webhookId: string) {
     const webhook = await this.prisma.apiGatewayWebhook.findUnique({ where: { id: webhookId }, select: { id: true, isActive: true, events: true } });
     if (!webhook) throw new BadRequestException('Webhook subscription not found.');

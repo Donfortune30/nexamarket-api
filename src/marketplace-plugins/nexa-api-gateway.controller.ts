@@ -19,6 +19,9 @@ export class NexaApiGatewayController {
   @Delete('webhooks/:id') deleteWebhook(@Param('id') id: string) { return this.gateway.deleteWebhook(id); }
   @Post('webhooks/:id/test') testWebhook(@Param('id') id: string) { return this.deliveries.enqueueTest(id); }
   @Get('webhook-deliveries') deliveriesList() { return this.deliveries.listDeliveries(); }
+  @Get('webhook-outbox/overview') outboxOverview() { return this.deliveries.outboxOverview(); }
+  @Get('webhook-outbox') outboxEvents() { return this.deliveries.listOutboxEvents(); }
+  @Post('webhook-outbox/:id/retry') retryOutboxEvent(@Param('id') id: string) { return this.deliveries.retryOutboxEvent(id); }
   @Get('webhooks/:id/deliveries') webhookDeliveries(@Param('id') id: string) { return this.deliveries.listDeliveries(id); }
   @Post('webhook-deliveries/:id/retry') retryDelivery(@Param('id') id: string) { return this.deliveries.retryDelivery(id); }
 }
