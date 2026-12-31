@@ -17,6 +17,7 @@ import { ResubmitVendorApplicationDto } from './dto/resubmit-vendor-application.
 import { SubmitBusinessVerificationDto } from './dto/submit-business-verification.dto';
 import { ReviewBusinessVerificationDto } from './dto/review-business-verification.dto';
 import { BusinessVerificationStorageService } from './business-verification-storage.service';
+import { NexaWebhookDeliveryService } from '../marketplace-plugins/nexa-webhook-delivery.service';
 
 const vendorOwnerSelect = {
   id: true,
@@ -31,6 +32,7 @@ export class VendorsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly businessStorage?: BusinessVerificationStorageService,
+    private readonly webhooks: NexaWebhookDeliveryService,
   ) {}
 
   async apply(userId: string, dto: ApplyVendorDto) {
@@ -715,6 +717,12 @@ export class VendorsService {
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
+    try {
+      await this.webhooks.publishEvent('vendor.status_changed', {
+        vendorId: vendor.id, storeName: vendor.name, slug: vendor.slug, status: vendor.status,
+        changedAt: vendor.reviewedAt?.toISOString() ?? null,
+      });
+    } catch { /* Keep vendor status changes committed if webhook queuing fails. */ }
     return {
       message: nextStatus === VendorStatus.SUSPENDED ? 'Vendor account suspended.' : 'Vendor account reinstated.',
       vendor,
@@ -953,6 +961,12 @@ export class VendorsService {
       return updated;
     });
 
+    try {
+      await this.webhooks.publishEvent(nextStatus === VendorStatus.APPROVED ? 'vendor.approved' : 'vendor.rejected', {
+        vendorId: vendor.id, storeName: vendor.name, slug: vendor.slug, status: vendor.status,
+        reviewedAt: vendor.reviewedAt?.toISOString() ?? null,
+      });
+    } catch { /* Do not undo a committed vendor application review. */ }
     return {
       message: nextStatus === VendorStatus.APPROVED
         ? 'Vendor application approved.'
