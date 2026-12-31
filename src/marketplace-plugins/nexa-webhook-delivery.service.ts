@@ -58,23 +58,20 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
   }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 
-  async publishEvent(eventType: string, payload: Record<string, unknown>, eventId = randomBytes(18).toString('hex')) {
+  async recordEvent(tx: Prisma.TransactionClient, eventType: string, payload: Record<string, unknown>, eventId = randomBytes(18).toString('hex')) {
     if (!/^[a-z][a-z0-9._:-]{1,99}$/.test(eventType)) throw new BadRequestException('Invalid webhook event type.');
-    const serialized = JSON.stringify(payload);
-    if (Buffer.byteLength(serialized, 'utf8') > MAX_PAYLOAD_BYTES) throw new BadRequestException('Webhook payload exceeds 64 KB.');
-    const subscriptions = await this.prisma.apiGatewayWebhook.findMany({
-      where: { isActive: true, events: { has: eventType }, signingSecretCiphertext: { not: null } },
-      select: { id: true },
+    const envelope = { id: eventId, type: eventType, createdAt: new Date().toISOString(), data: payload };
+    if (Buffer.byteLength(JSON.stringify(envelope), 'utf8') > MAX_PAYLOAD_BYTES) throw new BadRequestException('Webhook payload exceeds 64 KB.');
+    await tx.webhookEventOutbox.create({
+      data: { eventId, eventType, payload: envelope as Prisma.InputJsonValue },
     });
-    if (!subscriptions.length) return { queued: 0, eventId };
-    await this.prisma.apiGatewayWebhookDelivery.createMany({
-      data: subscriptions.map(webhook => ({
-        webhookId: webhook.id, eventId, eventType,
-        payload: { id: eventId, type: eventType, createdAt: new Date().toISOString(), data: payload } as Prisma.InputJsonValue,
-      })),
-      skipDuplicates: true,
-    });
-    return { queued: subscriptions.length, eventId };
+    return { persisted: true, eventId };
+  }
+
+  async publishEvent(eventType: string, payload: Record<string, unknown>, eventId = randomBytes(18).toString('hex')) {
+    const result = await this.prisma.$transaction(tx => this.recordEvent(tx, eventType, payload, eventId));
+    void this.processDue();
+    return result;
   }
 
   async enqueueTest(webhookId: string) {
@@ -112,6 +109,7 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
     if (this.running) return;
     this.running = true;
     try {
+      await this.processOutboxDue();
       const due = await this.prisma.apiGatewayWebhookDelivery.findMany({
         where: { status: { in: ['PENDING', 'RETRYING'] }, nextAttemptAt: { lte: new Date() } },
         orderBy: { createdAt: 'asc' }, take: 5,
@@ -128,6 +126,54 @@ export class NexaWebhookDeliveryService implements OnModuleInit, OnModuleDestroy
     } catch {
       // A later poll safely picks up work that was not claimed.
     } finally { this.running = false; }
+  }
+
+  private async processOutboxDue() {
+    const due = await this.prisma.webhookEventOutbox.findMany({
+      where: { status: 'PENDING', nextAttemptAt: { lte: new Date() } },
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+    for (const event of due) {
+      const claimed = await this.prisma.webhookEventOutbox.updateMany({
+        where: { id: event.id, status: 'PENDING', nextAttemptAt: { lte: new Date() } },
+        data: { status: 'PROCESSING', attempts: { increment: 1 } },
+      });
+      if (!claimed.count) continue;
+      try {
+        const subscriptions = await this.prisma.apiGatewayWebhook.findMany({
+          where: { isActive: true, events: { has: event.eventType }, signingSecretCiphertext: { not: null } },
+          select: { id: true },
+        });
+        if (subscriptions.length) {
+          await this.prisma.apiGatewayWebhookDelivery.createMany({
+            data: subscriptions.map(webhook => ({
+              webhookId: webhook.id,
+              eventId: event.eventId,
+              eventType: event.eventType,
+              payload: event.payload as Prisma.InputJsonValue,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        await this.prisma.webhookEventOutbox.update({
+          where: { id: event.id },
+          data: { status: 'DISPATCHED', dispatchedAt: new Date(), lastError: null },
+        });
+      } catch (error: any) {
+        const attempts = event.attempts + 1;
+        const retry = attempts < 12;
+        const delayMs = Math.min(15 * 60_000, 5000 * (2 ** Math.min(attempts - 1, 8)));
+        await this.prisma.webhookEventOutbox.update({
+          where: { id: event.id },
+          data: {
+            status: retry ? 'PENDING' : 'FAILED',
+            nextAttemptAt: new Date(Date.now() + delayMs),
+            lastError: String(error?.message || 'Webhook event dispatch failed').slice(0, 1000),
+          },
+        });
+      }
+    }
   }
 
   private async deliver(delivery: any) {
