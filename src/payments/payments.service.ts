@@ -30,6 +30,52 @@ export class PaymentsService {
     };
   }
 
+  /**
+   * Merchant eligibility is deliberately distinct from customer country.
+   * These integrations stay unavailable until the merchant has a supported
+   * provider account and NexaMarket ships a verified payment adapter.
+   */
+  gatewayEligibility() {
+    const merchantCountry = String(process.env.NEXAMARKET_MERCHANT_COUNTRY || 'NG').trim().toUpperCase();
+    const stripeAccountCountry = String(process.env.STRIPE_ACCOUNT_COUNTRY || '').trim().toUpperCase() || null;
+    const paypalAccountCountry = String(process.env.PAYPAL_ACCOUNT_COUNTRY || '').trim().toUpperCase() || null;
+    const nigeriaMerchant = merchantCountry === 'NG';
+    return {
+      merchantCountry,
+      gateways: {
+        stripe: {
+          provider: 'STRIPE',
+          status: 'ADAPTER_NOT_READY',
+          canEnable: false,
+          accountCountry: stripeAccountCountry,
+          merchantEligibility: nigeriaMerchant
+            ? 'A Nigerian business cannot assume direct Stripe account access from the Extended Network listing. A qualifying Stripe-supported-country business entity, tax ID, physical address, phone, identity verification and bank account are required for an account opened abroad.'
+            : 'Confirm the merchant entity and settlement account are eligible in the Stripe Dashboard.',
+          nextAction: 'Do not enter Stripe credentials yet. Confirm the legal merchant account country and payout bank eligibility first.',
+          documentationUrl: 'https://stripe.com/global',
+          requirementsUrl: 'https://support.stripe.com/questions/requirements-to-open-a-stripe-account-in-another-country',
+        },
+        paypal: {
+          provider: 'PAYPAL',
+          status: nigeriaMerchant ? 'COUNTRY_RESTRICTED' : 'ADAPTER_NOT_READY',
+          canEnable: false,
+          accountCountry: paypalAccountCountry,
+          merchantEligibility: nigeriaMerchant
+            ? 'PayPal lists Nigeria as send-only for platform seller receiving integrations. Paga account linking does not enable PayPal Checkout for Nigerian PayPal accounts.'
+            : 'Confirm PayPal Business account receiving and platform checkout eligibility for the merchant country.',
+          nextAction: nigeriaMerchant
+            ? 'Keep PayPal hidden at checkout for the Nigerian merchant account. Reassess when PayPal officially enables Nigerian merchant Checkout or a supported merchant entity is established.'
+            : 'Do not enter PayPal credentials until merchant receiving eligibility is confirmed.',
+          documentationUrl: 'https://developer.paypal.com/platforms/seller-onboarding/',
+          countryHelpUrl: 'https://help.paga.com/support/solutions/articles/35000307330-does-paypal-checkout-work-if-i-link-my-paypal-account-to-paga-',
+        },
+      },
+      activeInternationalCardRoute: 'PAYSTACK',
+      note: 'Foreign customers can continue paying with eligible international cards through Paystack once merchant international payments are enabled. Stripe and PayPal are not exposed as live checkout methods until their adapters and merchant eligibility are verified.',
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
   private get secret() {
     const key = process.env.PAYSTACK_SECRET_KEY;
     const mode = (process.env.PAYSTACK_MODE || 'test').trim().toLowerCase();
