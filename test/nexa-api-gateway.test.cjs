@@ -36,3 +36,14 @@ test('gateway management endpoints are administrator-only', () => {
   assert.match(controller, /@Post\('keys\/:id\/rotate'\)/);
   assert.match(controller, /@Post\('keys\/:id\/revoke'\)/);
 });
+
+test('webhook host validation rejects private IPv4 and local IPv6 ranges', () => {
+  const service = read('src/marketplace-plugins/nexa-api-gateway.service.ts');
+  assert.match(service, /function isPrivateOrLocalHostname/);
+  assert.match(service, /a === 0 \|\| a === 10 \|\| a === 127/);
+  assert.match(service, /a === 169 && b === 254/);
+  assert.match(service, /a === 172 && b >= 16 && b <= 31/);
+  assert.match(service, /a === 192 && \(b === 0 \|\| b === 168\)/);
+  assert.match(service, /host === '::1'/);
+  assert.match(service, /host.startsWith\('fc'\) \|\| host.startsWith\('fd'\)/);
+});
