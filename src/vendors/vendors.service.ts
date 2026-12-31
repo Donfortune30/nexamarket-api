@@ -711,18 +711,17 @@ export class VendorsService {
           href: '/vendor',
         },
       });
-      return tx.vendor.findUniqueOrThrow({
+      const vendor = await tx.vendor.findUniqueOrThrow({
         where: { id: vendorId },
         select: { id: true, name: true, slug: true, status: true, reviewNote: true, reviewedAt: true },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-
-    try {
-      await this.webhooks.publishEvent('vendor.status_changed', {
+      await this.webhooks.recordEvent(tx, 'vendor.status_changed', {
         vendorId: vendor.id, storeName: vendor.name, slug: vendor.slug, status: vendor.status,
         changedAt: vendor.reviewedAt?.toISOString() ?? null,
       });
-    } catch { /* Keep vendor status changes committed if webhook queuing fails. */ }
+      return vendor;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
     return {
       message: nextStatus === VendorStatus.SUSPENDED ? 'Vendor account suspended.' : 'Vendor account reinstated.',
       vendor,
@@ -958,15 +957,13 @@ export class VendorsService {
           href: '/vendor',
         },
       });
+      await this.webhooks.recordEvent(tx, nextStatus === VendorStatus.APPROVED ? 'vendor.approved' : 'vendor.rejected', {
+        vendorId: updated.id, storeName: updated.name, slug: updated.slug, status: updated.status,
+        reviewedAt: updated.reviewedAt?.toISOString() ?? null,
+      });
       return updated;
     });
 
-    try {
-      await this.webhooks.publishEvent(nextStatus === VendorStatus.APPROVED ? 'vendor.approved' : 'vendor.rejected', {
-        vendorId: vendor.id, storeName: vendor.name, slug: vendor.slug, status: vendor.status,
-        reviewedAt: vendor.reviewedAt?.toISOString() ?? null,
-      });
-    } catch { /* Do not undo a committed vendor application review. */ }
     return {
       message: nextStatus === VendorStatus.APPROVED
         ? 'Vendor application approved.'
