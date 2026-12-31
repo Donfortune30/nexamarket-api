@@ -18,7 +18,7 @@ export class NexaApiGatewayController {
   @Put('webhooks/:id') updateWebhook(@Param('id') id: string, @Body() body: any, @Req() req: { user?: { id?: string } }) { return this.gateway.saveWebhook({ ...body, id }, req.user?.id ?? 'admin'); }
   @Delete('webhooks/:id') deleteWebhook(@Param('id') id: string) { return this.gateway.deleteWebhook(id); }
   @Post('webhooks/:id/test') testWebhook(@Param('id') id: string) { return this.deliveries.enqueueTest(id); }
-  @Get('webhook-deliveries') deliveriesList(@Body() _body: unknown) { return this.deliveries.listDeliveries(); }
+  @Get('webhook-deliveries') deliveriesList() { return this.deliveries.listDeliveries(); }
   @Get('webhooks/:id/deliveries') webhookDeliveries(@Param('id') id: string) { return this.deliveries.listDeliveries(id); }
   @Post('webhook-deliveries/:id/retry') retryDelivery(@Param('id') id: string) { return this.deliveries.retryDelivery(id); }
 }
